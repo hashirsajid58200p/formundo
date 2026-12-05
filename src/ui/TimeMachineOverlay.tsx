@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { computeWordDiff, formatRelativeTime } from '@/core/diff';
-import type { FieldSnapshot, FormSnapshot } from '@/core/types';
+import type { FieldSnapshot, FormSnapshot, VaultTheme } from '@/core/types';
 import {
   CloseIcon,
   CopyIcon,
@@ -32,62 +32,61 @@ export const OVERLAY_STYLES = `
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: rgba(13, 13, 16, 0.94);
-  color: #f4f4f5;
-  border: 1px solid #2e2e38;
-  border-radius: 999px;
-  padding: 7px 12px;
+  background: var(--dv-surface);
+  color: var(--dv-text);
+  border: 1px solid var(--dv-border-strong);
+  border-radius: 9999px;
+  padding: 7px 14px 7px 9px;
   font-family: var(--dv-font);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(8px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
   cursor: pointer;
   transition: transform 140ms ease, border-color 140ms ease, background 140ms ease;
 }
 .dv-pill:hover {
   transform: translateY(-1px);
-  border-color: #52525b;
-  background: #16161b;
+  border-color: var(--dv-brand);
+  background: var(--dv-surface-2);
 }
 .dv-pill-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: #34d399;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--dv-brand);
 }
 .dv-pill-dot.amber {
-  background: #fbbf24;
+  background: var(--dv-amber);
 }
 .dv-toast {
   position: fixed;
   right: 18px;
-  bottom: 62px;
+  bottom: 64px;
   z-index: 2147483645;
   display: flex;
   align-items: center;
   gap: 10px;
-  background: #16161b;
-  color: #f4f4f5;
-  border: 1px solid #3a3a46;
-  border-radius: 10px;
+  background: var(--dv-surface);
+  color: var(--dv-text);
+  border: 1px solid var(--dv-border-strong);
+  border-radius: 16px;
   padding: 10px 14px;
   font-family: var(--dv-font);
   font-size: 12.5px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-  max-width: 340px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  max-width: 360px;
 }
 dialog.dv-dialog {
   padding: 0;
-  margin: auto 16px auto auto;
-  border: 1px solid #2a2a33;
-  border-radius: 14px;
-  background: #0d0d10;
-  color: #f4f4f5;
-  width: min(520px, calc(100vw - 32px));
+  margin: auto 18px auto auto;
+  border: 1px solid var(--dv-border-strong);
+  border-radius: 20px;
+  background: var(--dv-bg);
+  color: var(--dv-text);
+  width: min(530px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   overflow: hidden;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
   font-family: var(--dv-font);
 }
 dialog.dv-dialog[open] {
@@ -98,8 +97,8 @@ dialog.dv-dialog:modal {
   overscroll-behavior: contain;
 }
 dialog.dv-dialog::backdrop {
-  background: rgba(5, 5, 7, 0.65);
-  backdrop-filter: blur(4px);
+  background: rgba(17, 17, 18, 0.62);
+  backdrop-filter: blur(6px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -107,21 +106,24 @@ dialog.dv-dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
-  border-bottom: 1px solid #26262e;
-  background: #050507;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--dv-border);
+  background: var(--dv-surface);
 }
 .dv-head-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
+}
+.dv-brand-accent {
+  color: var(--dv-brand);
 }
 .dv-body {
-  padding: 16px;
+  padding: 18px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -140,51 +142,57 @@ dialog.dv-dialog::backdrop {
   flex-wrap: wrap;
 }
 .dv-field-chip {
-  padding: 5px 10px;
-  border-radius: 7px;
-  border: 1px solid #26262e;
-  background: #16161b;
-  color: #a1a1aa;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--dv-border);
+  background: var(--dv-surface);
+  color: var(--dv-text-secondary);
   font-size: 12px;
-  max-width: 210px;
+  font-weight: 500;
+  max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.dv-field-chip:hover {
+  border-color: var(--dv-border-strong);
+  color: var(--dv-text);
 }
 .dv-field-chip.active {
-  background: #e4e4e7;
-  color: #09090b;
-  border-color: #e4e4e7;
+  background: var(--dv-brand);
+  color: #ffffff;
+  border-color: transparent;
   font-weight: 600;
 }
 .dv-meta {
   font-size: 12px;
-  color: #a1a1aa;
+  color: var(--dv-text-secondary);
 }
 .dv-scrubber-panel {
-  background: #16161b;
-  border: 1px solid #26262e;
-  border-radius: 10px;
-  padding: 12px;
+  background: var(--dv-surface);
+  border: 1px solid var(--dv-border);
+  border-radius: 16px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
 }
 .dv-status-banner {
-  padding: 8px 12px;
-  border-radius: 8px;
+  padding: 9px 14px;
+  border-radius: 12px;
   font-size: 12.5px;
-  border: 1px solid rgba(52, 211, 153, 0.35);
-  background: rgba(52, 211, 153, 0.12);
-  color: #34d399;
+  border: 1px solid var(--dv-brand-border);
+  background: var(--dv-feature-tint);
+  color: var(--dv-text);
 }
 .dv-error-banner {
-  padding: 8px 12px;
-  border-radius: 8px;
+  padding: 9px 14px;
+  border-radius: 12px;
   font-size: 12.5px;
   border: 1px solid rgba(251, 113, 133, 0.35);
-  background: rgba(251, 113, 133, 0.12);
-  color: #fb7185;
+  background: var(--dv-rose-bg);
+  color: var(--dv-rose);
 }
 `;
 
@@ -209,7 +217,6 @@ export function TimeMachineOverlay({
   const [unlockError, setUnlockError] = useState<string>('');
   const [busy, setBusy] = useState<boolean>(false);
 
-  // Sync native <dialog> showModal() / close()
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -221,7 +228,6 @@ export function TimeMachineOverlay({
     }
   }, [open]);
 
-  // Fallback click-outside light dismiss where closedby="any" is unsupported
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -275,7 +281,6 @@ export function TimeMachineOverlay({
     }
   }, [open, initialFieldKey, fields, selectedFieldKey]);
 
-  // Oldest -> Newest order for intuitive left-to-right time scrubber
   const fieldVersions = useMemo(() => {
     return history
       .filter((item) => item.fieldKey === selectedFieldKey)
@@ -360,14 +365,16 @@ export function TimeMachineOverlay({
     >
       <header className="dv-head">
         <h1 id="dv-overlay-title" className="dv-head-title">
-          <VaultLogoIcon size={17} />
-          DraftVault Time-Machine
+          <VaultLogoIcon size={22} />
+          <span>
+            Form<span className="dv-brand-accent">Undo</span>
+          </span>
           <span className="dv-badge">Alt+Shift+R</span>
         </h1>
         <button
           type="button"
-          className="dv-btn dv-btn-ghost"
-          aria-label="Close Time-Machine"
+          className="dv-btn dv-btn-ghost dv-icon-btn"
+          aria-label="Close FormUndo"
           onClick={() => dialogRef.current?.close()}
         >
           <CloseIcon size={15} />
@@ -383,7 +390,7 @@ export function TimeMachineOverlay({
               <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <LockIcon size={15} /> Vault Locked
               </strong>
-              <span className="dv-badge">AES-256-GCM</span>
+              <span className="dv-badge dv-badge-brand">AES-256-GCM</span>
             </div>
             <p className="dv-meta" style={{ margin: 0 }}>
               Enter your passphrase to decrypt and restore drafts on this page.
@@ -405,7 +412,7 @@ export function TimeMachineOverlay({
           <div className="dv-scrubber-panel">
             <strong>No drafts saved on this page yet</strong>
             <p className="dv-meta" style={{ margin: 0 }}>
-              Start typing in any non-sensitive form field or rich-text editor. DraftVault backs up
+              Start typing in any non-sensitive form field or rich-text editor. FormUndo backs up
               locally after 1.2s of idle time and automatically freezes accidental wipes.
             </p>
           </div>
@@ -413,7 +420,7 @@ export function TimeMachineOverlay({
           <>
             <div className="dv-row">
               <div>
-                <div style={{ fontWeight: 600, fontSize: 13 }}>
+                <div style={{ fontWeight: 600, fontSize: 13.5 }}>
                   {fields.length} recoverable {fields.length === 1 ? 'field' : 'fields'}
                 </div>
                 <div className="dv-meta">
@@ -461,7 +468,7 @@ export function TimeMachineOverlay({
               <div className="dv-scrubber-panel">
                 <div className="dv-row">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span className="dv-badge">
+                    <span className="dv-badge dv-badge-brand">
                       Version {versionIndex + 1} / {fieldVersions.length}
                     </span>
                     <span className="dv-meta">{formatRelativeTime(currentSnap.createdAt)}</span>
@@ -505,7 +512,7 @@ export function TimeMachineOverlay({
                         alignItems: 'center',
                         gap: 6,
                         fontSize: 12,
-                        color: '#a1a1aa',
+                        color: 'var(--dv-text-secondary)',
                         cursor: 'pointer',
                       }}
                     >
@@ -545,7 +552,7 @@ export function TimeMachineOverlay({
                   </button>
                   <button
                     type="button"
-                    className="dv-btn dv-btn-primary"
+                    className="dv-btn dv-btn-brand"
                     onClick={handleRestoreSelected}
                     disabled={busy}
                   >
@@ -566,6 +573,7 @@ export interface OverlayController {
   notifyCount: (count: number) => void;
   showToast: (text: string, amber?: boolean, fieldKey?: string) => void;
   refreshIndicator: (show: boolean) => void;
+  refreshTheme: (theme: VaultTheme) => void;
   reloadDrafts: () => void;
 }
 
@@ -596,6 +604,7 @@ export function ContentOverlayHost({
   const [countForUrl, setCountForUrl] = useState(0);
   const [focusFieldKey, setFocusFieldKey] = useState<string | undefined>(undefined);
   const [showIndicator, setShowIndicator] = useState(true);
+  const [theme, setTheme] = useState<VaultTheme>('dark');
   const [toast, setToast] = useState<{ text: string; amber?: boolean; fieldKey?: string } | null>(
     null
   );
@@ -628,6 +637,7 @@ export function ContentOverlayHost({
       notifyCount: (count) => setCountForUrl(count),
       showToast: triggerToast,
       refreshIndicator: (show) => setShowIndicator(show),
+      refreshTheme: (nextTheme) => setTheme(nextTheme),
       reloadDrafts: () => {
         void refresh();
       },
@@ -645,7 +655,7 @@ export function ContentOverlayHost({
   const hasPreWipe = history.some((h) => h.reason === 'pre-wipe');
 
   return (
-    <>
+    <div data-theme={theme}>
       {toast && (
         <div className="dv-toast" role="status" aria-live="polite" data-testid="dv-toast">
           {toast.amber ? <ShieldIcon size={15} /> : <RestoreIcon size={15} />}
@@ -653,8 +663,8 @@ export function ContentOverlayHost({
           {toast.fieldKey && (
             <button
               type="button"
-              className="dv-btn dv-btn-primary"
-              style={{ padding: '4px 8px', fontSize: 11.5 }}
+              className="dv-btn dv-btn-brand"
+              style={{ padding: '5px 10px', fontSize: 11.5 }}
               onClick={() => {
                 setFocusFieldKey(toast.fieldKey);
                 setOpen(true);
@@ -677,11 +687,12 @@ export function ContentOverlayHost({
             setOpen(true);
             void refresh();
           }}
-          title="Open DraftVault Time-Machine (Alt+Shift+R)"
+          title="Open FormUndo (Alt+Shift+R)"
         >
+          <VaultLogoIcon size={18} />
           <span className={`dv-pill-dot ${hasPreWipe ? 'amber' : ''}`} />
           <span>
-            DraftVault · {countForUrl} {countForUrl === 1 ? 'snapshot' : 'snapshots'}
+            FormUndo · {countForUrl} {countForUrl === 1 ? 'snapshot' : 'snapshots'}
           </span>
         </button>
       )}
@@ -698,6 +709,6 @@ export function ContentOverlayHost({
         onUnlock={onUnlock}
         onRefresh={refresh}
       />
-    </>
+    </div>
   );
 }

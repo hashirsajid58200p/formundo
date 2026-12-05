@@ -36,7 +36,7 @@ test.beforeAll(async () => {
   server = started.server;
   baseUrl = started.url;
 
-  userDataDir = mkdtempSync(join(tmpdir(), 'draftvault-e2e-'));
+  userDataDir = mkdtempSync(join(tmpdir(), 'formundo-e2e-'));
   context = await chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium',
     headless: true,
@@ -89,7 +89,7 @@ test('captures multi-field form + Shadow DOM across hard reload, restores all co
   await page.getByTestId('otp-field').fill('849201');
 
   // Wait for 1.2s debounce capture -> exactly 4 non-sensitive snapshots saved (0 of the 3 sensitive fields)
-  const pill = page.locator('[data-draftvault-ui="true"]').locator('[data-testid="dv-floating-pill"]');
+  const pill = page.locator('[data-formundo-ui="true"]').locator('[data-testid="dv-floating-pill"]');
   await expect(pill).toContainText('4 snapshots', { timeout: 8000 });
 
   // Hard reload the page -> all inputs reset to empty & all framework IDs are newly randomized!
@@ -97,11 +97,11 @@ test('captures multi-field form + Shadow DOM across hard reload, restores all co
   await expect(page.getByTestId('full-name')).toHaveValue('');
   await expect(page.getByTestId('cover-letter')).toHaveValue('');
 
-  // Re-open DraftVault Time-Machine overlay from floating pill and click "Restore Entire Form"
+  // Re-open FormUndo overlay from floating pill and click "Restore Entire Form"
   await expect(pill).toBeVisible({ timeout: 8000 });
   await pill.click();
 
-  const overlayHost = page.locator('[data-draftvault-ui="true"]');
+  const overlayHost = page.locator('[data-formundo-ui="true"]');
   const restoreAllBtn = overlayHost.getByRole('button', { name: /Restore Entire Form/i });
   await expect(restoreAllBtn).toBeVisible();
 
@@ -159,7 +159,7 @@ test('Accidental-Wipe Shield freezes >80-char draft before Ctrl+A Backspace and 
   await expect(textarea).toHaveValue('');
 
   // Pre-Wipe Shield toast should appear with a Recover button
-  const overlayHost = page.locator('[data-draftvault-ui="true"]');
+  const overlayHost = page.locator('[data-formundo-ui="true"]');
   const toast = overlayHost.getByTestId('dv-toast');
   await expect(toast).toBeVisible({ timeout: 5000 });
   await expect(toast).toContainText(/Pre-Wipe Shield/i);
@@ -187,7 +187,7 @@ test('captures and restores contenteditable rich-text composer via synthetic Cli
   await composer.click();
   await page.keyboard.type('Drafting a rich technical post for Lexical and ProseMirror editors.');
 
-  const pill = page.locator('[data-draftvault-ui="true"]').locator('[data-testid="dv-floating-pill"]');
+  const pill = page.locator('[data-formundo-ui="true"]').locator('[data-testid="dv-floating-pill"]');
   await expect(pill).toBeVisible({ timeout: 8000 });
 
   // Hard reload -> composer is empty
@@ -196,7 +196,7 @@ test('captures and restores contenteditable rich-text composer via synthetic Cli
 
   // Trigger Time-Machine with Alt+Shift+R keyboard shortcut
   await page.keyboard.press('Alt+Shift+R');
-  const overlayHost = page.locator('[data-draftvault-ui="true"]');
+  const overlayHost = page.locator('[data-formundo-ui="true"]');
   await expect(overlayHost.getByRole('button', { name: /Restore This Version/i })).toBeVisible({
     timeout: 5000,
   });
@@ -221,7 +221,7 @@ test('Options Vault Explorer displays encrypted sessions, supports search, and e
 
   await page.goto(`chrome-extension://${extensionId}/options.html`);
 
-  await expect(page.getByRole('heading', { name: 'DraftVault Explorer' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'FormUndo Explorer' })).toBeVisible();
   await expect(page.getByText('Careers — Senior Systems Engineer Application')).toBeVisible({
     timeout: 5000,
   });
@@ -241,7 +241,7 @@ test('Options Vault Explorer displays encrypted sessions, supports search, and e
 
   await page.getByRole('button', { name: /Lock Now/i }).click();
   await page.getByRole('button', { name: /Vault Explorer/i }).click();
-  await expect(page.getByRole('heading', { name: /Unlock DraftVault/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Unlock FormUndo/i })).toBeVisible();
 
   await page.getByPlaceholder('Vault passphrase').fill('VaultSecret#2026');
   await page.getByRole('button', { name: 'Unlock Vault' }).click();

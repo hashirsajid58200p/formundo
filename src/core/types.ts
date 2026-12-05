@@ -98,8 +98,11 @@ export interface ExclusionRules {
   excludeSearchInputs: boolean;
 }
 
+export type VaultTheme = 'dark' | 'light';
+
 export interface VaultConfig {
   enabled: boolean;
+  theme: VaultTheme;
   showIndicator: boolean;
   debounceMs: number;
   retentionDays: number;

@@ -1,32 +1,74 @@
 :root,
-:host {
+:host,
+[data-theme='dark'] {
   color-scheme: dark;
-  --dv-bg: #050507;
-  --dv-surface: #0d0d10;
-  --dv-surface-2: #16161b;
-  --dv-surface-hover: #1e1e26;
-  --dv-border: #26262e;
-  --dv-border-strong: #3a3a46;
-  --dv-text: #f4f4f5;
-  --dv-text-secondary: #a1a1aa;
-  --dv-text-muted: #71717a;
-  --dv-silver: #e4e4e7;
-  --dv-silver-ink: #09090b;
+  --dv-bg: #111112;
+  --dv-surface: #1f1f22;
+  --dv-surface-2: #28292c;
+  --dv-surface-hover: #323338;
+  --dv-feature-tint: #1a2333;
+  --dv-border: rgba(242, 244, 246, 0.1);
+  --dv-border-strong: #494d53;
+  --dv-text: #dfe2e5;
+  --dv-text-secondary: #b0b5bb;
+  --dv-text-muted: #6f747c;
+  --dv-brand: #3d87ff;
+  --dv-brand-soft: rgba(61, 135, 255, 0.16);
+  --dv-brand-border: rgba(61, 135, 255, 0.42);
+  --dv-cta-bg: #dfe2e5;
+  --dv-cta-hover: #ffffff;
+  --dv-cta-ink: #15110c;
+  --dv-neutral-bg: rgba(223, 226, 229, 0.14);
+  --dv-neutral-hover: rgba(223, 226, 229, 0.22);
   --dv-emerald: #34d399;
   --dv-emerald-bg: rgba(52, 211, 153, 0.14);
   --dv-amber: #fbbf24;
   --dv-amber-bg: rgba(251, 191, 36, 0.14);
   --dv-rose: #fb7185;
   --dv-rose-bg: rgba(251, 113, 133, 0.15);
-  --dv-radius-sm: 6px;
-  --dv-radius: 10px;
-  --dv-radius-lg: 14px;
-  --dv-font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-    sans-serif;
-  --dv-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --dv-radius-sm: 10px;
+  --dv-radius: 16px;
+  --dv-radius-lg: 20px;
+  --dv-pill: 9999px;
+  --dv-font: 'Figtree', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    Roboto, Helvetica, Arial, sans-serif;
+  --dv-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  accent-color: #d4d4d8;
-  scrollbar-color: #3a3a46 #0d0d10;
+  accent-color: #3d87ff;
+  scrollbar-color: #494d53 #111112;
+}
+
+:root[data-theme='light'],
+:host([data-theme='light']),
+[data-theme='light'] {
+  color-scheme: light;
+  --dv-bg: #f8f4ed;
+  --dv-surface: #ffffff;
+  --dv-surface-2: #f1ece3;
+  --dv-surface-hover: #e7e0d4;
+  --dv-feature-tint: #e6f0ff;
+  --dv-border: rgba(21, 17, 12, 0.1);
+  --dv-border-strong: #ccd3db;
+  --dv-text: #15110c;
+  --dv-text-secondary: #445564;
+  --dv-text-muted: #768492;
+  --dv-brand: #225bff;
+  --dv-brand-soft: rgba(34, 91, 255, 0.12);
+  --dv-brand-border: rgba(34, 91, 255, 0.35);
+  --dv-cta-bg: #15110c;
+  --dv-cta-hover: #2a241d;
+  --dv-cta-ink: #ffffff;
+  --dv-neutral-bg: rgba(21, 17, 12, 0.07);
+  --dv-neutral-hover: rgba(21, 17, 12, 0.13);
+  --dv-emerald: #047857;
+  --dv-emerald-bg: rgba(16, 185, 129, 0.14);
+  --dv-amber: #b45309;
+  --dv-amber-bg: rgba(245, 158, 11, 0.16);
+  --dv-rose: #be123c;
+  --dv-rose-bg: rgba(244, 63, 94, 0.12);
+
+  accent-color: #225bff;
+  scrollbar-color: #b8c0cc #f8f4ed;
 }
 
 *,
@@ -40,7 +82,7 @@ body {
   background: var(--dv-bg);
   color: var(--dv-text);
   font-family: var(--dv-font);
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -60,32 +102,33 @@ button {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--dv-silver);
+  outline: 2px solid var(--dv-brand);
   outline-offset: 2px;
 }
 
 ::selection {
-  background: rgba(228, 228, 231, 0.25);
+  background: var(--dv-brand-soft);
   color: var(--dv-text);
 }
 
+/* Astryx-style pill buttons */
 .dv-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border-radius: var(--dv-radius-sm);
+  border-radius: var(--dv-pill);
   border: 1px solid var(--dv-border);
-  background: var(--dv-surface-2);
+  background: var(--dv-neutral-bg);
   color: var(--dv-text);
-  padding: 7px 12px;
+  padding: 7px 14px;
   font-size: 12.5px;
   font-weight: 500;
-  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease, transform 120ms ease;
 }
 
 .dv-btn:hover:not(:disabled) {
-  background: var(--dv-surface-hover);
+  background: var(--dv-neutral-hover);
   border-color: var(--dv-border-strong);
 }
 
@@ -95,26 +138,37 @@ select:focus-visible {
 }
 
 .dv-btn-primary {
-  background: var(--dv-silver);
-  color: var(--dv-silver-ink);
-  border-color: var(--dv-silver);
+  background: var(--dv-cta-bg);
+  color: var(--dv-cta-ink);
+  border-color: transparent;
   font-weight: 600;
 }
 
 .dv-btn-primary:hover:not(:disabled) {
-  background: #ffffff;
-  border-color: #ffffff;
+  background: var(--dv-cta-hover);
+  border-color: transparent;
+}
+
+.dv-btn-brand {
+  background: var(--dv-brand);
+  color: #ffffff;
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.dv-btn-brand:hover:not(:disabled) {
+  filter: brightness(1.08);
 }
 
 .dv-btn-danger {
   border-color: rgba(251, 113, 133, 0.35);
   color: var(--dv-rose);
-  background: rgba(251, 113, 133, 0.08);
+  background: var(--dv-rose-bg);
 }
 
 .dv-btn-danger:hover:not(:disabled) {
-  background: rgba(251, 113, 133, 0.16);
-  border-color: rgba(251, 113, 133, 0.6);
+  border-color: rgba(251, 113, 133, 0.65);
+  filter: brightness(1.06);
 }
 
 .dv-btn-ghost {
@@ -124,23 +178,32 @@ select:focus-visible {
 }
 
 .dv-btn-ghost:hover:not(:disabled) {
-  background: var(--dv-surface-2);
+  background: var(--dv-neutral-bg);
   color: var(--dv-text);
   border-color: transparent;
+}
+
+.dv-icon-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--dv-pill);
 }
 
 .dv-input {
   width: 100%;
   background: var(--dv-bg);
-  border: 1px solid var(--dv-border);
-  border-radius: var(--dv-radius-sm);
-  padding: 8px 10px;
+  border: 1px solid var(--dv-border-strong);
+  border-radius: 12px;
+  padding: 9px 12px;
   color: var(--dv-text);
   font-size: 13px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .dv-input:focus {
-  border-color: var(--dv-border-strong);
+  border-color: var(--dv-brand);
+  box-shadow: 0 0 0 3px var(--dv-brand-soft);
   outline: none;
 }
 
@@ -151,15 +214,21 @@ select:focus-visible {
 .dv-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 999px;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--dv-pill);
   font-size: 11px;
   font-weight: 500;
   border: 1px solid var(--dv-border);
   background: var(--dv-surface-2);
   color: var(--dv-text-secondary);
   white-space: nowrap;
+}
+
+.dv-badge-brand {
+  border-color: var(--dv-brand-border);
+  background: var(--dv-brand-soft);
+  color: var(--dv-brand);
 }
 
 .dv-badge-emerald {
@@ -169,13 +238,13 @@ select:focus-visible {
 }
 
 .dv-badge-amber {
-  border-color: rgba(251, 191, 36, 0.35);
+  border-color: rgba(251, 191, 36, 0.38);
   background: var(--dv-amber-bg);
   color: var(--dv-amber);
 }
 
 .dv-badge-rose {
-  border-color: rgba(251, 113, 133, 0.35);
+  border-color: rgba(251, 113, 133, 0.38);
   background: var(--dv-rose-bg);
   color: var(--dv-rose);
 }
@@ -183,11 +252,11 @@ select:focus-visible {
 .dv-diff-box {
   background: var(--dv-bg);
   border: 1px solid var(--dv-border);
-  border-radius: var(--dv-radius-sm);
-  padding: 12px;
+  border-radius: 12px;
+  padding: 12px 14px;
   font-family: var(--dv-mono);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.65;
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 280px;
@@ -198,16 +267,16 @@ select:focus-visible {
 .dv-diff-add {
   background: var(--dv-emerald-bg);
   color: var(--dv-emerald);
-  border-radius: 3px;
-  padding: 0 2px;
+  border-radius: 4px;
+  padding: 0 3px;
 }
 
 .dv-diff-del {
   background: var(--dv-rose-bg);
   color: var(--dv-rose);
   text-decoration: line-through;
-  border-radius: 3px;
-  padding: 0 2px;
+  border-radius: 4px;
+  padding: 0 3px;
 }
 
 .dv-card {
@@ -219,5 +288,5 @@ select:focus-visible {
 .dv-slider {
   width: 100%;
   cursor: pointer;
-  accent-color: #e4e4e7;
+  accent-color: var(--dv-brand);
 }

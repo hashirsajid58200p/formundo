@@ -34,7 +34,9 @@ export default defineContentScript({
         >({ type: 'GET_CONFIG' });
         if (res.ok) {
           config = res.config;
+          hostEl?.setAttribute('data-theme', config.theme);
           controller?.refreshIndicator(config.showIndicator);
+          controller?.refreshTheme(config.theme);
         }
       } catch {
         // Fallback to default config if worker is restarting
@@ -155,7 +157,8 @@ export default defineContentScript({
 
     // Mount isolated Shadow DOM UI host
     hostEl = document.createElement('div');
-    hostEl.setAttribute('data-draftvault-ui', 'true');
+    hostEl.setAttribute('data-formundo-ui', 'true');
+    hostEl.setAttribute('data-theme', config.theme);
     const shadow = hostEl.attachShadow({ mode: 'open' });
 
     const styleEl = document.createElement('style');
@@ -170,6 +173,7 @@ export default defineContentScript({
         register: (ctrl) => {
           controller = ctrl;
           ctrl.refreshIndicator(config.showIndicator);
+          ctrl.refreshTheme(config.theme);
         },
         loadPageDrafts,
         onRestoreForm: handleRestoreForm,

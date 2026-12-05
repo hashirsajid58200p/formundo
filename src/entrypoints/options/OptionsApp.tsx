@@ -8,13 +8,16 @@ import type {
   VaultConfig,
   VaultLockState,
   VaultStats,
+  VaultTheme,
 } from '@/core/types';
 import {
   CloseIcon,
   CopyIcon,
   LockIcon,
+  MoonIcon,
   SearchIcon,
   ShieldIcon,
+  SunIcon,
   TrashIcon,
   UnlockIcon,
   VaultLogoIcon,
@@ -47,15 +50,17 @@ export function OptionsApp(): React.ReactElement {
   const [notice, setNotice] = useState<string>('');
   const [error, setError] = useState<string>('');
 
-  // Security inputs
   const [unlockPass, setUnlockPass] = useState('');
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
   const [disablePass, setDisablePass] = useState('');
 
-  // Rules inputs
   const [newDomain, setNewDomain] = useState('');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  const applyTheme = (theme: VaultTheme) => {
+    document.documentElement.setAttribute('data-theme', theme);
+  };
 
   const flashNotice = (msg: string) => {
     setError('');
@@ -65,17 +70,24 @@ export function OptionsApp(): React.ReactElement {
 
   const loadVaultOverview = useCallback(async () => {
     const cfgRes = await sendBackgroundMessage<
-      Extract<BackgroundResponse, { ok: true; config: VaultConfig; lockState: VaultLockState; stats: VaultStats }>
+      Extract<
+        BackgroundResponse,
+        { ok: true; config: VaultConfig; lockState: VaultLockState; stats: VaultStats }
+      >
     >({ type: 'GET_CONFIG' });
 
     if (cfgRes.ok) {
       setConfig(cfgRes.config);
+      applyTheme(cfgRes.config.theme);
       setLockState(cfgRes.lockState);
       setStats(cfgRes.stats);
     }
 
     const listRes = await sendBackgroundMessage<
-      Extract<BackgroundResponse, { ok: true; sessions: DraftSession[]; stats: VaultStats; locked: boolean }>
+      Extract<
+        BackgroundResponse,
+        { ok: true; sessions: DraftSession[]; stats: VaultStats; locked: boolean }
+      >
     >({ type: 'LIST_SESSIONS' });
 
     if (listRes.ok) {
@@ -105,7 +117,10 @@ export function OptionsApp(): React.ReactElement {
       return;
     }
     const res = await sendBackgroundMessage<
-      Extract<BackgroundResponse, { ok: true; form: FormSnapshot | null; history: FieldSnapshot[]; locked: boolean }>
+      Extract<
+        BackgroundResponse,
+        { ok: true; form: FormSnapshot | null; history: FieldSnapshot[]; locked: boolean }
+      >
     >({
       type: 'GET_PAGE_DRAFTS',
       canonicalUrl: url,
@@ -130,7 +145,6 @@ export function OptionsApp(): React.ReactElement {
     }
   }, [lockState.locked, selectedUrl, loadSelectedPage]);
 
-  // Debounced global encrypted search
   useEffect(() => {
     if (lockState.locked) return;
     const trimmed = searchQuery.trim();
@@ -174,6 +188,20 @@ export function OptionsApp(): React.ReactElement {
     }
     return computeWordDiff(prevSnap.payload.value, currentSnap.payload.value);
   }, [currentSnap, prevSnap, showDiff]);
+
+  const currentTheme: VaultTheme = config?.theme ?? 'dark';
+
+  const handleToggleTheme = async () => {
+    const next: VaultTheme = currentTheme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    const res = await sendBackgroundMessage<
+      Extract<BackgroundResponse, { ok: true; config: VaultConfig }>
+    >({
+      type: 'UPDATE_CONFIG',
+      patch: { theme: next },
+    });
+    if (res.ok) setConfig(res.config);
+  };
 
   const handleCopyText = async (text: string) => {
     try {
@@ -270,7 +298,7 @@ export function OptionsApp(): React.ReactElement {
       setDisablePass('');
       setLockState(res.lockState);
       await loadVaultOverview();
-      flashNotice('Passphrase lock disabled. Vault switched back to local auto-key AES-256-GCM.');
+      flashNotice('Passphrase lock disabled. Switched back to local auto-key AES-256-GCM.');
     } else {
       setError('Current passphrase was incorrect.');
     }
@@ -286,7 +314,7 @@ export function OptionsApp(): React.ReactElement {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `draftvault-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = `formundo-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
     flashNotice('Downloaded encrypted JSON vault backup.');
@@ -301,6 +329,7 @@ export function OptionsApp(): React.ReactElement {
     });
     if (res.ok) {
       setConfig(res.config);
+      applyTheme(res.config.theme);
       flashNotice('Settings saved.');
     }
   };
@@ -352,47 +381,61 @@ export function OptionsApp(): React.ReactElement {
     <div className="dv-shell">
       <header className="dv-topbar">
         <div className="dv-brand">
-          <VaultLogoIcon size={24} />
+          <VaultLogoIcon size={32} />
           <div>
-            <h1>DraftVault Explorer</h1>
-            <p>Zero-Loss Encrypted Form &amp; Draft Time-Machine · Local-Only AES-256-GCM</p>
+            <h1>
+              Form<span style={{ color: 'var(--dv-brand)' }}>Undo</span> Explorer
+            </h1>
+            <p>Restore Lost Forms &amp; Encrypted Drafts · Local-Only AES-256-GCM</p>
           </div>
         </div>
 
-        <nav className="dv-tabs" aria-label="Vault sections">
+        <div className="dv-topbar-right">
+          <nav className="dv-tabs" aria-label="FormUndo sections">
+            <button
+              type="button"
+              className={`dv-tab ${tab === 'explorer' ? 'active' : ''}`}
+              onClick={() => setTab('explorer')}
+            >
+              Vault Explorer
+            </button>
+            <button
+              type="button"
+              className={`dv-tab ${tab === 'security' ? 'active' : ''}`}
+              onClick={() => setTab('security')}
+            >
+              Security &amp; Lock
+            </button>
+            <button
+              type="button"
+              className={`dv-tab ${tab === 'rules' ? 'active' : ''}`}
+              onClick={() => setTab('rules')}
+            >
+              Rules &amp; Storage
+            </button>
+          </nav>
+
           <button
             type="button"
-            className={`dv-tab ${tab === 'explorer' ? 'active' : ''}`}
-            onClick={() => setTab('explorer')}
+            className="dv-btn dv-icon-btn"
+            aria-label={`Switch to ${currentTheme === 'dark' ? 'light' : 'dark'} theme`}
+            title={`Switch to ${currentTheme === 'dark' ? 'light' : 'dark'} theme`}
+            onClick={handleToggleTheme}
           >
-            Vault Explorer
+            {currentTheme === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
           </button>
-          <button
-            type="button"
-            className={`dv-tab ${tab === 'security' ? 'active' : ''}`}
-            onClick={() => setTab('security')}
-          >
-            Security &amp; Lock
-          </button>
-          <button
-            type="button"
-            className={`dv-tab ${tab === 'rules' ? 'active' : ''}`}
-            onClick={() => setTab('rules')}
-          >
-            Rules &amp; Storage
-          </button>
-        </nav>
+        </div>
       </header>
 
       {notice && (
         <div
           style={{
             marginBottom: 14,
-            padding: '10px 14px',
-            borderRadius: 8,
-            border: '1px solid rgba(52, 211, 153, 0.35)',
-            background: 'var(--dv-emerald-bg)',
-            color: 'var(--dv-emerald)',
+            padding: '10px 16px',
+            borderRadius: 14,
+            border: '1px solid var(--dv-brand-border)',
+            background: 'var(--dv-feature-tint)',
+            color: 'var(--dv-text)',
           }}
         >
           {notice}
@@ -403,9 +446,9 @@ export function OptionsApp(): React.ReactElement {
         <div
           style={{
             marginBottom: 14,
-            padding: '10px 14px',
-            borderRadius: 8,
-            border: '1px solid rgba(251, 113, 133, 0.35)',
+            padding: '10px 16px',
+            borderRadius: 14,
+            border: '1px solid rgba(251, 113, 133, 0.38)',
             background: 'var(--dv-rose-bg)',
             color: 'var(--dv-rose)',
           }}
@@ -415,7 +458,7 @@ export function OptionsApp(): React.ReactElement {
       )}
 
       <section className="dv-stats-grid" aria-label="Vault summary">
-        <div className="dv-stat-card">
+        <div className="dv-stat-card dv-stat-card-accent">
           <div className="dv-stat-label">Encrypted Snapshots</div>
           <div className="dv-stat-value">{stats.totalSnapshots}</div>
         </div>
@@ -429,7 +472,7 @@ export function OptionsApp(): React.ReactElement {
         </div>
         <div className="dv-stat-card">
           <div className="dv-stat-label">Encryption Status</div>
-          <div className="dv-stat-value" style={{ fontSize: 15, marginTop: 8 }}>
+          <div className="dv-stat-value" style={{ fontSize: 15, marginTop: 10 }}>
             {lockState.locked ? (
               <span className="dv-badge dv-badge-amber">
                 <LockIcon size={12} /> Locked (PBKDF2)
@@ -439,7 +482,7 @@ export function OptionsApp(): React.ReactElement {
                 <UnlockIcon size={12} /> Unlocked (Passphrase)
               </span>
             ) : (
-              <span className="dv-badge dv-badge-emerald">AES-256-GCM Active</span>
+              <span className="dv-badge dv-badge-brand">AES-256-GCM Active</span>
             )}
           </div>
         </div>
@@ -454,7 +497,7 @@ export function OptionsApp(): React.ReactElement {
               style={{ maxWidth: 420, margin: '24px auto' }}
             >
               <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <LockIcon size={16} /> Unlock DraftVault
+                <LockIcon size={16} /> Unlock FormUndo
               </h2>
               <p style={{ margin: 0, color: 'var(--dv-text-secondary)' }}>
                 All snapshots in IndexedDB are encrypted with AES-256-GCM. Enter your passphrase to
@@ -511,7 +554,7 @@ export function OptionsApp(): React.ReactElement {
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       {searchResults.slice(0, 50).map((snap) => (
-                        <div key={snap.id} className="dv-card" style={{ padding: 12 }}>
+                        <div key={snap.id} className="dv-card" style={{ padding: 14 }}>
                           <div className="dv-field-row">
                             <div>
                               <strong>
@@ -534,7 +577,7 @@ export function OptionsApp(): React.ReactElement {
                               </button>
                             </div>
                           </div>
-                          <div className="dv-diff-box" style={{ marginTop: 8, maxHeight: 120 }}>
+                          <div className="dv-diff-box" style={{ marginTop: 10, maxHeight: 120 }}>
                             {snap.payload.value}
                           </div>
                         </div>
@@ -546,7 +589,7 @@ export function OptionsApp(): React.ReactElement {
                 <div className="dv-panel">
                   <h2>Your encrypted vault is empty</h2>
                   <p style={{ margin: 0, color: 'var(--dv-text-secondary)' }}>
-                    Type in any non-sensitive web form or rich-text composer and DraftVault will
+                    Type in any non-sensitive web form or rich-text composer and FormUndo will
                     quietly build a local encrypted timeline for every page.
                   </p>
                 </div>
@@ -565,7 +608,7 @@ export function OptionsApp(): React.ReactElement {
                           <div
                             style={{
                               fontWeight: 600,
-                              fontSize: 13,
+                              fontSize: 13.5,
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
@@ -590,11 +633,11 @@ export function OptionsApp(): React.ReactElement {
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
-                              marginTop: 8,
+                              marginTop: 9,
                               gap: 6,
                             }}
                           >
-                            <span style={{ fontSize: 11, color: 'var(--dv-text-secondary)' }}>
+                            <span style={{ fontSize: 11.5, color: 'var(--dv-text-secondary)' }}>
                               {session.fieldCount} fields · {session.snapshotCount} versions
                             </span>
                             {session.hasPreWipe ? (
@@ -649,7 +692,7 @@ export function OptionsApp(): React.ReactElement {
                               <button
                                 key={field.fieldKey}
                                 type="button"
-                                className={`dv-btn ${active ? 'dv-btn-primary' : ''}`}
+                                className={`dv-btn ${active ? 'dv-btn-brand' : ''}`}
                                 onClick={() => setSelectedFieldKey(field.fieldKey)}
                               >
                                 {label}
@@ -662,7 +705,7 @@ export function OptionsApp(): React.ReactElement {
                           <div
                             className="dv-card"
                             style={{
-                              padding: 14,
+                              padding: 15,
                               background: 'var(--dv-surface-2)',
                               display: 'flex',
                               flexDirection: 'column',
@@ -670,8 +713,15 @@ export function OptionsApp(): React.ReactElement {
                             }}
                           >
                             <div className="dv-field-row">
-                              <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                                <span className="dv-badge">
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  gap: 6,
+                                  alignItems: 'center',
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <span className="dv-badge dv-badge-brand">
                                   Version {versionIndex + 1} / {fieldVersions.length}
                                 </span>
                                 <span style={{ fontSize: 12, color: 'var(--dv-text-secondary)' }}>
@@ -835,7 +885,7 @@ export function OptionsApp(): React.ReactElement {
                     <span>Auto-lock after inactivity (minutes)</span>
                     <select
                       className="dv-input"
-                      style={{ width: 130 }}
+                      style={{ width: 140 }}
                       value={config.autoLockMinutes}
                       onChange={(e) =>
                         void handlePatchConfig({ autoLockMinutes: Number(e.target.value) })
@@ -856,7 +906,7 @@ export function OptionsApp(): React.ReactElement {
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 8,
-                    paddingTop: 10,
+                    paddingTop: 12,
                     borderTop: '1px solid var(--dv-border)',
                   }}
                 >
@@ -882,13 +932,20 @@ export function OptionsApp(): React.ReactElement {
             <h2>Encrypted Backup &amp; Zero-Leak Guarantee</h2>
             <p style={{ margin: 0, color: 'var(--dv-text-secondary)' }}>
               Export your raw AES-256-GCM ciphertext records as JSON. Plaintext values are never
-              written unencrypted to disk and DraftVault has zero network permissions
-              (<code>connect-src &apos;none&apos;</code>).
+              written unencrypted to disk and FormUndo has zero network permissions (
+              <code>connect-src &apos;none&apos;</code>).
             </p>
-            <button type="button" className="dv-btn dv-btn-primary" onClick={handleExportBackup}>
+            <button type="button" className="dv-btn dv-btn-brand" onClick={handleExportBackup}>
               Export Encrypted JSON Backup
             </button>
-            <div className="dv-card" style={{ padding: 12, background: 'var(--dv-surface-2)' }}>
+            <div
+              className="dv-card"
+              style={{
+                padding: 14,
+                background: 'var(--dv-feature-tint)',
+                borderColor: 'var(--dv-brand-border)',
+              }}
+            >
               <strong style={{ fontSize: 12.5 }}>Always Hard-Excluded (Never Captured)</strong>
               <ul
                 style={{
@@ -900,7 +957,9 @@ export function OptionsApp(): React.ReactElement {
               >
                 <li>Password, hidden, and file inputs</li>
                 <li>OTP / 2FA / TOTP / verification code fields</li>
-                <li>Credit card numbers (Luhn-checked), CVV/CVC, <code>autocomplete=&quot;cc-*&quot;</code></li>
+                <li>
+                  Credit card numbers (Luhn-checked), CVV/CVC, <code>autocomplete=&quot;cc-*&quot;</code>
+                </li>
                 <li>SSN, IBAN, banking routing numbers, API secrets &amp; private keys</li>
               </ul>
             </div>
@@ -911,7 +970,20 @@ export function OptionsApp(): React.ReactElement {
       {tab === 'rules' && config && (
         <div className="dv-settings-grid">
           <div className="dv-panel">
-            <h2>Capture &amp; Retention</h2>
+            <h2>Capture, Appearance &amp; Retention</h2>
+
+            <label className="dv-field-row">
+              <span>Theme appearance</span>
+              <select
+                className="dv-input"
+                style={{ width: 140 }}
+                value={config.theme}
+                onChange={(e) => void handlePatchConfig({ theme: e.target.value as VaultTheme })}
+              >
+                <option value="dark">Dark (Graphite)</option>
+                <option value="light">Light (Alabaster)</option>
+              </select>
+            </label>
 
             <label className="dv-field-row" style={{ cursor: 'pointer' }}>
               <span>Enable automatic local draft capture</span>
@@ -923,7 +995,7 @@ export function OptionsApp(): React.ReactElement {
             </label>
 
             <label className="dv-field-row" style={{ cursor: 'pointer' }}>
-              <span>Show subtle floating recovery pill when page has drafts</span>
+              <span>Show floating recovery pill when page has drafts</span>
               <input
                 type="checkbox"
                 checked={config.showIndicator}
@@ -932,7 +1004,10 @@ export function OptionsApp(): React.ReactElement {
             </label>
 
             <label className="dv-field-row" style={{ cursor: 'pointer' }}>
-              <span>Exclude search boxes (<code>type=&quot;search&quot;</code>, <code>role=&quot;searchbox&quot;</code>)</span>
+              <span>
+                Exclude search boxes (<code>type=&quot;search&quot;</code>,{' '}
+                <code>role=&quot;searchbox&quot;</code>)
+              </span>
               <input
                 type="checkbox"
                 checked={config.exclusions.excludeSearchInputs}
@@ -951,7 +1026,7 @@ export function OptionsApp(): React.ReactElement {
               <span>Retention window (days)</span>
               <select
                 className="dv-input"
-                style={{ width: 130 }}
+                style={{ width: 140 }}
                 value={config.retentionDays}
                 onChange={(e) => void handlePatchConfig({ retentionDays: Number(e.target.value) })}
               >
@@ -966,7 +1041,7 @@ export function OptionsApp(): React.ReactElement {
               <span>Max snapshots per field</span>
               <select
                 className="dv-input"
-                style={{ width: 130 }}
+                style={{ width: 140 }}
                 value={config.maxSnapshotsPerField}
                 onChange={(e) =>
                   void handlePatchConfig({ maxSnapshotsPerField: Number(e.target.value) })
@@ -978,7 +1053,7 @@ export function OptionsApp(): React.ReactElement {
               </select>
             </label>
 
-            <div style={{ paddingTop: 10, borderTop: '1px solid var(--dv-border)' }}>
+            <div style={{ paddingTop: 12, borderTop: '1px solid var(--dv-border)' }}>
               {!confirmClearAll ? (
                 <button
                   type="button"

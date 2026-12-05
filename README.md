@@ -1,14 +1,18 @@
-# DraftVault — Zero-Loss Encrypted Form & Draft Time-Machine
+# FormUndo — Restore Lost Forms & Encrypted Drafts
+
+<p align="left">
+  <img src="./public/icons/icon-128.png" width="72" height="72" alt="FormUndo logo" />
+</p>
 
 > Local-first Manifest V3 browser extension (Chrome + Firefox) that continuously snapshots web forms and rich-text drafts with **AES-256-GCM encryption**, **accidental-wipe protection**, **Shadow DOM & React/Lexical recovery**, and **zero network access**.
 
 ---
 
-## Why DraftVault Exists
+## Why FormUndo Exists
 
 Browser crashes, expired SSO sessions, accidental `Ctrl+A` → `Backspace`, and SPA route resets silently destroy hours of writing in job portals, issue trackers, and rich-text composers. Existing recovery extensions break on modern web stacks:
 
-| Hard Engineering Problem | Why Naive Extensions Break | How DraftVault Solves It |
+| Hard Engineering Problem | Why Naive Extensions Break | How FormUndo Solves It |
 | :--- | :--- | :--- |
 | **React / Next.js Controlled Inputs** | Assigning `el.value = ...` is silently overwritten by React's internal value tracker. | Calls native prototype setters (`HTMLInputElement`/`HTMLTextAreaElement`/`HTMLSelectElement`), resets `_valueTracker`, and dispatches bubbling/composed `InputEvent` + `change`. |
 | **Lexical / ProseMirror / TipTap / Slate (`contenteditable`)** | Mutating `innerHTML` desyncs editor AST models and breaks undo history. | Focuses + selects range and dispatches a synthetic `ClipboardEvent("paste", { clipboardData })` so the editor's native paste pipeline updates its AST cleanly, with `execCommand("insertText")` and `textContent` fallbacks. |
@@ -30,7 +34,7 @@ Browser crashes, expired SSO sessions, accidental `Ctrl+A` → `Backspace`, and 
 ## Tech Stack
 
 - **Extension Framework:** [WXT](https://wxt.dev) (Manifest V3 for Chrome & Firefox)
-- **Language & UI:** Strict TypeScript, React 19, Isolated Shadow DOM `<dialog>` overlay, Obsidian Black & Silver theme
+- **Language & UI:** Strict TypeScript, React 19, Isolated Shadow DOM native `<dialog>` overlay, Astryx-inspired Light & Dark theme (`#111112` / `#1F1F22` / `#3D87FF` & `#F8F4ED` / `#FFFFFF` / `#225BFF`)
 - **Crypto & Storage:** WebCrypto API (`AES-256-GCM`, `PBKDF2`), IndexedDB, `storage.local` / `storage.session`
 - **Testing:** Vitest + `happy-dom` + `fake-indexeddb` (unit tests) & Playwright Chromium MV3 (real-browser E2E)
 
@@ -58,14 +62,14 @@ npm run test:e2e
 1. Run `npm run build`.
 2. Open `chrome://extensions` and enable **Developer mode**.
 3. Click **Load unpacked** and select `.output/chrome-mv3`.
-4. Press `Alt+Shift+R` on any page with saved drafts to open the Time-Machine drawer.
+4. Press `Alt+Shift+R` on any page with saved drafts to open the FormUndo drawer.
 
 ---
 
 ## Project Structure
 
 ```text
-├── public/icons/                   # 16, 32, 48, 128px PNG extension icons
+├── public/icons/                   # Vector logo.svg + 16, 32, 48, 128px PNG icons
 ├── src/
 │   ├── core/
 │   │   ├── types.ts                # Core domain & encrypted record interfaces
@@ -80,14 +84,14 @@ npm run test:e2e
 │   ├── capture/
 │   │   └── formTracker.ts          # Capture-phase tracker, 1.2s debounce, Pre-Wipe Shield, pagehide flush
 │   ├── ui/
-│   │   ├── theme.css               # Obsidian Black & Silver design tokens
-│   │   ├── Icons.tsx               # Monochrome SVG icon set
-│   │   └── TimeMachineOverlay.tsx  # Shadow DOM native <dialog> time-machine scrubber
+│   │   ├── theme.css               # Astryx-inspired Light & Dark design tokens
+│   │   ├── Icons.tsx               # FormUndo logo + monochrome SVG icon set
+│   │   └── TimeMachineOverlay.tsx  # Shadow DOM native <dialog> timeline recovery drawer
 │   └── entrypoints/
 │       ├── background.ts           # MV3 service worker: DB bridge, context menu, badge, retention alarm
 │       ├── capture.content.ts      # Content script + Shadow DOM UI host
-│       ├── popup/                  # 360px quick-recovery popup
-│       └── options/                # Full responsive Time-Machine Vault Explorer & Lock settings
+│       ├── popup/                  # Quick-recovery popup with theme toggle
+│       └── options/                # Full responsive Vault Explorer, Security Lock & Rules dashboard
 └── tests/
     ├── unit/                       # Vitest suites (guardrails, crypto, DB, fingerprint, tracker, restore)
     └── e2e/                        # Playwright real-browser MV3 tests + React/ShadowDOM/RichText fixtures

@@ -17,8 +17,8 @@ import {
   updateVaultConfig,
 } from '@/core/storage';
 
-const CONTEXT_MENU_ID = 'draftvault-recover-draft';
-const RETENTION_ALARM = 'draftvault-retention-gc';
+const CONTEXT_MENU_ID = 'formundo-recover-draft';
+const RETENTION_ALARM = 'formundo-retention-gc';
 
 async function updateBadgeForTab(tabId: number, rawUrl?: string): Promise<void> {
   if (!rawUrl || (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://') && !rawUrl.startsWith('file://'))) {
@@ -29,8 +29,8 @@ async function updateBadgeForTab(tabId: number, rawUrl?: string): Promise<void> 
   try {
     const { canonicalUrl } = getCanonicalUrl(rawUrl);
     const count = await vaultDb.getSnapshotCountForUrl(canonicalUrl);
-    await browser.action.setBadgeBackgroundColor({ tabId, color: '#16161b' });
-    await browser.action.setBadgeTextColor?.({ tabId, color: '#f4f4f5' });
+    await browser.action.setBadgeBackgroundColor({ tabId, color: '#225BFF' });
+    await browser.action.setBadgeTextColor?.({ tabId, color: '#FFFFFF' });
     await browser.action.setBadgeText({
       tabId,
       text: count > 0 ? String(Math.min(count, 99)) : '',
@@ -205,7 +205,7 @@ async function handleMessage(
           getVaultConfig(),
         ]);
         const backup = {
-          app: 'DraftVault',
+          app: 'FormUndo',
           formatVersion: 1,
           exportedAt: new Date().toISOString(),
           encryptionMode: keyMeta?.mode ?? 'auto',
@@ -242,7 +242,7 @@ export default defineBackground(() => {
       await browser.contextMenus.removeAll();
       browser.contextMenus.create({
         id: CONTEXT_MENU_ID,
-        title: 'Recover lost draft with DraftVault',
+        title: 'Restore lost form with FormUndo',
         contexts: ['editable', 'page'],
       });
     } catch {
@@ -266,7 +266,7 @@ export default defineBackground(() => {
 
   browser.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId !== CONTEXT_MENU_ID || typeof tab?.id !== 'number') return;
-    await openOverlayOnTab(tab.id, 'Opened DraftVault Time-Machine');
+    await openOverlayOnTab(tab.id, 'Opened FormUndo recovery drawer');
   });
 
   browser.commands.onCommand.addListener(async (command) => {

@@ -12,13 +12,14 @@ import {
 import type { VaultDatabase } from './db';
 import type { VaultConfig, VaultKeyMetadata, VaultLockState } from './types';
 
-const CONFIG_KEY = 'draftvault_config';
-const KEY_META_KEY = 'draftvault_key_meta';
-const SESSION_KEY_JWK = 'draftvault_session_key';
-const SESSION_UNLOCKED_AT = 'draftvault_session_unlocked_at';
+const CONFIG_KEY = 'formundo_config';
+const KEY_META_KEY = 'formundo_key_meta';
+const SESSION_KEY_JWK = 'formundo_session_key';
+const SESSION_UNLOCKED_AT = 'formundo_session_unlocked_at';
 
 export const DEFAULT_VAULT_CONFIG: VaultConfig = {
   enabled: true,
+  theme: 'dark',
   showIndicator: true,
   debounceMs: 1200,
   retentionDays: 30,
