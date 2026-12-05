@@ -6,28 +6,19 @@ interface IconProps {
 
 export function VaultLogoIcon({ size = 18 }: IconProps): React.ReactElement {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M3.5 12a8.5 8.5 0 1 0 2.6-6.13L4 8"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M4 3.75V8h4.25"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 7.5V12l3 1.75"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg width={size} height={size} viewBox="0 0 128 128" fill="none" aria-hidden="true">
+      <rect x="4" y="4" width="120" height="120" rx="30" fill="#F8F4ED" />
+      <rect x="22" y="22" width="84" height="84" rx="18" fill="#93C2FB" />
+      <path d="M 76 28.5 H 107 V 34.5 H 76 A 3 3 0 0 1 76 28.5 Z" fill="#F8F4ED" />
+      <path d="M 88 39.5 H 107 V 45.5 H 88 A 3 3 0 0 1 88 39.5 Z" fill="#F8F4ED" />
+      <g stroke="#F8F4ED" strokeWidth="17" strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <path d="M 47.4 76.5 A 20 20 0 1 0 45.6 54.0" />
+        <path d="M 45.6 43.2 L 45.6 54.0 L 56.4 54.0" />
+      </g>
+      <g stroke="#225BFF" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <path d="M 47.4 76.5 A 20 20 0 1 0 45.6 54.0" />
+        <path d="M 45.6 43.2 L 45.6 54.0 L 56.4 54.0" />
+      </g>
     </svg>
   );
 }
