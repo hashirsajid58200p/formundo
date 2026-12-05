@@ -85,9 +85,9 @@ describe('sensitiveGuard', () => {
     expect(checkSensitiveField(searchBox).blocked).toBe(true);
   });
 
-  it('blocks explicit data-draftvault-ignore and custom user regex patterns', () => {
+  it('blocks explicit data-formundo-ignore and custom user regex patterns', () => {
     const ignored = document.createElement('textarea');
-    ignored.setAttribute('data-draftvault-ignore', 'true');
+    ignored.setAttribute('data-formundo-ignore', 'true');
     expect(checkSensitiveField(ignored).reason).toBe('explicit-ignore-attribute');
 
     const custom = document.createElement('textarea');

@@ -1,7 +1,7 @@
 .dv-shell {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 20px clamp(14px, 3vw, 28px) 48px;
+  padding: 22px clamp(16px, 3vw, 32px) 56px;
   min-height: 100vh;
 }
 
@@ -9,24 +9,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 16px;
   flex-wrap: wrap;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--dv-border);
-  margin-bottom: 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--dv-border);
+  border-radius: 20px;
+  background: var(--dv-surface);
+  margin-bottom: 22px;
 }
 
 .dv-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
 }
 
 .dv-brand h1 {
   margin: 0;
   font-size: 18px;
   font-weight: 650;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
 }
 
 .dv-brand p {
@@ -35,55 +37,72 @@
   color: var(--dv-text-muted);
 }
 
+.dv-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .dv-tabs {
   display: inline-flex;
   gap: 4px;
   padding: 4px;
-  background: var(--dv-surface);
+  background: var(--dv-bg);
   border: 1px solid var(--dv-border);
-  border-radius: 9px;
+  border-radius: 9999px;
 }
 
 .dv-tab {
   border: 0;
   background: transparent;
   color: var(--dv-text-secondary);
-  padding: 6px 12px;
-  border-radius: 6px;
+  padding: 6px 14px;
+  border-radius: 9999px;
   font-size: 12.5px;
   font-weight: 500;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.dv-tab:hover {
+  color: var(--dv-text);
 }
 
 .dv-tab.active {
-  background: var(--dv-surface-2);
-  color: var(--dv-text);
-  box-shadow: inset 0 0 0 1px var(--dv-border-strong);
+  background: var(--dv-cta-bg);
+  color: var(--dv-cta-ink);
+  font-weight: 600;
 }
 
 .dv-stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 10px;
-  margin-bottom: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
 }
 
 .dv-stat-card {
   background: var(--dv-surface);
   border: 1px solid var(--dv-border);
-  border-radius: var(--dv-radius);
-  padding: 12px 14px;
+  border-radius: 16px;
+  padding: 14px 16px;
+}
+
+.dv-stat-card-accent {
+  background: var(--dv-feature-tint);
+  border-color: var(--dv-brand-border);
 }
 
 .dv-stat-label {
-  font-size: 11.5px;
-  color: var(--dv-text-muted);
+  font-size: 12px;
+  color: var(--dv-text-secondary);
 }
 
 .dv-stat-value {
-  margin-top: 4px;
-  font-size: 20px;
+  margin-top: 6px;
+  font-size: 22px;
   font-weight: 650;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   color: var(--dv-text);
 }
 
@@ -103,7 +122,7 @@
 .dv-session-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   max-height: 620px;
   overflow-y: auto;
 }
@@ -113,9 +132,9 @@
   text-align: left;
   background: var(--dv-surface);
   border: 1px solid var(--dv-border);
-  border-radius: var(--dv-radius-sm);
-  padding: 10px 12px;
-  transition: background 120ms ease, border-color 120ms ease;
+  border-radius: 16px;
+  padding: 12px 14px;
+  transition: background 140ms ease, border-color 140ms ease;
 }
 
 .dv-session-item:hover {
@@ -124,21 +143,21 @@
 }
 
 .dv-session-item.active {
-  background: var(--dv-surface-2);
-  border-color: var(--dv-silver);
+  background: var(--dv-feature-tint);
+  border-color: var(--dv-brand);
 }
 
 .dv-settings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 16px;
 }
 
 .dv-panel {
   background: var(--dv-surface);
   border: 1px solid var(--dv-border);
-  border-radius: var(--dv-radius);
-  padding: 16px;
+  border-radius: 20px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -146,8 +165,9 @@
 
 .dv-panel h2 {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 15.5px;
   font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .dv-field-row {
@@ -162,8 +182,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
-  border-radius: 6px;
+  padding: 5px 10px;
+  border-radius: 9999px;
   border: 1px solid var(--dv-border);
   background: var(--dv-surface-2);
   font-size: 12px;
@@ -171,12 +191,12 @@
 
 .dv-search-wrap {
   position: relative;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
 .dv-search-icon {
   position: absolute;
-  left: 11px;
+  left: 14px;
   top: 50%;
   transform: translateY(-50%);
   color: var(--dv-text-muted);
@@ -185,5 +205,7 @@
 }
 
 .dv-search-input {
-  padding-left: 34px;
+  padding-left: 38px;
+  border-radius: 9999px;
+  background: var(--dv-surface);
 }

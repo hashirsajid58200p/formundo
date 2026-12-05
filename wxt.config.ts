@@ -4,10 +4,10 @@ export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-react'],
   manifest: ({ browser }) => ({
-    name: 'DraftVault — Zero-Loss Form & Draft Time-Machine',
-    short_name: 'DraftVault',
+    name: 'FormUndo — Restore Lost Forms & Encrypted Drafts',
+    short_name: 'FormUndo',
     description:
-      'Local AES-256-GCM encrypted backup for web forms and rich-text drafts with accidental-wipe protection and 1-click form restore.',
+      'Automatically back up web forms and rich-text drafts locally with AES-256-GCM encryption, accidental-wipe shield, and 1-click form restore.',
     permissions: [
       'storage',
       'unlimitedStorage',
@@ -30,14 +30,14 @@ export default defineConfig({
         suggested_key: {
           default: 'Alt+Shift+R',
         },
-        description: 'Open DraftVault Time-Machine overlay on the current page',
+        description: 'Open FormUndo recovery drawer on the current page',
       },
     },
     ...(browser === 'firefox'
       ? {
           browser_specific_settings: {
             gecko: {
-              id: 'draftvault@local.extension',
+              id: 'formundo@local.extension',
               strict_min_version: '121.0',
               data_collection_permissions: {
                 required: ['none'],

@@ -71,7 +71,7 @@ function flashRestoredOutline(element: Element): void {
   const prevOutlineOffset = element.style.outlineOffset;
 
   element.style.transition = 'outline-color 300ms ease';
-  element.style.outline = '2px solid #e4e4e7';
+  element.style.outline = '2px solid #3d87ff';
   element.style.outlineOffset = '2px';
 
   setTimeout(() => {

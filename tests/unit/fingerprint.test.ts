@@ -93,7 +93,7 @@ describe('fingerprint & Shadow DOM traversal', () => {
     expect(findMatchingElement(snap, document, url)).toBe(secondTextarea);
   });
 
-  it('pierces nested Shadow DOM roots while ignoring DraftVault own UI', () => {
+  it('pierces nested Shadow DOM roots while ignoring FormUndo own UI', () => {
     const url = 'https://portal.example.com/checkout-notes';
 
     const outerHost = document.createElement('workday-form');
@@ -111,9 +111,9 @@ describe('fingerprint & Shadow DOM traversal', () => {
     innerShadow.append(label, shadowInput);
     outerShadow.appendChild(innerHost);
 
-    // DraftVault's own overlay should never be collected
+    // FormUndo's own overlay should never be collected
     const dvHost = document.createElement('div');
-    dvHost.setAttribute('data-draftvault-ui', 'true');
+    dvHost.setAttribute('data-formundo-ui', 'true');
     const dvShadow = dvHost.attachShadow({ mode: 'open' });
     const dvSearch = document.createElement('input');
     dvSearch.type = 'text';

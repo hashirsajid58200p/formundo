@@ -135,11 +135,11 @@ export function extractLabelText(element: Element): string {
   return '';
 }
 
-function isInsideDraftVaultUi(element: Element): boolean {
-  if (element.closest('[data-draftvault-ui="true"]')) return true;
+function isInsideFormUndoUi(element: Element): boolean {
+  if (element.closest('[data-formundo-ui="true"]')) return true;
   let root = element.getRootNode();
   while (root instanceof ShadowRoot) {
-    if (root.host.getAttribute('data-draftvault-ui') === 'true') return true;
+    if (root.host.getAttribute('data-formundo-ui') === 'true') return true;
     root = root.host.getRootNode();
   }
   return false;
@@ -148,7 +148,7 @@ function isInsideDraftVaultUi(element: Element): boolean {
 export function resolveEditableRoot(target: EventTarget | null): Element | null {
   if (!(target instanceof Node)) return null;
   let el: Element | null = target instanceof Element ? target : target.parentElement;
-  if (!el || isInsideDraftVaultUi(el)) return null;
+  if (!el || isInsideFormUndoUi(el)) return null;
 
   if (
     el instanceof HTMLInputElement ||
@@ -185,7 +185,7 @@ export function collectTrackableElements(root: Document | ShadowRoot): Element[]
       const child = children[i];
       if (!child) continue;
 
-      if (child.getAttribute('data-draftvault-ui') === 'true') {
+      if (child.getAttribute('data-formundo-ui') === 'true') {
         continue;
       }
 
@@ -297,7 +297,7 @@ export function fingerprintElement(
   }
 
   const keyInput = `${meta.baseSignature}#${sameSignatureIndex}`;
-  const fieldKey = `dv_${fnv1aHash(keyInput)}_${sameSignatureIndex}`;
+  const fieldKey = `fu_${fnv1aHash(keyInput)}_${sameSignatureIndex}`;
 
   return {
     fieldKey,

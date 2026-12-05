@@ -4,7 +4,7 @@ export const PBKDF2_ITERATIONS = 310_000;
 const AES_KEY_BITS = 256;
 const GCM_IV_BYTES = 12;
 const SALT_BYTES = 16;
-const VERIFIER_SENTINEL = 'DRAFTVAULT_VERIFIER_V1';
+const VERIFIER_SENTINEL = 'FORMUNDO_VERIFIER_V1';
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();

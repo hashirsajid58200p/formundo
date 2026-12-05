@@ -38,7 +38,7 @@ describe('VaultDatabase + encrypted storage lifecycle', () => {
 
   beforeEach(async () => {
     await resetFallbackStorageForTests();
-    db = new VaultDatabase(`draftvault-test-${crypto.randomUUID()}`);
+    db = new VaultDatabase(`formundo-test-${crypto.randomUUID()}`);
   });
 
   afterEach(async () => {

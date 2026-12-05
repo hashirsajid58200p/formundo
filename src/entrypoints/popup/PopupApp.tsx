@@ -14,13 +14,16 @@ import type {
   VaultConfig,
   VaultLockState,
   VaultStats,
+  VaultTheme,
 } from '@/core/types';
 import {
   ExternalIcon,
   LockIcon,
+  MoonIcon,
   PauseIcon,
   RestoreIcon,
   ShieldIcon,
+  SunIcon,
   VaultLogoIcon,
 } from '@/ui/Icons';
 
@@ -38,6 +41,10 @@ export function PopupApp(): React.ReactElement {
   const [passphrase, setPassphrase] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const applyTheme = (theme: VaultTheme) => {
+    document.documentElement.setAttribute('data-theme', theme);
+  };
+
   const refresh = useCallback(async () => {
     setLoading(true);
     setErrorMessage('');
@@ -49,7 +56,12 @@ export function PopupApp(): React.ReactElement {
 
       let urlKey = '';
       let host = '';
-      if (rawUrl && (rawUrl.startsWith('http://') || rawUrl.startsWith('https://') || rawUrl.startsWith('file://'))) {
+      if (
+        rawUrl &&
+        (rawUrl.startsWith('http://') ||
+          rawUrl.startsWith('https://') ||
+          rawUrl.startsWith('file://'))
+      ) {
         const parsed = getCanonicalUrl(rawUrl);
         urlKey = parsed.canonicalUrl;
         try {
@@ -62,11 +74,15 @@ export function PopupApp(): React.ReactElement {
       setHostname(host);
 
       const cfgRes = await sendBackgroundMessage<
-        Extract<BackgroundResponse, { ok: true; config: VaultConfig; lockState: VaultLockState; stats: VaultStats }>
+        Extract<
+          BackgroundResponse,
+          { ok: true; config: VaultConfig; lockState: VaultLockState; stats: VaultStats }
+        >
       >({ type: 'GET_CONFIG' });
 
       if (cfgRes.ok) {
         setConfig(cfgRes.config);
+        applyTheme(cfgRes.config.theme);
         setLockState(cfgRes.lockState);
         setStats(cfgRes.stats);
       }
@@ -98,8 +114,25 @@ export function PopupApp(): React.ReactElement {
     void refresh();
   }, [refresh]);
 
-  const isPaused = Boolean(hostname && config && isHostInList(hostname, config.exclusions.pausedDomains));
-  const isBlocked = Boolean(hostname && config && isHostInList(hostname, config.exclusions.blockedDomains));
+  const currentTheme: VaultTheme = config?.theme ?? 'dark';
+  const isPaused = Boolean(
+    hostname && config && isHostInList(hostname, config.exclusions.pausedDomains)
+  );
+  const isBlocked = Boolean(
+    hostname && config && isHostInList(hostname, config.exclusions.blockedDomains)
+  );
+
+  const handleToggleTheme = async () => {
+    const next: VaultTheme = currentTheme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    const res = await sendBackgroundMessage<
+      Extract<BackgroundResponse, { ok: true; config: VaultConfig }>
+    >({
+      type: 'UPDATE_CONFIG',
+      patch: { theme: next },
+    });
+    if (res.ok) setConfig(res.config);
+  };
 
   const sendToActiveTab = async (req: ContentRequest): Promise<ContentResponse | null> => {
     if (tabId === null) return null;
@@ -164,7 +197,9 @@ export function PopupApp(): React.ReactElement {
     });
     if (res.ok) {
       setConfig(res.config);
-      setStatusMessage(res.paused ? `Paused capture on ${hostname}` : `Resumed capture on ${hostname}`);
+      setStatusMessage(
+        res.paused ? `Paused capture on ${hostname}` : `Resumed capture on ${hostname}`
+      );
     }
   };
 
@@ -202,25 +237,33 @@ export function PopupApp(): React.ReactElement {
   };
 
   return (
-    <div style={{ width: 360, background: 'var(--dv-bg)', color: 'var(--dv-text)' }}>
+    <div style={{ width: 372, background: 'var(--dv-bg)', color: 'var(--dv-text)' }}>
       <header
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '12px 14px',
+          padding: '13px 16px',
           borderBottom: '1px solid var(--dv-border)',
           background: 'var(--dv-surface)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <VaultLogoIcon size={18} />
-          <div>
-            <div style={{ fontWeight: 650, fontSize: 13.5, letterSpacing: '-0.01em' }}>
-              DraftVault
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <VaultLogoIcon size={26} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 650, fontSize: 14.5, letterSpacing: '-0.02em' }}>
+              Form<span style={{ color: 'var(--dv-brand)' }}>Undo</span>
             </div>
-            <div style={{ fontSize: 11, color: 'var(--dv-text-muted)' }}>
-              {hostname || 'Local Encrypted Vault'}
+            <div
+              style={{
+                fontSize: 11.5,
+                color: 'var(--dv-text-muted)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {hostname || 'Local Encrypted Drafts'}
             </div>
           </div>
         </div>
@@ -234,20 +277,29 @@ export function PopupApp(): React.ReactElement {
           ) : isPaused ? (
             <span className="dv-badge dv-badge-amber">Paused</span>
           ) : (
-            <span className="dv-badge dv-badge-emerald">Protected</span>
+            <span className="dv-badge dv-badge-brand">Protected</span>
           )}
+          <button
+            type="button"
+            className="dv-btn dv-btn-ghost dv-icon-btn"
+            aria-label={`Switch to ${currentTheme === 'dark' ? 'light' : 'dark'} theme`}
+            title={`Switch to ${currentTheme === 'dark' ? 'light' : 'dark'} theme`}
+            onClick={handleToggleTheme}
+          >
+            {currentTheme === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
+          </button>
         </div>
       </header>
 
-      <main style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <main style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
         {statusMessage && (
           <div
             style={{
-              padding: '8px 10px',
-              borderRadius: 7,
-              background: 'var(--dv-emerald-bg)',
-              border: '1px solid rgba(52, 211, 153, 0.35)',
-              color: 'var(--dv-emerald)',
+              padding: '9px 12px',
+              borderRadius: 12,
+              background: 'var(--dv-feature-tint)',
+              border: '1px solid var(--dv-brand-border)',
+              color: 'var(--dv-text)',
               fontSize: 12,
             }}
           >
@@ -258,8 +310,8 @@ export function PopupApp(): React.ReactElement {
         {errorMessage && (
           <div
             style={{
-              padding: '8px 10px',
-              borderRadius: 7,
+              padding: '9px 12px',
+              borderRadius: 12,
               background: 'var(--dv-rose-bg)',
               border: '1px solid rgba(251, 113, 133, 0.35)',
               color: 'var(--dv-rose)',
@@ -271,14 +323,14 @@ export function PopupApp(): React.ReactElement {
         )}
 
         {loading ? (
-          <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--dv-text-muted)' }}>
-            Decrypting page vault...
+          <div style={{ padding: '22px 0', textAlign: 'center', color: 'var(--dv-text-muted)' }}>
+            Decrypting page drafts...
           </div>
         ) : lockState.locked ? (
           <form
             onSubmit={handleUnlock}
             className="dv-card"
-            style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
+            style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
           >
             <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
               <LockIcon size={14} /> Vault Passphrase Required
@@ -305,7 +357,7 @@ export function PopupApp(): React.ReactElement {
                 onClick={handleRestoreEntireForm}
                 disabled={busy}
               >
-                <RestoreIcon size={14} /> Restore Entire Form ({form.fields.length})
+                <RestoreIcon size={14} /> Restore Form ({form.fields.length})
               </button>
               <button
                 type="button"
@@ -321,8 +373,8 @@ export function PopupApp(): React.ReactElement {
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 6,
-                maxHeight: 240,
+                gap: 8,
+                maxHeight: 244,
                 overflowY: 'auto',
               }}
             >
@@ -338,7 +390,7 @@ export function PopupApp(): React.ReactElement {
                     key={field.fieldKey}
                     className="dv-card"
                     style={{
-                      padding: '9px 10px',
+                      padding: '10px 12px',
                       display: 'flex',
                       alignItems: 'flex-start',
                       justifyContent: 'space-between',
@@ -390,12 +442,12 @@ export function PopupApp(): React.ReactElement {
                     </div>
                     <button
                       type="button"
-                      className="dv-btn"
-                      style={{ padding: '5px 8px', fontSize: 11.5 }}
+                      className="dv-btn dv-btn-brand"
+                      style={{ padding: '5px 11px', fontSize: 11.5 }}
                       onClick={() => handleRestoreOne(field)}
                       disabled={busy}
                     >
-                      Restore
+                      Undo
                     </button>
                   </div>
                 );
@@ -403,17 +455,17 @@ export function PopupApp(): React.ReactElement {
             </div>
           </>
         ) : (
-          <div className="dv-card" style={{ padding: 14 }}>
-            <div style={{ fontWeight: 600, fontSize: 13 }}>No drafts captured on this page</div>
-            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--dv-text-secondary)' }}>
+          <div className="dv-card" style={{ padding: 15 }}>
+            <div style={{ fontWeight: 600, fontSize: 13.5 }}>No drafts captured on this page</div>
+            <p style={{ margin: '5px 0 0', fontSize: 12, color: 'var(--dv-text-secondary)' }}>
               {canonicalUrl
-                ? 'Type in any non-sensitive form field or rich-text editor. Press Alt+Shift+R anytime to open the Time-Machine.'
-                : 'Open any web page to start local AES-256-GCM draft protection.'}
+                ? 'Type in any non-sensitive form field or rich-text editor. Press Alt+Shift+R anytime to undo lost text.'
+                : 'Open any webpage to start local AES-256-GCM form protection.'}
             </p>
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {hostname && !isBlocked && (
             <button type="button" className="dv-btn" style={{ flex: 1 }} onClick={handleTogglePause}>
               <PauseIcon size={13} /> {isPaused ? 'Resume Site' : 'Pause Site'}
@@ -430,14 +482,14 @@ export function PopupApp(): React.ReactElement {
             style={{ flex: 1 }}
             onClick={openVaultExplorer}
           >
-            <ExternalIcon size={13} /> Vault Explorer
+            <ExternalIcon size={13} /> Explorer
           </button>
         </div>
       </main>
 
       <footer
         style={{
-          padding: '8px 14px',
+          padding: '9px 16px',
           borderTop: '1px solid var(--dv-border)',
           display: 'flex',
           alignItems: 'center',

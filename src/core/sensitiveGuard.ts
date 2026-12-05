@@ -176,7 +176,7 @@ export function checkSensitiveField(
   }
 
   if (
-    element.getAttribute('data-draftvault-ignore') === 'true' ||
+    element.getAttribute('data-formundo-ignore') === 'true' ||
     element.getAttribute('data-sensitive') === 'true'
   ) {
     return { blocked: true, reason: 'explicit-ignore-attribute' };

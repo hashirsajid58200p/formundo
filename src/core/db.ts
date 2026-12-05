@@ -10,7 +10,7 @@ import type {
   VaultStats,
 } from './types';
 
-export const DEFAULT_DB_NAME = 'draftvault-db';
+export const DEFAULT_DB_NAME = 'formundo-db';
 const DB_VERSION = 1;
 const STORE_SNAPSHOTS = 'snapshots';
 
@@ -39,7 +39,7 @@ function generateId(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
   }
-  return `dv-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+  return `fu-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
 }
 
 async function decryptRecord(
@@ -96,7 +96,7 @@ export class VaultDatabase {
         };
         request.onerror = () => {
           this.dbPromise = null;
-          reject(request.error ?? new Error('Failed to open DraftVault IndexedDB'));
+          reject(request.error ?? new Error('Failed to open FormUndo IndexedDB'));
         };
       });
     }
