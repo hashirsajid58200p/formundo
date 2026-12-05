@@ -3,7 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "description": "FormUndo — Restore Lost Forms & Encrypted Drafts locally with AES-256-GCM",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hashirsajid58200p/Rock-Paper-Scissors.git"
+  },
   "scripts": {
     "dev": "wxt",
     "dev:firefox": "wxt -b firefox --mv3",
