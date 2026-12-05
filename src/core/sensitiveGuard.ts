@@ -42,6 +42,21 @@ const BLOCKED_AUTOCOMPLETE_EXACT = new Set([
   'webauthn',
 ]);
 
+const EXPLICIT_IGNORE_ATTRIBUTES = [
+  'data-formundo-ignore',
+  'data-sensitive',
+  'data-private',
+  'data-1p-ignore',
+  'data-lpignore',
+  'data-bwignore',
+];
+
+const SENSITIVE_URL_ORIGIN_PATTERN =
+  /(^|\.)(accounts\.google\.com|login\.microsoftonline\.com|auth0\.com|okta\.com|checkout\.stripe\.com|pay\.google\.com|paypal\.com)$/i;
+
+const SENSITIVE_URL_PATH_PATTERN =
+  /\/(login|signin|sign-in|reset-password|forgot-password|two-factor|2fa|mfa|oauth|authorize|checkout|billing\/card)(\/|$)/i;
+
 const PASSWORD_PATTERN =
   /(?:^|[^a-z0-9])(pass(?:word|phrase|code)?|pwd|passwd|secret|pin(?:[_-]?code)?|api[_-]?key|access[_-]?token|private[_-]?key|seed[_-]?phrase|mnemonic|recovery[_-]?key|master[_-]?key)(?:$|[^a-z0-9])/i;
 
@@ -147,6 +162,26 @@ function getAssociatedLabelText(element: Element): string {
   return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
 
+export function isSensitiveUrl(urlString: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(urlString);
+  } catch {
+    return true;
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return true;
+  }
+  if (SENSITIVE_URL_ORIGIN_PATTERN.test(parsed.hostname)) {
+    return true;
+  }
+  if (SENSITIVE_URL_PATH_PATTERN.test(parsed.pathname)) {
+    return true;
+  }
+  return false;
+}
+
 export function isTrackableElement(element: Element): boolean {
   if (element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement) {
     return !element.disabled && !element.readOnly;
@@ -175,11 +210,11 @@ export function checkSensitiveField(
     return { blocked: true, reason: 'unsupported-element' };
   }
 
-  if (
-    element.getAttribute('data-formundo-ignore') === 'true' ||
-    element.getAttribute('data-sensitive') === 'true'
-  ) {
-    return { blocked: true, reason: 'explicit-ignore-attribute' };
+  for (const attr of EXPLICIT_IGNORE_ATTRIBUTES) {
+    const val = element.getAttribute(attr);
+    if (val !== null && val.toLowerCase() !== 'false') {
+      return { blocked: true, reason: 'explicit-ignore-attribute' };
+    }
   }
 
   const excludeSearch = rules?.excludeSearchInputs ?? true;

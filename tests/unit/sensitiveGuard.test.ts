@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkSensitiveField,
+  isSensitiveUrl,
   isSensitiveValue,
   isValidLuhn,
 } from '@/core/sensitiveGuard';
@@ -85,16 +86,42 @@ describe('sensitiveGuard', () => {
     expect(checkSensitiveField(searchBox).blocked).toBe(true);
   });
 
-  it('blocks explicit data-formundo-ignore and custom user regex patterns', () => {
-    const ignored = document.createElement('textarea');
-    ignored.setAttribute('data-formundo-ignore', 'true');
-    expect(checkSensitiveField(ignored).reason).toBe('explicit-ignore-attribute');
+  it('blocks explicit ignore attributes including password-manager attrs and custom user regex patterns', () => {
+    for (const [attr, val] of [
+      ['data-formundo-ignore', 'true'],
+      ['data-sensitive', 'true'],
+      ['data-private', ''],
+      ['data-1p-ignore', ''],
+      ['data-lpignore', 'true'],
+      ['data-bwignore', 'true'],
+    ] as const) {
+      const ignored = document.createElement('textarea');
+      ignored.setAttribute(attr, val);
+      expect(checkSensitiveField(ignored).reason).toBe('explicit-ignore-attribute');
+    }
+
+    const explicitAllow = document.createElement('textarea');
+    explicitAllow.setAttribute('data-lpignore', 'false');
+    expect(checkSensitiveField(explicitAllow).blocked).toBe(false);
 
     const custom = document.createElement('textarea');
     custom.name = 'internal_medical_record';
     const res = checkSensitiveField(custom, { customFieldPatterns: ['medical_record'] });
     expect(res.blocked).toBe(true);
     expect(res.reason).toBe('custom-pattern');
+  });
+
+  it('flags auth, payment, and non-http URLs via isSensitiveUrl', () => {
+    expect(isSensitiveUrl('https://accounts.google.com/signin')).toBe(true);
+    expect(isSensitiveUrl('https://checkout.stripe.com/c/pay/cs_test')).toBe(true);
+    expect(isSensitiveUrl('https://example.com/login')).toBe(true);
+    expect(isSensitiveUrl('https://example.com/account/2fa/verify')).toBe(true);
+    expect(isSensitiveUrl('https://example.com/checkout')).toBe(true);
+    expect(isSensitiveUrl('chrome://settings')).toBe(true);
+    expect(isSensitiveUrl('not-a-url')).toBe(true);
+
+    expect(isSensitiveUrl('https://example.com/jobs/apply')).toBe(false);
+    expect(isSensitiveUrl('http://localhost:3000/form')).toBe(false);
   });
 
   it('blocks sensitive values even in unlabeled textareas (Luhn CC, SSN, IBAN, secrets)', () => {
