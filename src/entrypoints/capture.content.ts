@@ -9,6 +9,7 @@ import {
   type ContentResponse,
 } from '@/core/messages';
 import { restoreFormSnapshots } from '@/core/restoreEngine';
+import { isSensitiveUrl } from '@/core/sensitiveGuard';
 import { DEFAULT_VAULT_CONFIG, shouldCaptureHost } from '@/core/storage';
 import type { FieldSnapshot, FormSnapshot, VaultConfig } from '@/core/types';
 import {
@@ -76,12 +77,15 @@ export default defineContentScript({
       }
     };
 
+    const canCaptureCurrentPage = () =>
+      shouldCaptureHost(window.location.hostname, config) && !isSensitiveUrl(window.location.href);
+
     const tracker = new FormTracker({
       doc: document,
       win: window,
       config,
       onSave: async (input) => {
-        if (!shouldCaptureHost(window.location.hostname, config)) return;
+        if (!canCaptureCurrentPage()) return;
         try {
           const res = await sendBackgroundMessage<
             Extract<BackgroundResponse, { ok: true; countForUrl: number }>
@@ -106,7 +110,7 @@ export default defineContentScript({
     });
 
     const syncTrackerActive = () => {
-      if (shouldCaptureHost(window.location.hostname, config)) {
+      if (canCaptureCurrentPage()) {
         tracker.updateConfig(config);
         tracker.start();
       } else {
@@ -196,6 +200,7 @@ export default defineContentScript({
     const onLocationChange = () => {
       if (window.location.href !== lastHref) {
         lastHref = window.location.href;
+        syncTrackerActive();
         controller?.reloadDrafts();
         void (async () => {
           try {
