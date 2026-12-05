@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { formatRelativeTime } from '@/core/diff';
+import { formatBytes, formatRelativeTime } from '@/core/diff';
 import { getCanonicalUrl } from '@/core/fingerprint';
 import {
   sendBackgroundMessage,
@@ -14,16 +14,14 @@ import type {
   VaultConfig,
   VaultLockState,
   VaultStats,
-  VaultTheme,
 } from '@/core/types';
 import {
-  ExternalIcon,
+  HistoryIcon,
   LockIcon,
-  MoonIcon,
   PauseIcon,
+  PlayIcon,
   RestoreIcon,
-  ShieldIcon,
-  SunIcon,
+  SettingsIcon,
   VaultLogoIcon,
 } from '@/ui/Icons';
 
@@ -40,10 +38,6 @@ export function PopupApp(): React.ReactElement {
   const [errorMessage, setErrorMessage] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [busy, setBusy] = useState(false);
-
-  const applyTheme = (theme: VaultTheme) => {
-    document.documentElement.setAttribute('data-theme', theme);
-  };
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -82,7 +76,6 @@ export function PopupApp(): React.ReactElement {
 
       if (cfgRes.ok) {
         setConfig(cfgRes.config);
-        applyTheme(cfgRes.config.theme);
         setLockState(cfgRes.lockState);
         setStats(cfgRes.stats);
       }
@@ -104,7 +97,7 @@ export function PopupApp(): React.ReactElement {
         setForm(null);
       }
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to read active tab');
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to read tab');
     } finally {
       setLoading(false);
     }
@@ -114,7 +107,6 @@ export function PopupApp(): React.ReactElement {
     void refresh();
   }, [refresh]);
 
-  const currentTheme: VaultTheme = config?.theme ?? 'dark';
   const isPaused = Boolean(
     hostname && config && isHostInList(hostname, config.exclusions.pausedDomains)
   );
@@ -122,24 +114,12 @@ export function PopupApp(): React.ReactElement {
     hostname && config && isHostInList(hostname, config.exclusions.blockedDomains)
   );
 
-  const handleToggleTheme = async () => {
-    const next: VaultTheme = currentTheme === 'dark' ? 'light' : 'dark';
-    applyTheme(next);
-    const res = await sendBackgroundMessage<
-      Extract<BackgroundResponse, { ok: true; config: VaultConfig }>
-    >({
-      type: 'UPDATE_CONFIG',
-      patch: { theme: next },
-    });
-    if (res.ok) setConfig(res.config);
-  };
-
   const sendToActiveTab = async (req: ContentRequest): Promise<ContentResponse | null> => {
     if (tabId === null) return null;
     try {
       return (await browser.tabs.sendMessage(tabId, req)) as ContentResponse;
     } catch {
-      setErrorMessage('Content script unavailable on this page.');
+      setErrorMessage('Unavailable on this page');
       return null;
     }
   };
@@ -152,11 +132,7 @@ export function PopupApp(): React.ReactElement {
     try {
       const res = await sendToActiveTab({ type: 'RESTORE_PAGE', snapshots: form.fields });
       if (res && res.ok && 'result' in res) {
-        setStatusMessage(
-          `Restored ${res.result.restoredCount} of ${form.fields.length} ${
-            form.fields.length === 1 ? 'field' : 'fields'
-          }`
-        );
+        setStatusMessage(`Restored ${res.result.restoredCount} of ${form.fields.length}`);
       }
     } finally {
       setBusy(false);
@@ -173,8 +149,8 @@ export function PopupApp(): React.ReactElement {
       if (res && res.ok && 'fieldResult' in res) {
         setStatusMessage(
           res.fieldResult.restored
-            ? `Restored "${snapshot.payload.label || snapshot.payload.name || 'field'}"`
-            : 'Field not currently present on page'
+            ? `Restored ${snapshot.payload.label || snapshot.payload.name || 'field'}`
+            : 'Field not found on page'
         );
       }
     } finally {
@@ -197,9 +173,7 @@ export function PopupApp(): React.ReactElement {
     });
     if (res.ok) {
       setConfig(res.config);
-      setStatusMessage(
-        res.paused ? `Paused capture on ${hostname}` : `Resumed capture on ${hostname}`
-      );
+      setStatusMessage(res.paused ? `Paused on ${hostname}` : `Resumed on ${hostname}`);
     }
   };
 
@@ -224,226 +198,159 @@ export function PopupApp(): React.ReactElement {
         setPassphrase('');
         await refresh();
       } else {
-        setErrorMessage('Incorrect passphrase.');
+        setErrorMessage('Incorrect passphrase');
       }
     } finally {
       setBusy(false);
     }
   };
 
-  const openVaultExplorer = async () => {
+  const openExplorer = async () => {
     await browser.runtime.openOptionsPage();
     window.close();
   };
 
   return (
-    <div style={{ width: 372, background: 'var(--dv-bg)', color: 'var(--dv-text)' }}>
-      <header
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '13px 16px',
-          borderBottom: '1px solid var(--dv-border)',
-          background: 'var(--dv-surface)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <VaultLogoIcon size={26} />
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 650, fontSize: 14.5, letterSpacing: '-0.02em' }}>
-              Form<span style={{ color: 'var(--dv-brand)' }}>Undo</span>
-            </div>
-            <div
-              style={{
-                fontSize: 11.5,
-                color: 'var(--dv-text-muted)',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {hostname || 'Local Encrypted Drafts'}
-            </div>
-          </div>
+    <div className="popup-shell">
+      <header className="popup-header">
+        <div className="popup-brand">
+          <VaultLogoIcon size={20} />
+          <h1>FormUndo</h1>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {lockState.locked ? (
-            <span className="dv-badge dv-badge-amber">
-              <LockIcon size={11} /> Locked
-            </span>
-          ) : isBlocked ? (
-            <span className="dv-badge dv-badge-rose">Blocked</span>
-          ) : isPaused ? (
-            <span className="dv-badge dv-badge-amber">Paused</span>
-          ) : (
-            <span className="dv-badge dv-badge-brand">Protected</span>
-          )}
+        <div className="popup-actions">
+          {hostname && !isBlocked ? (
+            <button
+              type="button"
+              className={`dv-btn dv-btn-sm ${isPaused ? 'dv-btn-primary' : 'dv-btn-ghost'}`}
+              onClick={handleTogglePause}
+            >
+              {isPaused ? <PlayIcon size={13} /> : <PauseIcon size={13} />}
+              <span>{isPaused ? 'Resume' : 'Pause'}</span>
+            </button>
+          ) : null}
+          {lockState.mode === 'passphrase' && !lockState.locked ? (
+            <button
+              type="button"
+              className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+              aria-label="Lock vault"
+              title="Lock vault"
+              onClick={handleLock}
+            >
+              <LockIcon size={15} />
+            </button>
+          ) : null}
           <button
             type="button"
-            className="dv-btn dv-btn-ghost dv-icon-btn"
-            aria-label={`Switch to ${currentTheme === 'dark' ? 'light' : 'dark'} theme`}
-            title={`Switch to ${currentTheme === 'dark' ? 'light' : 'dark'} theme`}
-            onClick={handleToggleTheme}
+            className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+            aria-label="Open explorer and settings"
+            title="Explorer & Settings"
+            onClick={openExplorer}
           >
-            {currentTheme === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
+            <SettingsIcon size={15} />
           </button>
         </div>
       </header>
 
-      <main style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {statusMessage && (
-          <div
-            style={{
-              padding: '9px 12px',
-              borderRadius: 12,
-              background: 'var(--dv-feature-tint)',
-              border: '1px solid var(--dv-brand-border)',
-              color: 'var(--dv-text)',
-              fontSize: 12,
-            }}
-          >
-            {statusMessage}
-          </div>
-        )}
+      {statusMessage ? (
+        <div className="dv-banner" role="status">
+          {statusMessage}
+        </div>
+      ) : null}
 
-        {errorMessage && (
-          <div
-            style={{
-              padding: '9px 12px',
-              borderRadius: 12,
-              background: 'var(--dv-rose-bg)',
-              border: '1px solid rgba(251, 113, 133, 0.35)',
-              color: 'var(--dv-rose)',
-              fontSize: 12,
-            }}
-          >
-            {errorMessage}
-          </div>
-        )}
+      {errorMessage ? (
+        <div className="dv-banner dv-banner-error" role="alert">
+          {errorMessage}
+        </div>
+      ) : null}
+
+      <main className="popup-card">
+        <div className="popup-card-head">
+          <span className="popup-host">{hostname || 'Current tab'}</span>
+          {lockState.locked ? (
+            <span className="popup-status popup-status-warn">Locked</span>
+          ) : isBlocked ? (
+            <span className="popup-status popup-status-danger">Blocked</span>
+          ) : isPaused ? (
+            <span className="popup-status popup-status-warn">Paused</span>
+          ) : form && form.fields.length > 0 ? (
+            <span className="popup-status">
+              <strong>{form.fields.length}</strong> {form.fields.length === 1 ? 'field' : 'fields'}
+            </span>
+          ) : (
+            <span className="popup-status">Ready</span>
+          )}
+        </div>
 
         {loading ? (
-          <div style={{ padding: '22px 0', textAlign: 'center', color: 'var(--dv-text-muted)' }}>
-            Decrypting page drafts...
+          <div className="popup-empty">
+            <span className="popup-empty-sub">Loading drafts…</span>
           </div>
         ) : lockState.locked ? (
-          <form
-            onSubmit={handleUnlock}
-            className="dv-card"
-            style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
-          >
-            <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <LockIcon size={14} /> Vault Passphrase Required
-            </div>
+          <form onSubmit={handleUnlock} className="popup-lock-form">
             <input
               type="password"
               className="dv-input"
-              placeholder="Enter vault passphrase"
+              placeholder="Vault passphrase"
               value={passphrase}
               onChange={(e) => setPassphrase(e.target.value)}
               autoFocus
             />
             <button type="submit" className="dv-btn dv-btn-primary" disabled={busy || !passphrase}>
-              {busy ? 'Unlocking...' : 'Unlock Vault'}
+              <LockIcon size={14} />
+              <span>{busy ? 'Unlocking…' : 'Unlock Vault'}</span>
             </button>
           </form>
         ) : form && form.fields.length > 0 ? (
           <>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div className="popup-cta-row">
               <button
                 type="button"
-                className="dv-btn dv-btn-primary"
-                style={{ flex: 1 }}
+                className="dv-btn dv-btn-brand"
                 onClick={handleRestoreEntireForm}
                 disabled={busy}
               >
-                <RestoreIcon size={14} /> Restore Form ({form.fields.length})
+                <RestoreIcon size={14} />
+                <span>Restore form ({form.fields.length})</span>
               </button>
               <button
                 type="button"
                 className="dv-btn"
                 onClick={handleOpenOverlay}
-                title="Open Timeline Scrubber (Alt+Shift+R)"
+                title="Open timeline (Alt+Shift+R)"
               >
-                Timeline
+                <HistoryIcon size={14} />
+                <span>Timeline</span>
               </button>
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-                maxHeight: 244,
-                overflowY: 'auto',
-              }}
-            >
+            <div className="popup-field-list">
               {form.fields.map((field) => {
                 const label =
                   field.payload.label ||
                   field.payload.name ||
                   field.payload.placeholder ||
                   `${field.kind} #${field.fingerprintMeta.fieldIndex + 1}`;
-                const preview = field.payload.value.slice(0, 72);
+                const preview = field.payload.value.slice(0, 68);
                 return (
-                  <div
-                    key={field.fieldKey}
-                    className="dv-card"
-                    style={{
-                      padding: '10px 12px',
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                    }}
-                  >
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div
-                        style={{
-                          fontWeight: 600,
-                          fontSize: 12.5,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 6,
-                        }}
-                      >
-                        <span
-                          style={{
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {label}
-                        </span>
-                        {field.reason === 'pre-wipe' && (
-                          <span className="dv-badge dv-badge-amber">
-                            <ShieldIcon size={10} /> Pre-wipe
-                          </span>
-                        )}
+                  <div key={field.fieldKey} className="popup-field-row">
+                    <div className="popup-field-copy">
+                      <div className="popup-field-title">
+                        <span className="popup-field-name">{label}</span>
+                        {field.reason === 'pre-wipe' ? (
+                          <span className="dv-badge dv-badge-warn">Pre-wipe</span>
+                        ) : null}
                       </div>
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          color: 'var(--dv-text-secondary)',
-                          marginTop: 2,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
+                      <div className="popup-field-preview">
                         {preview}
-                        {field.payload.value.length > 72 ? '...' : ''}
+                        {field.payload.value.length > 68 ? '…' : ''}
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--dv-text-muted)', marginTop: 3 }}>
-                        {field.wordCount}w · {field.charCount}c ·{' '}
-                        {formatRelativeTime(field.createdAt)}
+                      <div className="popup-field-meta">
+                        {field.wordCount}w · {formatRelativeTime(field.createdAt)}
                       </div>
                     </div>
                     <button
                       type="button"
-                      className="dv-btn dv-btn-brand"
-                      style={{ padding: '5px 11px', fontSize: 11.5 }}
+                      className="dv-btn dv-btn-sm"
                       onClick={() => handleRestoreOne(field)}
                       disabled={busy}
                     >
@@ -455,55 +362,35 @@ export function PopupApp(): React.ReactElement {
             </div>
           </>
         ) : (
-          <div className="dv-card" style={{ padding: 15 }}>
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>No drafts captured on this page</div>
-            <p style={{ margin: '5px 0 0', fontSize: 12, color: 'var(--dv-text-secondary)' }}>
+          <div className="popup-empty">
+            <div className="popup-empty-title">No drafts on this page</div>
+            <div className="popup-empty-sub">
               {canonicalUrl
-                ? 'Type in any non-sensitive form field or rich-text editor. Press Alt+Shift+R anytime to undo lost text.'
-                : 'Open any webpage to start local AES-256-GCM form protection.'}
-            </p>
+                ? 'Drafts save automatically while you type'
+                : 'Open a webpage to capture form drafts'}
+            </div>
           </div>
         )}
-
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {hostname && !isBlocked && (
-            <button type="button" className="dv-btn" style={{ flex: 1 }} onClick={handleTogglePause}>
-              <PauseIcon size={13} /> {isPaused ? 'Resume Site' : 'Pause Site'}
-            </button>
-          )}
-          {lockState.mode === 'passphrase' && !lockState.locked && (
-            <button type="button" className="dv-btn" onClick={handleLock}>
-              <LockIcon size={13} /> Lock
-            </button>
-          )}
-          <button
-            type="button"
-            className="dv-btn"
-            style={{ flex: 1 }}
-            onClick={openVaultExplorer}
-          >
-            <ExternalIcon size={13} /> Explorer
-          </button>
-        </div>
       </main>
 
-      <footer
-        style={{
-          padding: '9px 16px',
-          borderTop: '1px solid var(--dv-border)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: 11,
-          color: 'var(--dv-text-muted)',
-          background: 'var(--dv-surface)',
-        }}
-      >
-        <span>AES-256-GCM · Local-only</span>
-        <span>
-          {stats ? `${stats.totalSnapshots} snapshots · ${stats.uniqueUrls} pages` : ''}
-        </span>
-      </footer>
+      <section aria-label="Vault totals">
+        <div className="popup-stats-bar">
+          <div className="popup-stats-cell">
+            <span className="popup-stats-value">{stats ? stats.totalSnapshots : 0}</span>
+            <span className="popup-stats-label">Snapshots</span>
+          </div>
+          <div className="popup-stats-cell">
+            <span className="popup-stats-value">{stats ? stats.uniqueUrls : 0}</span>
+            <span className="popup-stats-label">Pages</span>
+          </div>
+          <div className="popup-stats-cell">
+            <span className="popup-stats-value">
+              {stats ? formatBytes(stats.estimatedBytes) : '0 B'}
+            </span>
+            <span className="popup-stats-label">Storage</span>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
