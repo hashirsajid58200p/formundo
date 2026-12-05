@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <!-- Light Astryx alabaster squircle tile -->
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="#F8F4ED" />
+
+  <!-- Centered soft sky-blue form card -->
+  <rect x="22" y="22" width="84" height="84" rx="18" fill="#93C2FB" />
+
+  <!-- Two clean upper-right open form-field notches with crisp clearance -->
+  <path d="M 76 28.5 H 107 V 34.5 H 76 A 3 3 0 0 1 76 28.5 Z" fill="#F8F4ED" />
+  <path d="M 88 39.5 H 107 V 45.5 H 88 A 3 3 0 0 1 88 39.5 Z" fill="#F8F4ED" />
+
+  <!-- Dead-centered counter-clockwise circular Undo ring: negative-space cutout border -->
+  <g stroke="#F8F4ED" stroke-width="17" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M 47.4 76.5 A 20 20 0 1 0 45.6 54.0" />
+    <path d="M 45.6 43.2 L 45.6 54.0 L 56.4 54.0" />
+  </g>
+
+  <!-- Dead-centered counter-clockwise circular Undo ring: vibrant cobalt fill -->
+  <g stroke="#225BFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M 47.4 76.5 A 20 20 0 1 0 45.6 54.0" />
+    <path d="M 45.6 43.2 L 45.6 54.0 L 56.4 54.0" />
+  </g>
+</svg>
