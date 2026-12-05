@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { computeWordDiff, formatRelativeTime } from '@/core/diff';
-import type { FieldSnapshot, FormSnapshot, VaultTheme } from '@/core/types';
+import type { FieldSnapshot, FormSnapshot } from '@/core/types';
 import {
   CloseIcon,
   CopyIcon,
@@ -26,42 +26,43 @@ export interface TimeMachineOverlayProps {
 export const OVERLAY_STYLES = `
 .dv-pill {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  right: 16px;
+  bottom: 16px;
   z-index: 2147483640;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  height: 36px;
   background: var(--dv-surface);
   color: var(--dv-text);
   border: 1px solid var(--dv-border-strong);
-  border-radius: 9999px;
-  padding: 7px 14px 7px 9px;
+  border-radius: var(--dv-radius-md);
+  padding: 0 12px 0 8px;
   font-family: var(--dv-font);
   font-size: 12.5px;
   font-weight: 500;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--dv-shadow-md);
   cursor: pointer;
-  transition: transform 140ms ease, border-color 140ms ease, background 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 .dv-pill:hover {
-  transform: translateY(-1px);
   border-color: var(--dv-brand);
-  background: var(--dv-surface-2);
+  background: var(--dv-bg);
 }
 .dv-pill-dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 9999px;
   background: var(--dv-brand);
 }
 .dv-pill-dot.amber {
-  background: var(--dv-amber);
+  background: var(--dv-warn);
 }
 .dv-toast {
   position: fixed;
-  right: 18px;
-  bottom: 64px;
+  right: 16px;
+  bottom: 60px;
   z-index: 2147483645;
   display: flex;
   align-items: center;
@@ -69,24 +70,24 @@ export const OVERLAY_STYLES = `
   background: var(--dv-surface);
   color: var(--dv-text);
   border: 1px solid var(--dv-border-strong);
-  border-radius: 16px;
-  padding: 10px 14px;
+  border-radius: var(--dv-radius-lg);
+  padding: 10px 12px;
   font-family: var(--dv-font);
   font-size: 12.5px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  box-shadow: var(--dv-shadow-md);
   max-width: 360px;
 }
 dialog.dv-dialog {
   padding: 0;
-  margin: auto 18px auto auto;
+  margin: auto 16px auto auto;
   border: 1px solid var(--dv-border-strong);
-  border-radius: 20px;
+  border-radius: var(--dv-radius-lg);
   background: var(--dv-bg);
   color: var(--dv-text);
-  width: min(530px, calc(100vw - 32px));
+  width: min(520px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   overflow: hidden;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
+  box-shadow: var(--dv-shadow-lg);
   font-family: var(--dv-font);
 }
 dialog.dv-dialog[open] {
@@ -97,8 +98,7 @@ dialog.dv-dialog:modal {
   overscroll-behavior: contain;
 }
 dialog.dv-dialog::backdrop {
-  background: rgba(17, 17, 18, 0.62);
-  backdrop-filter: blur(6px);
+  background: rgba(15, 23, 42, 0.32);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -106,28 +106,25 @@ dialog.dv-dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--dv-border);
   background: var(--dv-surface);
 }
 .dv-head-title {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: -0.02em;
-}
-.dv-brand-accent {
-  color: var(--dv-brand);
+  color: var(--dv-text);
 }
 .dv-body {
-  padding: 18px;
+  padding: 16px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 .dv-row {
   display: flex;
@@ -142,8 +139,9 @@ dialog.dv-dialog::backdrop {
   flex-wrap: wrap;
 }
 .dv-field-chip {
-  padding: 6px 12px;
-  border-radius: 9999px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--dv-radius-md);
   border: 1px solid var(--dv-border);
   background: var(--dv-surface);
   color: var(--dv-text-secondary);
@@ -153,46 +151,38 @@ dialog.dv-dialog::backdrop {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 .dv-field-chip:hover {
   border-color: var(--dv-border-strong);
   color: var(--dv-text);
 }
 .dv-field-chip.active {
-  background: var(--dv-brand);
-  color: #ffffff;
-  border-color: transparent;
-  font-weight: 600;
+  background: var(--dv-brand-soft);
+  color: var(--dv-brand);
+  border-color: var(--dv-brand-border);
 }
 .dv-meta {
   font-size: 12px;
-  color: var(--dv-text-secondary);
+  color: var(--dv-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .dv-scrubber-panel {
   background: var(--dv-surface);
   border: 1px solid var(--dv-border);
-  border-radius: 16px;
-  padding: 14px;
+  border-radius: var(--dv-radius-lg);
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 12px;
 }
-.dv-status-banner {
-  padding: 9px 14px;
-  border-radius: 12px;
-  font-size: 12.5px;
-  border: 1px solid var(--dv-brand-border);
-  background: var(--dv-feature-tint);
-  color: var(--dv-text);
-}
-.dv-error-banner {
-  padding: 9px 14px;
-  border-radius: 12px;
-  font-size: 12.5px;
-  border: 1px solid rgba(251, 113, 133, 0.35);
-  background: var(--dv-rose-bg);
-  color: var(--dv-rose);
+.dv-check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--dv-text-secondary);
+  cursor: pointer;
 }
 `;
 
@@ -332,9 +322,9 @@ export function TimeMachineOverlay({
     if (!currentSnap) return;
     try {
       await navigator.clipboard.writeText(currentSnap.payload.value);
-      setStatusMsg('Copied snapshot to clipboard');
+      setStatusMsg('Copied to clipboard');
     } catch {
-      setStatusMsg('Clipboard permission blocked on this page');
+      setStatusMsg('Clipboard blocked on this page');
     }
   };
 
@@ -349,7 +339,7 @@ export function TimeMachineOverlay({
         setPassphrase('');
         await onRefresh();
       } else {
-        setUnlockError('Incorrect vault passphrase.');
+        setUnlockError('Incorrect passphrase');
       }
     } finally {
       setBusy(false);
@@ -365,15 +355,13 @@ export function TimeMachineOverlay({
     >
       <header className="dv-head">
         <h1 id="dv-overlay-title" className="dv-head-title">
-          <VaultLogoIcon size={22} />
-          <span>
-            Form<span className="dv-brand-accent">Undo</span>
-          </span>
-          <span className="dv-badge">Alt+Shift+R</span>
+          <VaultLogoIcon size={20} />
+          <span>FormUndo</span>
+          <kbd className="dv-kbd">Alt+Shift+R</kbd>
         </h1>
         <button
           type="button"
-          className="dv-btn dv-btn-ghost dv-icon-btn"
+          className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
           aria-label="Close FormUndo"
           onClick={() => dialogRef.current?.close()}
         >
@@ -382,19 +370,24 @@ export function TimeMachineOverlay({
       </header>
 
       <div className="dv-body">
-        {statusMsg && <div className="dv-status-banner">{statusMsg}</div>}
+        {statusMsg ? <div className="dv-banner">{statusMsg}</div> : null}
 
         {locked ? (
           <form onSubmit={handleUnlockSubmit} className="dv-scrubber-panel">
             <div className="dv-row">
-              <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <LockIcon size={15} /> Vault Locked
-              </strong>
-              <span className="dv-badge dv-badge-brand">AES-256-GCM</span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontWeight: 500,
+                }}
+              >
+                <LockIcon size={15} />
+                <span>Vault locked</span>
+              </span>
             </div>
-            <p className="dv-meta" style={{ margin: 0 }}>
-              Enter your passphrase to decrypt and restore drafts on this page.
-            </p>
+            <p className="dv-meta">Enter your passphrase to view drafts on this page.</p>
             <input
               type="password"
               className="dv-input"
@@ -403,40 +396,36 @@ export function TimeMachineOverlay({
               onChange={(e) => setPassphrase(e.target.value)}
               autoFocus
             />
-            {unlockError && <div className="dv-error-banner">{unlockError}</div>}
+            {unlockError ? <div className="dv-banner dv-banner-error">{unlockError}</div> : null}
             <button type="submit" className="dv-btn dv-btn-primary" disabled={busy || !passphrase}>
-              {busy ? 'Decrypting...' : 'Unlock Vault'}
+              {busy ? 'Unlocking…' : 'Unlock Vault'}
             </button>
           </form>
         ) : fields.length === 0 ? (
           <div className="dv-scrubber-panel">
-            <strong>No drafts saved on this page yet</strong>
-            <p className="dv-meta" style={{ margin: 0 }}>
-              Start typing in any non-sensitive form field or rich-text editor. FormUndo backs up
-              locally after 1.2s of idle time and automatically freezes accidental wipes.
-            </p>
+            <span style={{ fontWeight: 500 }}>No drafts on this page</span>
+            <p className="dv-meta">Drafts save automatically while you type.</p>
           </div>
         ) : (
           <>
             <div className="dv-row">
               <div>
-                <div style={{ fontWeight: 600, fontSize: 13.5 }}>
-                  {fields.length} recoverable {fields.length === 1 ? 'field' : 'fields'}
+                <div style={{ fontWeight: 500, fontSize: 13 }} className="dv-num">
+                  {fields.length} {fields.length === 1 ? 'field' : 'fields'}
                 </div>
                 <div className="dv-meta">
-                  {history.length} encrypted {history.length === 1 ? 'snapshot' : 'snapshots'} on
-                  this page
+                  {history.length} {history.length === 1 ? 'snapshot' : 'snapshots'} saved
                 </div>
               </div>
               <button
                 type="button"
-                className="dv-btn dv-btn-primary"
+                className="dv-btn dv-btn-brand"
                 onClick={handleRestoreEntireForm}
                 disabled={busy}
                 autoFocus
               >
                 <RestoreIcon size={14} />
-                Restore Entire Form ({fields.length})
+                <span>Restore Entire Form ({fields.length})</span>
               </button>
             </div>
 
@@ -464,66 +453,55 @@ export function TimeMachineOverlay({
               })}
             </div>
 
-            {currentSnap && (
+            {currentSnap ? (
               <div className="dv-scrubber-panel">
                 <div className="dv-row">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span className="dv-badge dv-badge-brand">
-                      Version {versionIndex + 1} / {fieldVersions.length}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span className="dv-badge dv-badge-brand dv-num">
+                      v{versionIndex + 1} / {fieldVersions.length}
                     </span>
                     <span className="dv-meta">{formatRelativeTime(currentSnap.createdAt)}</span>
-                    {currentSnap.reason === 'pre-wipe' && (
-                      <span className="dv-badge dv-badge-amber">
-                        <ShieldIcon size={12} /> Pre-Wipe Shield
+                    {currentSnap.reason === 'pre-wipe' ? (
+                      <span className="dv-badge dv-badge-warn">
+                        <ShieldIcon size={12} />
+                        <span>Pre-Wipe</span>
                       </span>
-                    )}
-                    {currentSnap.fingerprintMeta.inShadowDom && (
+                    ) : null}
+                    {currentSnap.fingerprintMeta.inShadowDom ? (
                       <span className="dv-badge">Shadow DOM</span>
-                    )}
+                    ) : null}
                   </div>
                   <div className="dv-meta">
                     {currentSnap.wordCount}w · {currentSnap.charCount}c
                   </div>
                 </div>
 
-                {fieldVersions.length > 1 && (
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <span className="dv-meta">Scrub snapshot timeline</span>
-                    <input
-                      type="range"
-                      className="dv-slider"
-                      min={0}
-                      max={fieldVersions.length - 1}
-                      value={versionIndex}
-                      onChange={(e) => setVersionIndex(Number(e.target.value))}
-                      aria-label="Snapshot timeline scrubber"
-                    />
-                  </label>
-                )}
+                {fieldVersions.length > 1 ? (
+                  <input
+                    type="range"
+                    className="dv-slider"
+                    min={0}
+                    max={fieldVersions.length - 1}
+                    value={versionIndex}
+                    onChange={(e) => setVersionIndex(Number(e.target.value))}
+                    aria-label="Snapshot timeline scrubber"
+                  />
+                ) : null}
 
                 <div className="dv-row">
                   <span className="dv-meta">
                     {new Date(currentSnap.createdAt).toLocaleTimeString()}
                   </span>
-                  {prevSnap && (
-                    <label
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        fontSize: 12,
-                        color: 'var(--dv-text-secondary)',
-                        cursor: 'pointer',
-                      }}
-                    >
+                  {prevSnap ? (
+                    <label className="dv-check-inline">
                       <input
                         type="checkbox"
                         checked={showDiff}
                         onChange={(e) => setShowDiff(e.target.checked)}
                       />
-                      Highlight diff vs previous
+                      <span>Show diff</span>
                     </label>
-                  )}
+                  ) : null}
                 </div>
 
                 <div className="dv-diff-box" data-testid="dv-snapshot-preview">
@@ -547,20 +525,22 @@ export function TimeMachineOverlay({
                 </div>
 
                 <div className="dv-row">
-                  <button type="button" className="dv-btn" onClick={handleCopy}>
-                    <CopyIcon size={14} /> Copy Text
+                  <button type="button" className="dv-btn dv-btn-sm" onClick={handleCopy}>
+                    <CopyIcon size={14} />
+                    <span>Copy</span>
                   </button>
                   <button
                     type="button"
-                    className="dv-btn dv-btn-brand"
+                    className="dv-btn dv-btn-primary dv-btn-sm"
                     onClick={handleRestoreSelected}
                     disabled={busy}
                   >
-                    <RestoreIcon size={14} /> Restore This Version
+                    <RestoreIcon size={14} />
+                    <span>Restore This Version</span>
                   </button>
                 </div>
               </div>
-            )}
+            ) : null}
           </>
         )}
       </div>
@@ -573,7 +553,6 @@ export interface OverlayController {
   notifyCount: (count: number) => void;
   showToast: (text: string, amber?: boolean, fieldKey?: string) => void;
   refreshIndicator: (show: boolean) => void;
-  refreshTheme: (theme: VaultTheme) => void;
   reloadDrafts: () => void;
 }
 
@@ -604,7 +583,6 @@ export function ContentOverlayHost({
   const [countForUrl, setCountForUrl] = useState(0);
   const [focusFieldKey, setFocusFieldKey] = useState<string | undefined>(undefined);
   const [showIndicator, setShowIndicator] = useState(true);
-  const [theme, setTheme] = useState<VaultTheme>('dark');
   const [toast, setToast] = useState<{ text: string; amber?: boolean; fieldKey?: string } | null>(
     null
   );
@@ -637,7 +615,6 @@ export function ContentOverlayHost({
       notifyCount: (count) => setCountForUrl(count),
       showToast: triggerToast,
       refreshIndicator: (show) => setShowIndicator(show),
-      refreshTheme: (nextTheme) => setTheme(nextTheme),
       reloadDrafts: () => {
         void refresh();
       },
@@ -655,16 +632,15 @@ export function ContentOverlayHost({
   const hasPreWipe = history.some((h) => h.reason === 'pre-wipe');
 
   return (
-    <div data-theme={theme}>
-      {toast && (
+    <div>
+      {toast ? (
         <div className="dv-toast" role="status" aria-live="polite" data-testid="dv-toast">
           {toast.amber ? <ShieldIcon size={15} /> : <RestoreIcon size={15} />}
           <span style={{ flex: 1 }}>{toast.text}</span>
-          {toast.fieldKey && (
+          {toast.fieldKey ? (
             <button
               type="button"
-              className="dv-btn dv-btn-brand"
-              style={{ padding: '5px 10px', fontSize: 11.5 }}
+              className="dv-btn dv-btn-brand dv-btn-sm"
               onClick={() => {
                 setFocusFieldKey(toast.fieldKey);
                 setOpen(true);
@@ -674,11 +650,11 @@ export function ContentOverlayHost({
             >
               Recover
             </button>
-          )}
+          ) : null}
         </div>
-      )}
+      ) : null}
 
-      {showIndicator && countForUrl > 0 && !open && (
+      {showIndicator && countForUrl > 0 && !open ? (
         <button
           type="button"
           className="dv-pill"
@@ -695,7 +671,7 @@ export function ContentOverlayHost({
             FormUndo · {countForUrl} {countForUrl === 1 ? 'snapshot' : 'snapshots'}
           </span>
         </button>
-      )}
+      ) : null}
 
       <TimeMachineOverlay
         open={open}

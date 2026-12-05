@@ -227,7 +227,7 @@ test('Options Vault Explorer displays encrypted sessions, supports search, and e
   });
 
   // Global search across decrypted drafts
-  const searchInput = page.getByPlaceholder(/Search decrypted drafts/i);
+  const searchInput = page.getByPlaceholder(/Search drafts/i);
   await searchInput.fill('Lexical');
   await expect(page.getByText(/Search Results/i)).toBeVisible({ timeout: 5000 });
   await expect(page.getByText(/Drafting a rich technical post/i)).toBeVisible();
