@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Careers — Senior Systems Engineer Application</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 680px;
+        margin: 32px auto;
+        padding: 0 16px;
+        background: #111;
+        color: #eee;
+      }
+      label {
+        display: block;
+        margin-top: 16px;
+        font-weight: 600;
+      }
+      input,
+      textarea,
+      select {
+        width: 100%;
+        padding: 8px;
+        margin-top: 6px;
+        box-sizing: border-box;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Apply — Senior Systems Engineer</h1>
+    <form id="job-form"></form>
+    <workday-field id="shadow-portfolio"></workday-field>
+    <pre id="react-state-mirror" data-testid="state-mirror">{}</pre>
+
+    <script>
+      // Simulate React/Workday controlled form with randomly regenerated IDs on every page load
+      const rand = () => Math.floor(10000 + Math.random() * 89999);
+      const state = {
+        fullName: '',
+        coverLetter: '',
+        roleLevel: 'mid',
+        portfolioUrl: '',
+      };
+
+      function syncMirror() {
+        document.getElementById('react-state-mirror').textContent = JSON.stringify(state);
+        window.__controlledState = { ...state };
+      }
+
+      const form = document.getElementById('job-form');
+      const idName = `input-${rand()}`;
+      const idLetter = `textarea-${rand()}`;
+      const idLevel = `select-${rand()}`;
+      const idPassword = `pwd-${rand()}`;
+      const idCard = `cc-${rand()}`;
+      const idOtp = `otp-${rand()}`;
+
+      form.innerHTML = `
+        <label for="${idName}">Full Name</label>
+        <input id="${idName}" data-testid="full-name" type="text" placeholder="Your full name" />
+
+        <label for="${idLetter}">Cover Letter</label>
+        <textarea id="${idLetter}" data-testid="cover-letter" rows="5" placeholder="Tell us about your engineering work..."></textarea>
+
+        <label for="${idLevel}">Experience Level</label>
+        <select id="${idLevel}" data-testid="role-level">
+          <option value="mid">Mid-level</option>
+          <option value="senior">Senior</option>
+          <option value="staff">Staff</option>
+        </select>
+
+        <label for="${idPassword}">Account Password</label>
+        <input id="${idPassword}" data-testid="password-field" type="password" autocomplete="current-password" />
+
+        <label for="${idCard}">Corporate Card Number</label>
+        <input id="${idCard}" data-testid="card-field" type="text" autocomplete="cc-number" />
+
+        <label for="${idOtp}">2FA Verification Code</label>
+        <input id="${idOtp}" data-testid="otp-field" type="text" name="otp_code" autocomplete="one-time-code" />
+      `;
+
+      const nameEl = form.querySelector('[data-testid="full-name"]');
+      const letterEl = form.querySelector('[data-testid="cover-letter"]');
+      const levelEl = form.querySelector('[data-testid="role-level"]');
+
+      nameEl.addEventListener('input', (e) => {
+        state.fullName = e.target.value;
+        syncMirror();
+      });
+      letterEl.addEventListener('input', (e) => {
+        state.coverLetter = e.target.value;
+        syncMirror();
+      });
+      levelEl.addEventListener('change', (e) => {
+        state.roleLevel = e.target.value;
+        syncMirror();
+      });
+
+      // Shadow DOM Web Component (like Workday / Greenhouse / Stripe)
+      class WorkdayField extends HTMLElement {
+        connectedCallback() {
+          const shadow = this.attachShadow({ mode: 'open' });
+          const sid = `wd-input-${rand()}`;
+          shadow.innerHTML = `
+            <label for="${sid}">Portfolio URL</label>
+            <input id="${sid}" data-testid="shadow-input" type="url" placeholder="https://github.com/you" />
+          `;
+          const input = shadow.querySelector('input');
+          input.addEventListener('input', (e) => {
+            state.portfolioUrl = e.target.value;
+            syncMirror();
+          });
+        }
+      }
+      customElements.define('workday-field', WorkdayField);
+      syncMirror();
+    </script>
+  </body>
+</html>
