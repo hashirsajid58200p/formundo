@@ -1,0 +1,264 @@
+import type { ExclusionRules } from './types';
+
+export type SensitiveBlockReason =
+  | 'unsupported-element'
+  | 'blocked-input-type'
+  | 'explicit-ignore-attribute'
+  | 'blocked-autocomplete'
+  | 'search-input'
+  | 'password-pattern'
+  | 'otp-pattern'
+  | 'payment-card-pattern'
+  | 'banking-identity-pattern'
+  | 'custom-pattern'
+  | 'sensitive-value-card'
+  | 'sensitive-value-ssn'
+  | 'sensitive-value-iban'
+  | 'sensitive-value-secret';
+
+export interface SensitiveCheckResult {
+  blocked: boolean;
+  reason?: SensitiveBlockReason;
+}
+
+const BLOCKED_INPUT_TYPES = new Set([
+  'password',
+  'hidden',
+  'file',
+  'checkbox',
+  'radio',
+  'submit',
+  'button',
+  'reset',
+  'image',
+  'color',
+  'range',
+]);
+
+const BLOCKED_AUTOCOMPLETE_EXACT = new Set([
+  'current-password',
+  'new-password',
+  'one-time-code',
+  'webauthn',
+]);
+
+const PASSWORD_PATTERN =
+  /(?:^|[^a-z0-9])(pass(?:word|phrase|code)?|pwd|passwd|secret|pin(?:[_-]?code)?|api[_-]?key|access[_-]?token|private[_-]?key|seed[_-]?phrase|mnemonic|recovery[_-]?key|master[_-]?key)(?:$|[^a-z0-9])/i;
+
+const OTP_PATTERN =
+  /(?:^|[^a-z0-9])(otp|2fa|mfa|totp|auth[_-]?code|verification[_-]?code|security[_-]?code|sms[_-]?code|one[_-]?time[_-]?(?:code|pass(?:word)?)|mfa[_-]?token)(?:$|[^a-z0-9])/i;
+
+const CARD_PATTERN =
+  /(?:^|[^a-z0-9])(card[_-]?num(?:ber)?|cc[_-]?(?:num|number|exp|csc|cvv|cvc|name)|cvv2?|cvc2?|security[_-]?digits?|expir(?:y|ation)[_-]?date|credit[_-]?card|debit[_-]?card|cardholder)(?:$|[^a-z0-9])/i;
+
+const BANKING_ID_PATTERN =
+  /(?:^|[^a-z0-9])(ssn|social[_-]?security|tin|ein|iban|swift[_-]?code|bic|routing[_-]?num(?:ber)?|account[_-]?num(?:ber)?|sort[_-]?code|bsb|bank[_-]?account|tax[_-]?id|passport[_-]?num(?:ber)?|driver[_-]?licen[cs]e|national[_-]?id)(?:$|[^a-z0-9])/i;
+
+const SEARCH_NAME_PATTERN = /^(q|query|search|search[_-]?query|keyword|filter)$/i;
+
+const SSN_VALUE_PATTERN = /^\s*\d{3}-\d{2}-\d{4}\s*$/;
+const IBAN_VALUE_PATTERN = /^\s*[A-Z]{2}\d{2}[A-Z0-9]{11,30}\s*$/;
+const PRIVATE_KEY_PATTERN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+const SECRET_TOKEN_PATTERN =
+  /\b(sk_(?:live|test)_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/;
+
+export function isValidLuhn(digits: string): boolean {
+  let sum = 0;
+  let shouldDouble = false;
+
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let digit = Number(digits[i]);
+    if (Number.isNaN(digit)) return false;
+
+    if (shouldDouble) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    shouldDouble = !shouldDouble;
+  }
+
+  return sum % 10 === 0;
+}
+
+export function isSensitiveValue(value: string): SensitiveCheckResult {
+  const trimmed = value.trim();
+  if (!trimmed) return { blocked: false };
+
+  if (PRIVATE_KEY_PATTERN.test(trimmed) || SECRET_TOKEN_PATTERN.test(trimmed)) {
+    return { blocked: true, reason: 'sensitive-value-secret' };
+  }
+
+  if (SSN_VALUE_PATTERN.test(trimmed)) {
+    return { blocked: true, reason: 'sensitive-value-ssn' };
+  }
+
+  const compactUpper = trimmed.replace(/\s+/g, '').toUpperCase();
+  if (IBAN_VALUE_PATTERN.test(compactUpper)) {
+    return { blocked: true, reason: 'sensitive-value-iban' };
+  }
+
+  // Check standalone or embedded payment card sequences (13–19 digits with optional spaces/dashes)
+  const cardMatches = trimmed.match(/(?:\d[ -]?){13,19}/g);
+  if (cardMatches) {
+    for (const candidate of cardMatches) {
+      const digitsOnly = candidate.replace(/\D/g, '');
+      if (digitsOnly.length >= 13 && digitsOnly.length <= 19 && isValidLuhn(digitsOnly)) {
+        return { blocked: true, reason: 'sensitive-value-card' };
+      }
+    }
+  }
+
+  return { blocked: false };
+}
+
+function getAssociatedLabelText(element: Element): string {
+  const parts: string[] = [];
+
+  const ariaLabel = element.getAttribute('aria-label');
+  if (ariaLabel) parts.push(ariaLabel);
+
+  const labelledBy = element.getAttribute('aria-labelledby');
+  if (labelledBy && element.ownerDocument) {
+    const root = element.getRootNode() as Document | ShadowRoot;
+    for (const id of labelledBy.split(/\s+/)) {
+      const ref = root.getElementById?.(id) ?? element.ownerDocument.getElementById(id);
+      if (ref?.textContent) parts.push(ref.textContent);
+    }
+  }
+
+  if (
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLTextAreaElement ||
+    element instanceof HTMLSelectElement
+  ) {
+    if (element.labels) {
+      for (const label of Array.from(element.labels)) {
+        if (label.textContent) parts.push(label.textContent);
+      }
+    }
+  }
+
+  const parentLabel = element.closest('label');
+  if (parentLabel?.textContent) {
+    parts.push(parentLabel.textContent);
+  }
+
+  return parts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+export function isTrackableElement(element: Element): boolean {
+  if (element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement) {
+    return !element.disabled && !element.readOnly;
+  }
+
+  if (element instanceof HTMLSelectElement) {
+    return !element.disabled;
+  }
+
+  if (element instanceof HTMLElement) {
+    const ce = element.getAttribute('contenteditable');
+    if (ce === '' || ce === 'true' || ce === 'plaintext-only' || element.isContentEditable) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function checkSensitiveField(
+  element: Element,
+  rules?: Partial<ExclusionRules>,
+  valueToCheck?: string
+): SensitiveCheckResult {
+  if (!isTrackableElement(element)) {
+    return { blocked: true, reason: 'unsupported-element' };
+  }
+
+  if (
+    element.getAttribute('data-draftvault-ignore') === 'true' ||
+    element.getAttribute('data-sensitive') === 'true'
+  ) {
+    return { blocked: true, reason: 'explicit-ignore-attribute' };
+  }
+
+  const excludeSearch = rules?.excludeSearchInputs ?? true;
+
+  if (element instanceof HTMLInputElement) {
+    const rawType = (element.getAttribute('type') || element.type || 'text').toLowerCase();
+    if (BLOCKED_INPUT_TYPES.has(rawType)) {
+      return { blocked: true, reason: 'blocked-input-type' };
+    }
+    if (excludeSearch && rawType === 'search') {
+      return { blocked: true, reason: 'search-input' };
+    }
+  }
+
+  const role = (element.getAttribute('role') || '').toLowerCase();
+  if (excludeSearch && role === 'searchbox') {
+    return { blocked: true, reason: 'search-input' };
+  }
+
+  const autocomplete = (element.getAttribute('autocomplete') || '').toLowerCase().trim();
+  if (autocomplete) {
+    const tokens = autocomplete.split(/\s+/);
+    for (const token of tokens) {
+      if (BLOCKED_AUTOCOMPLETE_EXACT.has(token) || token.startsWith('cc-')) {
+        return { blocked: true, reason: 'blocked-autocomplete' };
+      }
+    }
+  }
+
+  const name = element.getAttribute('name') || '';
+  const id = element.getAttribute('id') || '';
+  const placeholder = element.getAttribute('placeholder') || '';
+  const labelText = getAssociatedLabelText(element);
+
+  if (excludeSearch && (SEARCH_NAME_PATTERN.test(name.trim()) || SEARCH_NAME_PATTERN.test(id.trim()))) {
+    return { blocked: true, reason: 'search-input' };
+  }
+
+  const metadataText = [name, id, placeholder, labelText].filter(Boolean).join(' ');
+
+  if (PASSWORD_PATTERN.test(metadataText)) {
+    return { blocked: true, reason: 'password-pattern' };
+  }
+
+  if (OTP_PATTERN.test(metadataText)) {
+    return { blocked: true, reason: 'otp-pattern' };
+  }
+
+  if (CARD_PATTERN.test(metadataText)) {
+    return { blocked: true, reason: 'payment-card-pattern' };
+  }
+
+  if (BANKING_ID_PATTERN.test(metadataText)) {
+    return { blocked: true, reason: 'banking-identity-pattern' };
+  }
+
+  if (rules?.customFieldPatterns?.length) {
+    for (const pattern of rules.customFieldPatterns) {
+      const trimmed = pattern.trim();
+      if (!trimmed) continue;
+      try {
+        const regex = new RegExp(trimmed, 'i');
+        if (regex.test(metadataText)) {
+          return { blocked: true, reason: 'custom-pattern' };
+        }
+      } catch {
+        if (metadataText.toLowerCase().includes(trimmed.toLowerCase())) {
+          return { blocked: true, reason: 'custom-pattern' };
+        }
+      }
+    }
+  }
+
+  if (valueToCheck !== undefined) {
+    const valueCheck = isSensitiveValue(valueToCheck);
+    if (valueCheck.blocked) {
+      return valueCheck;
+    }
+  }
+
+  return { blocked: false };
+}

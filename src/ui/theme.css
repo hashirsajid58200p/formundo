@@ -1,0 +1,223 @@
+:root,
+:host {
+  color-scheme: dark;
+  --dv-bg: #050507;
+  --dv-surface: #0d0d10;
+  --dv-surface-2: #16161b;
+  --dv-surface-hover: #1e1e26;
+  --dv-border: #26262e;
+  --dv-border-strong: #3a3a46;
+  --dv-text: #f4f4f5;
+  --dv-text-secondary: #a1a1aa;
+  --dv-text-muted: #71717a;
+  --dv-silver: #e4e4e7;
+  --dv-silver-ink: #09090b;
+  --dv-emerald: #34d399;
+  --dv-emerald-bg: rgba(52, 211, 153, 0.14);
+  --dv-amber: #fbbf24;
+  --dv-amber-bg: rgba(251, 191, 36, 0.14);
+  --dv-rose: #fb7185;
+  --dv-rose-bg: rgba(251, 113, 133, 0.15);
+  --dv-radius-sm: 6px;
+  --dv-radius: 10px;
+  --dv-radius-lg: 14px;
+  --dv-font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    sans-serif;
+  --dv-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  accent-color: #d4d4d8;
+  scrollbar-color: #3a3a46 #0d0d10;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--dv-bg);
+  color: var(--dv-text);
+  font-family: var(--dv-font);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--dv-silver);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: rgba(228, 228, 231, 0.25);
+  color: var(--dv-text);
+}
+
+.dv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--dv-radius-sm);
+  border: 1px solid var(--dv-border);
+  background: var(--dv-surface-2);
+  color: var(--dv-text);
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.dv-btn:hover:not(:disabled) {
+  background: var(--dv-surface-hover);
+  border-color: var(--dv-border-strong);
+}
+
+.dv-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dv-btn-primary {
+  background: var(--dv-silver);
+  color: var(--dv-silver-ink);
+  border-color: var(--dv-silver);
+  font-weight: 600;
+}
+
+.dv-btn-primary:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: #ffffff;
+}
+
+.dv-btn-danger {
+  border-color: rgba(251, 113, 133, 0.35);
+  color: var(--dv-rose);
+  background: rgba(251, 113, 133, 0.08);
+}
+
+.dv-btn-danger:hover:not(:disabled) {
+  background: rgba(251, 113, 133, 0.16);
+  border-color: rgba(251, 113, 133, 0.6);
+}
+
+.dv-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--dv-text-secondary);
+}
+
+.dv-btn-ghost:hover:not(:disabled) {
+  background: var(--dv-surface-2);
+  color: var(--dv-text);
+  border-color: transparent;
+}
+
+.dv-input {
+  width: 100%;
+  background: var(--dv-bg);
+  border: 1px solid var(--dv-border);
+  border-radius: var(--dv-radius-sm);
+  padding: 8px 10px;
+  color: var(--dv-text);
+  font-size: 13px;
+}
+
+.dv-input:focus {
+  border-color: var(--dv-border-strong);
+  outline: none;
+}
+
+.dv-input::placeholder {
+  color: var(--dv-text-muted);
+}
+
+.dv-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--dv-border);
+  background: var(--dv-surface-2);
+  color: var(--dv-text-secondary);
+  white-space: nowrap;
+}
+
+.dv-badge-emerald {
+  border-color: rgba(52, 211, 153, 0.35);
+  background: var(--dv-emerald-bg);
+  color: var(--dv-emerald);
+}
+
+.dv-badge-amber {
+  border-color: rgba(251, 191, 36, 0.35);
+  background: var(--dv-amber-bg);
+  color: var(--dv-amber);
+}
+
+.dv-badge-rose {
+  border-color: rgba(251, 113, 133, 0.35);
+  background: var(--dv-rose-bg);
+  color: var(--dv-rose);
+}
+
+.dv-diff-box {
+  background: var(--dv-bg);
+  border: 1px solid var(--dv-border);
+  border-radius: var(--dv-radius-sm);
+  padding: 12px;
+  font-family: var(--dv-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 280px;
+  overflow-y: auto;
+  color: var(--dv-text);
+}
+
+.dv-diff-add {
+  background: var(--dv-emerald-bg);
+  color: var(--dv-emerald);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.dv-diff-del {
+  background: var(--dv-rose-bg);
+  color: var(--dv-rose);
+  text-decoration: line-through;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.dv-card {
+  background: var(--dv-surface);
+  border: 1px solid var(--dv-border);
+  border-radius: var(--dv-radius);
+}
+
+.dv-slider {
+  width: 100%;
+  cursor: pointer;
+  accent-color: #e4e4e7;
+}
