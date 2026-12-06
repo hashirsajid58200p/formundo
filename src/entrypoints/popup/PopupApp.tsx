@@ -12,6 +12,7 @@ import type {
   DraftSession,
   FieldSnapshot,
   FormSnapshot,
+  ProfileFieldEntry,
   VaultConfig,
   VaultLockState,
   VaultStats,
@@ -26,6 +27,7 @@ import {
   LockIcon,
   RestoreIcon,
   SettingsIcon,
+  UserIcon,
   VaultLogoIcon,
 } from '@/ui/Icons';
 
@@ -48,6 +50,7 @@ export function PopupApp(): React.ReactElement {
   const [lockState, setLockState] = useState<VaultLockState>({ mode: 'auto', locked: false });
   const [stats, setStats] = useState<VaultStats | null>(null);
   const [form, setForm] = useState<FormSnapshot | null>(null);
+  const [profileFields, setProfileFields] = useState<ProfileFieldEntry[]>([]);
   const [sessions, setSessions] = useState<DraftSession[]>([]);
   const [expandedUrl, setExpandedUrl] = useState<string | null>(null);
   const [expandedForms, setExpandedForms] = useState<Record<string, FormSnapshot | null>>({});
@@ -85,7 +88,7 @@ export function PopupApp(): React.ReactElement {
       setCanonicalUrl(urlKey);
       setHostname(host);
 
-      const [cfgRes, listRes] = await Promise.all([
+      const [cfgRes, listRes, profileRes] = await Promise.all([
         sendBackgroundMessage<
           Extract<
             BackgroundResponse,
@@ -98,6 +101,9 @@ export function PopupApp(): React.ReactElement {
             { ok: true; sessions: DraftSession[]; stats: VaultStats; locked: boolean }
           >
         >({ type: 'LIST_SESSIONS' }),
+        sendBackgroundMessage<
+          Extract<BackgroundResponse, { ok: true; locked: boolean; fields: ProfileFieldEntry[] }>
+        >({ type: 'GET_PROFILE' }),
       ]);
 
       if (cfgRes.ok) {
@@ -112,6 +118,12 @@ export function PopupApp(): React.ReactElement {
         if (listRes.locked) {
           setLockState({ mode: 'passphrase', locked: true });
         }
+      }
+
+      if (profileRes.ok && !profileRes.locked) {
+        setProfileFields(profileRes.fields);
+      } else {
+        setProfileFields([]);
       }
 
       if (urlKey) {
@@ -217,6 +229,25 @@ export function PopupApp(): React.ReactElement {
   const handleOpenOverlay = async () => {
     await sendToActiveTab({ type: 'OPEN_OVERLAY' });
     window.close();
+  };
+
+  const handleAutofillProfile = async () => {
+    if (!profileFields.length || busy) return;
+    setBusy(true);
+    setStatusMessage('');
+    setErrorMessage('');
+    try {
+      const res = await sendToActiveTab({ type: 'AUTOFILL_PROFILE', fields: profileFields });
+      if (res && res.ok && 'filledCount' in res) {
+        setStatusMessage(
+          res.filledCount > 0
+            ? `Filled ${res.filledCount} ${res.filledCount === 1 ? 'field' : 'fields'} from Profile`
+            : 'No empty matching fields on this page'
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleTogglePause = async () => {
@@ -454,15 +485,28 @@ export function PopupApp(): React.ReactElement {
             </div>
           </>
         ) : (
-          <div className="popup-empty">
-            {!canonicalUrl
-              ? 'Open a webpage to capture drafts'
-              : isBlocked
-                ? 'Blocked on this site'
-                : isPaused
-                  ? 'Paused on this site'
-                  : 'Saving automatically as you type'}
-          </div>
+          <>
+            <div className="popup-empty">
+              {!canonicalUrl
+                ? 'Open a webpage to capture drafts'
+                : isBlocked
+                  ? 'Blocked on this site'
+                  : isPaused
+                    ? 'Paused on this site'
+                    : 'Saving automatically as you type'}
+            </div>
+            {canonicalUrl && !isBlocked && profileFields.length > 0 ? (
+              <button
+                type="button"
+                className="dv-btn dv-btn-brand"
+                onClick={() => void handleAutofillProfile()}
+                disabled={busy}
+              >
+                <UserIcon size={14} />
+                <span>Autofill from Profile</span>
+              </button>
+            ) : null}
+          </>
         )}
       </main>
 

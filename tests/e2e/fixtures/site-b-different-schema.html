@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Site B — Conference Registration</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 640px; margin: 32px auto; padding: 0 16px; background: #f8f9fb; color: #111827; }
+      label { display: block; margin-top: 14px; font-weight: 500; font-size: 13px; }
+      input, select { width: 100%; padding: 8px 10px; margin-top: 4px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; }
+    </style>
+  </head>
+  <body>
+    <h1>Site B — Different Field Names</h1>
+    <form id="reg-form">
+      <label for="rand-101">Your Full Name</label>
+      <input id="rand-101" name="applicantFullName" data-testid="b-fullname" type="text" />
+
+      <label for="rand-102">Contact Email</label>
+      <input id="rand-102" name="contactEmail" data-testid="b-email" type="text" />
+
+      <label for="rand-103">Code Profile</label>
+      <input id="rand-103" name="codeProfile" placeholder="GitHub profile" data-testid="b-github" type="text" />
+
+      <label for="rand-104">Country / Nation</label>
+      <select id="rand-104" name="nation" data-testid="b-country">
+        <option value="">Choose...</option>
+        <option value="US">United States</option>
+        <option value="PK">Pakistan</option>
+        <option value="GB">United Kingdom</option>
+      </select>
+
+      <label for="rand-105">Discord Username</label>
+      <input id="rand-105" name="discord_username" data-testid="b-discord" type="text" />
+    </form>
+  </body>
+</html>

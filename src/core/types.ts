@@ -102,6 +102,8 @@ export interface VaultConfig {
   enabled: boolean;
   showIndicator: boolean;
   showInlineTrigger: boolean;
+  autoLearnProfile: boolean;
+  enableProfileAutofill: boolean;
   debounceMs: number;
   retentionDays: number;
   maxSnapshotsPerField: number;
@@ -144,4 +146,47 @@ export interface SaveSnapshotInput {
   fullUrl: string;
   reason: SnapshotReason;
   createdAt?: number;
+}
+
+export type ProfileCategory = 'identity' | 'contact' | 'location' | 'work' | 'links' | 'custom';
+
+export interface ProfileValueEntry {
+  value: string;
+  updatedAt: number;
+  useCount: number;
+  sourceOrigin?: string;
+}
+
+export interface ProfileFieldPayload {
+  label: string;
+  tokens: string[];
+  values: ProfileValueEntry[];
+}
+
+export interface EncryptedProfileRecord {
+  fieldKey: string;
+  category: ProfileCategory;
+  isCustom: boolean;
+  updatedAt: number;
+  encrypted: EncryptedPayload;
+}
+
+export interface ProfileFieldEntry {
+  fieldKey: string;
+  category: ProfileCategory;
+  isCustom: boolean;
+  label: string;
+  tokens: string[];
+  values: ProfileValueEntry[];
+  updatedAt: number;
+}
+
+export interface LearnProfileItem {
+  fieldKey: string;
+  category: ProfileCategory;
+  isCustom: boolean;
+  label: string;
+  tokens: string[];
+  value: string;
+  sourceOrigin?: string;
 }

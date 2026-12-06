@@ -1,7 +1,8 @@
 import { vaultDb } from '@/core/db';
 import { getCanonicalUrl } from '@/core/fingerprint';
 import type { BackgroundRequest, BackgroundResponse, ContentRequest } from '@/core/messages';
-import { isSensitiveUrl } from '@/core/sensitiveGuard';
+import { isSensitiveUrl, isSensitiveValue } from '@/core/sensitiveGuard';
+import { isValidProfileValue } from '@/core/semanticClassifier';
 import {
   addBlockedDomain,
   disablePassphraseLock,
@@ -200,24 +201,27 @@ async function handleMessage(
       }
 
       case 'EXPORT_BACKUP': {
-        const [records, keyMeta, config] = await Promise.all([
+        const [records, profileRecords, keyMeta, config] = await Promise.all([
           vaultDb.getRawRecords(),
+          vaultDb.getRawProfileRecords(),
           getKeyMetadata(),
           getVaultConfig(),
         ]);
         const backup = {
           app: 'FormUndo',
-          formatVersion: 1,
+          formatVersion: 2,
           exportedAt: new Date().toISOString(),
           encryptionMode: keyMeta?.mode ?? 'auto',
           salt: keyMeta?.mode === 'passphrase' ? keyMeta.salt : undefined,
           iterations: keyMeta?.mode === 'passphrase' ? keyMeta.iterations : undefined,
           recordCount: records.length,
+          profileFieldCount: profileRecords.length,
           config: {
             retentionDays: config.retentionDays,
             exclusions: config.exclusions,
           },
           records,
+          profileRecords,
         };
         return { ok: true, backupJson: JSON.stringify(backup, null, 2) };
       }
@@ -226,6 +230,64 @@ async function handleMessage(
         if (typeof senderTabId === 'number') {
           await updateBadgeForTab(senderTabId, request.canonicalUrl);
         }
+        return { ok: true };
+      }
+
+      case 'LEARN_PROFILE_FIELDS': {
+        const config = await getVaultConfig();
+        if (!config.enabled || !config.autoLearnProfile) {
+          return { ok: true, learned: 0 };
+        }
+        const hostname = new URL(request.fullUrl).hostname;
+        if (!shouldCaptureHost(hostname, config) || isSensitiveUrl(request.fullUrl)) {
+          return { ok: true, learned: 0 };
+        }
+
+        const key = await getActiveVaultKey();
+        if (!key) {
+          return { ok: true, learned: 0, locked: true };
+        }
+
+        const safeItems = request.items.filter(
+          (item) =>
+            !isSensitiveValue(item.value).blocked &&
+            isValidProfileValue(item.fieldKey, item.value, item.isCustom)
+        );
+        const learned = await vaultDb.upsertProfileValues(safeItems, key);
+        return { ok: true, learned };
+      }
+
+      case 'GET_PROFILE': {
+        const key = await getActiveVaultKey();
+        if (!key) {
+          return { ok: true, locked: true, fields: [] };
+        }
+        const fields = await vaultDb.getAllProfileFields(key);
+        return { ok: true, locked: false, fields };
+      }
+
+      case 'SAVE_PROFILE_FIELD': {
+        const key = await getActiveVaultKey();
+        if (!key) {
+          return { ok: false, error: 'Vault is locked' };
+        }
+        const field = await vaultDb.saveProfileField(
+          request.fieldKey,
+          request.category,
+          request.isCustom,
+          request.payload,
+          key
+        );
+        return { ok: true, field };
+      }
+
+      case 'DELETE_PROFILE_FIELD': {
+        await vaultDb.deleteProfileField(request.fieldKey);
+        return { ok: true };
+      }
+
+      case 'CLEAR_PROFILE': {
+        await vaultDb.clearProfile();
         return { ok: true };
       }
     }

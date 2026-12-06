@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { computeWordDiff, formatBytes, formatRelativeTime } from '@/core/diff';
 import { sendBackgroundMessage, type BackgroundResponse } from '@/core/messages';
+import { CANONICAL_FIELD_DEFINITIONS, tokenizeSignal } from '@/core/semanticClassifier';
 import type {
   DraftSession,
   FieldSnapshot,
   FormSnapshot,
+  ProfileCategory,
+  ProfileFieldEntry,
   VaultConfig,
   VaultLockState,
   VaultStats,
@@ -17,15 +20,28 @@ import {
   DownloadIcon,
   HistoryIcon,
   LockIcon,
+  PlusIcon,
   SearchIcon,
   SlidersIcon,
   TrashIcon,
   UnlockIcon,
+  UserIcon,
   VaultLogoIcon,
 } from '@/ui/Icons';
 import { ToggleSwitch } from '@/ui/ToggleSwitch';
 
-type TabKey = 'explorer' | 'security' | 'rules';
+type TabKey = 'explorer' | 'profile' | 'security' | 'rules';
+
+const PROFILE_SECTIONS: ReadonlyArray<{
+  id: string;
+  title: string;
+  categories: ProfileCategory[];
+}> = [
+  { id: 'identity', title: 'Identity & contact', categories: ['identity', 'contact'] },
+  { id: 'location', title: 'Location', categories: ['location'] },
+  { id: 'work', title: 'Work & links', categories: ['work', 'links'] },
+  { id: 'custom', title: 'Learned custom fields', categories: ['custom'] },
+];
 
 interface DomainGroup {
   domain: string;
@@ -84,6 +100,15 @@ export function OptionsApp(): React.ReactElement {
   const [newDomain, setNewDomain] = useState('');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
+  const [profileFields, setProfileFields] = useState<ProfileFieldEntry[]>([]);
+  const [editingFieldKey, setEditingFieldKey] = useState<string | null>(null);
+  const [editingValue, setEditingValue] = useState('');
+  const [showAddProfile, setShowAddProfile] = useState(false);
+  const [addPresetKey, setAddPresetKey] = useState<string>('firstName');
+  const [addCustomLabel, setAddCustomLabel] = useState('');
+  const [addValue, setAddValue] = useState('');
+  const [confirmClearProfile, setConfirmClearProfile] = useState(false);
+
   const flashNotice = (msg: string) => {
     setError('');
     setNotice(msg);
@@ -104,12 +129,23 @@ export function OptionsApp(): React.ReactElement {
       setStats(cfgRes.stats);
     }
 
-    const listRes = await sendBackgroundMessage<
-      Extract<
-        BackgroundResponse,
-        { ok: true; sessions: DraftSession[]; stats: VaultStats; locked: boolean }
-      >
-    >({ type: 'LIST_SESSIONS' });
+    const [listRes, profileRes] = await Promise.all([
+      sendBackgroundMessage<
+        Extract<
+          BackgroundResponse,
+          { ok: true; sessions: DraftSession[]; stats: VaultStats; locked: boolean }
+        >
+      >({ type: 'LIST_SESSIONS' }),
+      sendBackgroundMessage<
+        Extract<BackgroundResponse, { ok: true; locked: boolean; fields: ProfileFieldEntry[] }>
+      >({ type: 'GET_PROFILE' }),
+    ]);
+
+    if (profileRes.ok && !profileRes.locked) {
+      setProfileFields(profileRes.fields);
+    } else {
+      setProfileFields([]);
+    }
 
     if (listRes.ok) {
       setStats(listRes.stats);
@@ -427,6 +463,133 @@ export function OptionsApp(): React.ReactElement {
     flashNotice('All drafts deleted');
   };
 
+  const handleSaveEditedProfile = async (field: ProfileFieldEntry) => {
+    const clean = editingValue.trim();
+    if (!clean) return;
+    const rest = field.values.filter((v) => v.value.trim().toLowerCase() !== clean.toLowerCase());
+    const nextValues = [
+      { value: clean, updatedAt: Date.now(), useCount: (field.values[0]?.useCount ?? 0) + 1 },
+      ...rest,
+    ];
+    const res = await sendBackgroundMessage<
+      Extract<BackgroundResponse, { ok: true; field: ProfileFieldEntry }>
+    >({
+      type: 'SAVE_PROFILE_FIELD',
+      fieldKey: field.fieldKey,
+      category: field.category,
+      isCustom: field.isCustom,
+      payload: {
+        label: field.label,
+        tokens: field.tokens,
+        values: nextValues,
+      },
+    });
+    if (res.ok) {
+      setEditingFieldKey(null);
+      setEditingValue('');
+      await loadVaultOverview();
+      flashNotice('Profile updated');
+    }
+  };
+
+  const handlePromoteProfileValue = async (field: ProfileFieldEntry, chosenValue: string) => {
+    const target = field.values.find((v) => v.value === chosenValue);
+    if (!target) return;
+    const maxCount = Math.max(...field.values.map((v) => v.useCount), 1);
+    const others = field.values.filter((v) => v.value !== chosenValue);
+    const nextValues = [
+      { ...target, useCount: maxCount + 1, updatedAt: Date.now() },
+      ...others,
+    ];
+    const res = await sendBackgroundMessage<
+      Extract<BackgroundResponse, { ok: true; field: ProfileFieldEntry }>
+    >({
+      type: 'SAVE_PROFILE_FIELD',
+      fieldKey: field.fieldKey,
+      category: field.category,
+      isCustom: field.isCustom,
+      payload: {
+        label: field.label,
+        tokens: field.tokens,
+        values: nextValues,
+      },
+    });
+    if (res.ok) {
+      await loadVaultOverview();
+      flashNotice('Primary value updated');
+    }
+  };
+
+  const handleAddProfileField = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanVal = addValue.trim();
+    if (!cleanVal) return;
+
+    let fieldKey: string;
+    let label: string;
+    let category: ProfileCategory;
+    let isCustom = false;
+    let tokens: string[];
+
+    if (addPresetKey === '__custom__') {
+      const cleanLabel = addCustomLabel.trim();
+      if (!cleanLabel) return;
+      tokens = Array.from(new Set(tokenizeSignal(cleanLabel))).sort();
+      fieldKey = `custom:${(tokens.length > 0 ? tokens : [cleanLabel.toLowerCase().replace(/\s+/g, '_')]).join('_')}`;
+      label = cleanLabel;
+      category = 'custom';
+      isCustom = true;
+    } else {
+      const def = CANONICAL_FIELD_DEFINITIONS.find((d) => d.key === addPresetKey);
+      if (!def) return;
+      fieldKey = def.key;
+      label = def.label;
+      category = def.category;
+      tokens = tokenizeSignal(def.label);
+    }
+
+    const existing = profileFields.find((f) => f.fieldKey === fieldKey);
+    const existingRest = (existing?.values ?? []).filter(
+      (v) => v.value.trim().toLowerCase() !== cleanVal.toLowerCase()
+    );
+    const maxCount = Math.max(...existingRest.map((v) => v.useCount), 0);
+
+    const res = await sendBackgroundMessage<
+      Extract<BackgroundResponse, { ok: true; field: ProfileFieldEntry }>
+    >({
+      type: 'SAVE_PROFILE_FIELD',
+      fieldKey,
+      category,
+      isCustom,
+      payload: {
+        label,
+        tokens,
+        values: [{ value: cleanVal, updatedAt: Date.now(), useCount: maxCount + 1 }, ...existingRest],
+      },
+    });
+
+    if (res.ok) {
+      setAddValue('');
+      setAddCustomLabel('');
+      setShowAddProfile(false);
+      await loadVaultOverview();
+      flashNotice('Saved to Profile');
+    }
+  };
+
+  const handleDeleteProfileField = async (fieldKey: string) => {
+    await sendBackgroundMessage({ type: 'DELETE_PROFILE_FIELD', fieldKey });
+    await loadVaultOverview();
+    flashNotice('Field removed');
+  };
+
+  const handleClearProfile = async () => {
+    await sendBackgroundMessage({ type: 'CLEAR_PROFILE' });
+    setConfirmClearProfile(false);
+    await loadVaultOverview();
+    flashNotice('Profile cleared');
+  };
+
   return (
     <div className="dv-shell">
       <header className="dv-topbar">
@@ -449,6 +612,14 @@ export function OptionsApp(): React.ReactElement {
             >
               <HistoryIcon size={16} />
               <span>Drafts</span>
+            </button>
+            <button
+              type="button"
+              className={`dv-rail-tab ${tab === 'profile' ? 'active' : ''}`}
+              onClick={() => setTab('profile')}
+            >
+              <UserIcon size={16} />
+              <span>Profile</span>
             </button>
             <button
               type="button"
@@ -476,6 +647,10 @@ export function OptionsApp(): React.ReactElement {
             <div className="dv-rail-stat-row">
               <span className="dv-rail-stat-label">Pages</span>
               <span className="dv-rail-stat-value">{stats.uniqueUrls}</span>
+            </div>
+            <div className="dv-rail-stat-row">
+              <span className="dv-rail-stat-label">Profile</span>
+              <span className="dv-rail-stat-value">{profileFields.length}</span>
             </div>
             <div className="dv-rail-stat-row">
               <span className="dv-rail-stat-label">Storage</span>
@@ -822,6 +997,254 @@ export function OptionsApp(): React.ReactElement {
             </>
           )}
 
+          {tab === 'profile' && (
+            <>
+              <div className="dv-section-head">
+                <h2>Profile</h2>
+                {!lockState.locked ? (
+                  <button
+                    type="button"
+                    className="dv-btn dv-btn-primary dv-btn-sm"
+                    onClick={() => setShowAddProfile((prev) => !prev)}
+                  >
+                    <PlusIcon size={14} />
+                    <span>{showAddProfile ? 'Cancel' : 'Add field'}</span>
+                  </button>
+                ) : null}
+              </div>
+
+              {lockState.locked ? (
+                <form onSubmit={handleUnlock} className="dv-panel" style={{ maxWidth: 400 }}>
+                  <div className="dv-panel-head">
+                    <h3>Unlock FormUndo</h3>
+                    <LockIcon size={16} />
+                  </div>
+                  <p className="dv-panel-sub">Enter your passphrase to view your profile.</p>
+                  <input
+                    type="password"
+                    className="dv-input"
+                    placeholder="Vault passphrase"
+                    value={unlockPass}
+                    onChange={(e) => setUnlockPass(e.target.value)}
+                    autoFocus
+                  />
+                  <button type="submit" className="dv-btn dv-btn-primary" disabled={!unlockPass}>
+                    Unlock Vault
+                  </button>
+                </form>
+              ) : (
+                <>
+                  {showAddProfile ? (
+                    <form onSubmit={handleAddProfileField} className="dv-panel">
+                      <div className="dv-add-form">
+                        <select
+                          className="dv-input"
+                          value={addPresetKey}
+                          onChange={(e) => setAddPresetKey(e.target.value)}
+                          aria-label="Field type"
+                        >
+                          {CANONICAL_FIELD_DEFINITIONS.map((def) => (
+                            <option key={def.key} value={def.key}>
+                              {def.label}
+                            </option>
+                          ))}
+                          <option value="__custom__">Custom field…</option>
+                        </select>
+                        <input
+                          type="text"
+                          className="dv-input"
+                          placeholder={
+                            addPresetKey === '__custom__' ? 'Value' : 'Enter value'
+                          }
+                          value={addValue}
+                          onChange={(e) => setAddValue(e.target.value)}
+                        />
+                        <button
+                          type="submit"
+                          className="dv-btn dv-btn-brand"
+                          disabled={
+                            !addValue.trim() ||
+                            (addPresetKey === '__custom__' && !addCustomLabel.trim())
+                          }
+                        >
+                          Save
+                        </button>
+                      </div>
+                      {addPresetKey === '__custom__' ? (
+                        <input
+                          type="text"
+                          className="dv-input"
+                          placeholder="Custom field name (e.g. Discord Handle)"
+                          value={addCustomLabel}
+                          onChange={(e) => setAddCustomLabel(e.target.value)}
+                        />
+                      ) : null}
+                    </form>
+                  ) : null}
+
+                  {profileFields.length === 0 ? (
+                    <div className="dv-panel">
+                      <h3>No profile details saved yet</h3>
+                      <p className="dv-panel-sub">
+                        Fill out any web form and FormUndo will learn your details locally, or click
+                        Add field above.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="dv-profile-grid">
+                        {PROFILE_SECTIONS.map((section) => {
+                          const items = profileFields.filter((f) =>
+                            section.categories.includes(f.category)
+                          );
+                          if (items.length === 0) return null;
+                          return (
+                            <section key={section.id} className="dv-panel">
+                              <div className="dv-panel-head">
+                                <h3>{section.title}</h3>
+                                <span className="dv-muted-note dv-num">{items.length}</span>
+                              </div>
+                              <div className="dv-profile-list">
+                                {items.map((field) => {
+                                  const primary = field.values[0]?.value ?? '';
+                                  const alternates = field.values.slice(1);
+                                  const isEditing = editingFieldKey === field.fieldKey;
+                                  return (
+                                    <div key={field.fieldKey} className="dv-profile-row">
+                                      <div className="dv-profile-row-top">
+                                        <span className="dv-profile-label">
+                                          <span>{field.label}</span>
+                                          {field.isCustom ? (
+                                            <span className="dv-badge">Custom</span>
+                                          ) : null}
+                                        </span>
+                                        <div style={{ display: 'flex', gap: 4 }}>
+                                          {!isEditing ? (
+                                            <button
+                                              type="button"
+                                              className="dv-btn dv-btn-ghost dv-btn-sm"
+                                              onClick={() => {
+                                                setEditingFieldKey(field.fieldKey);
+                                                setEditingValue(primary);
+                                              }}
+                                            >
+                                              Edit
+                                            </button>
+                                          ) : null}
+                                          <button
+                                            type="button"
+                                            className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                                            aria-label={`Copy ${field.label}`}
+                                            onClick={() => void handleCopyText(primary)}
+                                          >
+                                            <CopyIcon size={13} />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                                            aria-label={`Delete ${field.label}`}
+                                            onClick={() =>
+                                              void handleDeleteProfileField(field.fieldKey)
+                                            }
+                                          >
+                                            <TrashIcon size={13} />
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      {isEditing ? (
+                                        <div className="dv-inline-form">
+                                          <input
+                                            type="text"
+                                            className="dv-input"
+                                            value={editingValue}
+                                            onChange={(e) => setEditingValue(e.target.value)}
+                                            autoFocus
+                                          />
+                                          <button
+                                            type="button"
+                                            className="dv-btn dv-btn-brand"
+                                            onClick={() => void handleSaveEditedProfile(field)}
+                                          >
+                                            Save
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="dv-btn"
+                                            onClick={() => setEditingFieldKey(null)}
+                                          >
+                                            Cancel
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <div className="dv-profile-val">{primary}</div>
+                                      )}
+
+                                      {alternates.length > 0 && !isEditing ? (
+                                        <div className="dv-profile-alts">
+                                          {alternates.map((alt) => (
+                                            <button
+                                              key={alt.value}
+                                              type="button"
+                                              className="dv-alt-chip"
+                                              title="Click to make primary"
+                                              onClick={() =>
+                                                void handlePromoteProfileValue(field, alt.value)
+                                              }
+                                            >
+                                              {alt.value}
+                                            </button>
+                                          ))}
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </section>
+                          );
+                        })}
+                      </div>
+
+                      <div>
+                        {!confirmClearProfile ? (
+                          <button
+                            type="button"
+                            className="dv-btn dv-btn-danger dv-btn-sm"
+                            onClick={() => setConfirmClearProfile(true)}
+                          >
+                            <TrashIcon size={14} />
+                            <span>Clear profile</span>
+                          </button>
+                        ) : (
+                          <div className="dv-row" style={{ justifyContent: 'flex-start' }}>
+                            <span style={{ color: 'var(--dv-danger)', fontSize: 12.5 }}>
+                              Delete all {profileFields.length} saved profile fields?
+                            </span>
+                            <button
+                              type="button"
+                              className="dv-btn dv-btn-sm"
+                              onClick={() => setConfirmClearProfile(false)}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="dv-btn dv-btn-danger dv-btn-sm"
+                              onClick={() => void handleClearProfile()}
+                            >
+                              Confirm
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          )}
+
           {tab === 'security' && (
             <>
               <div className="dv-section-head">
@@ -978,6 +1401,20 @@ export function OptionsApp(): React.ReactElement {
                       label="Auto-save drafts"
                       checked={config.enabled}
                       onChange={(enabled) => void handlePatchConfig({ enabled })}
+                    />
+                    <ToggleSwitch
+                      label="Learn profile automatically"
+                      checked={config.autoLearnProfile}
+                      onChange={(autoLearnProfile) =>
+                        void handlePatchConfig({ autoLearnProfile })
+                      }
+                    />
+                    <ToggleSwitch
+                      label="Suggest profile autofill"
+                      checked={config.enableProfileAutofill}
+                      onChange={(enableProfileAutofill) =>
+                        void handlePatchConfig({ enableProfileAutofill })
+                      }
                     />
                     <ToggleSwitch
                       label="Show page indicator"

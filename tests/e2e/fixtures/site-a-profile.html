@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Site A — Candidate Onboarding</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 640px; margin: 32px auto; padding: 0 16px; background: #f8f9fb; color: #111827; }
+      label { display: block; margin-top: 14px; font-weight: 500; font-size: 13px; }
+      input, select { width: 100%; padding: 8px 10px; margin-top: 4px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; }
+      button { margin-top: 18px; padding: 9px 16px; background: #225bff; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <h1>Site A — Onboarding Form</h1>
+    <form id="onboarding-form">
+      <label for="f_first">First Name</label>
+      <input id="f_first" name="first_name" data-testid="a-first" type="text" />
+
+      <label for="f_last">Last Name</label>
+      <input id="f_last" name="last_name" data-testid="a-last" type="text" />
+
+      <label for="f_email">Email Address</label>
+      <input id="f_email" name="email_addr" data-testid="a-email" type="email" />
+
+      <label for="f_github">GitHub URL</label>
+      <input id="f_github" name="github_url" data-testid="a-github" type="url" />
+
+      <label for="f_country">Country</label>
+      <select id="f_country" name="country" data-testid="a-country">
+        <option value="">Select country</option>
+        <option value="us">United States</option>
+        <option value="pakistan">Pakistan</option>
+      </select>
+
+      <label for="f_discord">Discord Handle</label>
+      <input id="f_discord" name="discord_handle" data-testid="a-discord" type="text" />
+
+      <button type="submit" data-testid="a-submit">Submit</button>
+    </form>
+    <script>
+      document.getElementById('onboarding-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        window.__submitted = true;
+      });
+    </script>
+  </body>
+</html>

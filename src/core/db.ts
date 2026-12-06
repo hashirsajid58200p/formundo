@@ -2,17 +2,25 @@ import { decryptJson, encryptJson, sha256Hex } from './crypto';
 import type {
   DraftSession,
   EncryptedFieldRecord,
+  EncryptedProfileRecord,
   FieldSnapshot,
   FieldSnapshotPayload,
   FormSnapshot,
+  LearnProfileItem,
+  ProfileCategory,
+  ProfileFieldEntry,
+  ProfileFieldPayload,
+  ProfileValueEntry,
   SaveSnapshotInput,
   VaultConfig,
   VaultStats,
 } from './types';
 
 export const DEFAULT_DB_NAME = 'formundo-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_SNAPSHOTS = 'snapshots';
+const STORE_PROFILE = 'profile';
+const MAX_PROFILE_VALUES_PER_FIELD = 5;
 
 function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -63,6 +71,22 @@ async function decryptRecord(
   };
 }
 
+async function decryptProfileRecord(
+  record: EncryptedProfileRecord,
+  key: CryptoKey
+): Promise<ProfileFieldEntry> {
+  const payload = await decryptJson<ProfileFieldPayload>(record.encrypted, key);
+  return {
+    fieldKey: record.fieldKey,
+    category: record.category,
+    isCustom: record.isCustom,
+    label: payload.label,
+    tokens: payload.tokens ?? [],
+    values: payload.values ?? [],
+    updatedAt: record.updatedAt,
+  };
+}
+
 export class VaultDatabase {
   private readonly dbName: string;
   private dbPromise: Promise<IDBDatabase> | null = null;
@@ -84,6 +108,11 @@ export class VaultDatabase {
             store.createIndex('by_fieldKey', 'fieldKey', { unique: false });
             store.createIndex('by_createdAt', 'createdAt', { unique: false });
             store.createIndex('by_url_field', ['canonicalUrl', 'fieldKey'], { unique: false });
+          }
+          if (!db.objectStoreNames.contains(STORE_PROFILE)) {
+            const profileStore = db.createObjectStore(STORE_PROFILE, { keyPath: 'fieldKey' });
+            profileStore.createIndex('by_category', 'category', { unique: false });
+            profileStore.createIndex('by_updatedAt', 'updatedAt', { unique: false });
           }
         };
         request.onsuccess = () => {
@@ -416,9 +445,193 @@ export class VaultDatabase {
     return deleteIds.size;
   }
 
+  async getRawProfileRecords(): Promise<EncryptedProfileRecord[]> {
+    const db = await this.open();
+    const tx = db.transaction(STORE_PROFILE, 'readonly');
+    const records = (await requestToPromise(
+      tx.objectStore(STORE_PROFILE).getAll()
+    )) as EncryptedProfileRecord[];
+    return records.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async getAllProfileFields(key: CryptoKey): Promise<ProfileFieldEntry[]> {
+    const records = await this.getRawProfileRecords();
+    return Promise.all(records.map((r) => decryptProfileRecord(r, key)));
+  }
+
+  async upsertProfileValues(items: LearnProfileItem[], key: CryptoKey): Promise<number> {
+    if (items.length === 0) return 0;
+
+    const existingRecords = await this.getRawProfileRecords();
+    const existingByKey = new Map<string, EncryptedProfileRecord>(
+      existingRecords.map((r) => [r.fieldKey, r])
+    );
+
+    const pendingPayloads = new Map<
+      string,
+      {
+        category: ProfileCategory;
+        isCustom: boolean;
+        payload: ProfileFieldPayload;
+        updatedAt: number;
+      }
+    >();
+
+    const now = Date.now();
+    let changedCount = 0;
+
+    for (const item of items) {
+      const cleanVal = item.value.trim();
+      if (!cleanVal) continue;
+
+      let state = pendingPayloads.get(item.fieldKey);
+      if (!state) {
+        const existingRec = existingByKey.get(item.fieldKey);
+        if (existingRec) {
+          const decrypted = await decryptProfileRecord(existingRec, key);
+          state = {
+            category: decrypted.category,
+            isCustom: decrypted.isCustom,
+            payload: {
+              label: decrypted.label || item.label,
+              tokens: Array.from(new Set([...decrypted.tokens, ...item.tokens])),
+              values: decrypted.values.map((v) => ({ ...v })),
+            },
+            updatedAt: decrypted.updatedAt,
+          };
+        } else {
+          state = {
+            category: item.category,
+            isCustom: item.isCustom,
+            payload: {
+              label: item.label,
+              tokens: Array.from(new Set(item.tokens)),
+              values: [],
+            },
+            updatedAt: now,
+          };
+        }
+        pendingPayloads.set(item.fieldKey, state);
+      }
+
+      const norm = cleanVal.toLowerCase();
+      const match = state.payload.values.find((v) => v.value.trim().toLowerCase() === norm);
+      if (match) {
+        match.value = cleanVal;
+        match.updatedAt = now;
+        match.useCount += 1;
+        if (item.sourceOrigin) match.sourceOrigin = item.sourceOrigin;
+      } else {
+        const entry: ProfileValueEntry = {
+          value: cleanVal,
+          updatedAt: now,
+          useCount: 1,
+          sourceOrigin: item.sourceOrigin,
+        };
+        state.payload.values.unshift(entry);
+      }
+
+      // Rank primary by highest useCount, breaking ties by most recent updatedAt
+      state.payload.values.sort((a, b) => {
+        if (b.useCount !== a.useCount) return b.useCount - a.useCount;
+        return b.updatedAt - a.updatedAt;
+      });
+      if (state.payload.values.length > MAX_PROFILE_VALUES_PER_FIELD) {
+        state.payload.values = state.payload.values.slice(0, MAX_PROFILE_VALUES_PER_FIELD);
+      }
+
+      state.updatedAt = now;
+      changedCount += 1;
+    }
+
+    if (pendingPayloads.size === 0) return 0;
+
+    const encryptedRecords: EncryptedProfileRecord[] = [];
+    for (const [fieldKey, state] of pendingPayloads.entries()) {
+      const encrypted = await encryptJson(state.payload, key);
+      encryptedRecords.push({
+        fieldKey,
+        category: state.category,
+        isCustom: state.isCustom,
+        updatedAt: state.updatedAt,
+        encrypted,
+      });
+    }
+
+    const db = await this.open();
+    const tx = db.transaction(STORE_PROFILE, 'readwrite');
+    const store = tx.objectStore(STORE_PROFILE);
+    for (const rec of encryptedRecords) {
+      store.put(rec);
+    }
+    await transactionDone(tx);
+    return changedCount;
+  }
+
+  async saveProfileField(
+    fieldKey: string,
+    category: ProfileCategory,
+    isCustom: boolean,
+    payload: ProfileFieldPayload,
+    key: CryptoKey
+  ): Promise<ProfileFieldEntry> {
+    const cleanValues = payload.values
+      .map((v) => ({ ...v, value: v.value.trim() }))
+      .filter((v) => v.value.length > 0)
+      .slice(0, MAX_PROFILE_VALUES_PER_FIELD);
+
+    const normalizedPayload: ProfileFieldPayload = {
+      label: payload.label.trim() || fieldKey,
+      tokens: payload.tokens,
+      values: cleanValues,
+    };
+
+    const updatedAt = Date.now();
+    const encrypted = await encryptJson(normalizedPayload, key);
+    const record: EncryptedProfileRecord = {
+      fieldKey,
+      category,
+      isCustom,
+      updatedAt,
+      encrypted,
+    };
+
+    const db = await this.open();
+    const tx = db.transaction(STORE_PROFILE, 'readwrite');
+    tx.objectStore(STORE_PROFILE).put(record);
+    await transactionDone(tx);
+
+    return {
+      fieldKey,
+      category,
+      isCustom,
+      label: normalizedPayload.label,
+      tokens: normalizedPayload.tokens,
+      values: normalizedPayload.values,
+      updatedAt,
+    };
+  }
+
+  async deleteProfileField(fieldKey: string): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction(STORE_PROFILE, 'readwrite');
+    tx.objectStore(STORE_PROFILE).delete(fieldKey);
+    await transactionDone(tx);
+  }
+
+  async clearProfile(): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction(STORE_PROFILE, 'readwrite');
+    tx.objectStore(STORE_PROFILE).clear();
+    await transactionDone(tx);
+  }
+
   async reencryptAll(oldKey: CryptoKey, newKey: CryptoKey): Promise<number> {
-    const records = await this.getRawRecords();
-    if (records.length === 0) return 0;
+    const [records, profileRecords] = await Promise.all([
+      this.getRawRecords(),
+      this.getRawProfileRecords(),
+    ]);
+    if (records.length === 0 && profileRecords.length === 0) return 0;
 
     const updated: EncryptedFieldRecord[] = [];
     for (const rec of records) {
@@ -427,14 +640,25 @@ export class VaultDatabase {
       updated.push({ ...rec, encrypted });
     }
 
+    const updatedProfile: EncryptedProfileRecord[] = [];
+    for (const rec of profileRecords) {
+      const payload = await decryptJson<ProfileFieldPayload>(rec.encrypted, oldKey);
+      const encrypted = await encryptJson(payload, newKey);
+      updatedProfile.push({ ...rec, encrypted });
+    }
+
     const db = await this.open();
-    const tx = db.transaction(STORE_SNAPSHOTS, 'readwrite');
-    const store = tx.objectStore(STORE_SNAPSHOTS);
+    const tx = db.transaction([STORE_SNAPSHOTS, STORE_PROFILE], 'readwrite');
+    const snapStore = tx.objectStore(STORE_SNAPSHOTS);
     for (const rec of updated) {
-      store.put(rec);
+      snapStore.put(rec);
+    }
+    const profileStore = tx.objectStore(STORE_PROFILE);
+    for (const rec of updatedProfile) {
+      profileStore.put(rec);
     }
     await transactionDone(tx);
-    return updated.length;
+    return updated.length + updatedProfile.length;
   }
 
   async getVaultStats(): Promise<VaultStats> {

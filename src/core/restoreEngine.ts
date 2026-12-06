@@ -1,6 +1,10 @@
 import { collectTrackableElements, findMatchingElement } from './fingerprint';
+import {
+  matchSelectOptionValue,
+  resolveProfileSuggestionsForElement,
+} from './semanticClassifier';
 import { checkSensitiveField } from './sensitiveGuard';
-import type { ExclusionRules, FieldSnapshot } from './types';
+import type { ExclusionRules, FieldSnapshot, ProfileFieldEntry } from './types';
 
 export type RestoreMethod =
   | 'native-setter'
@@ -310,4 +314,125 @@ export async function restoreFormSnapshots(
     failedCount,
     details,
   };
+}
+
+export function fillElementValue(
+  element: Element,
+  value: string,
+  rules?: Partial<ExclusionRules>,
+  options?: { highlight?: boolean }
+): { filled: boolean; method: RestoreMethod; reason?: string } {
+  const guard = checkSensitiveField(element, rules, value);
+  if (guard.blocked) {
+    return { filled: false, method: 'skipped', reason: guard.reason };
+  }
+
+  let method: RestoreMethod;
+  if (element instanceof HTMLSelectElement) {
+    const matchedVal = matchSelectOptionValue(element, value);
+    if (matchedVal === null) {
+      return { filled: false, method: 'skipped', reason: 'no-matching-option' };
+    }
+    method = restoreStandardControl(element, matchedVal);
+  } else if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+    method = restoreStandardControl(element, value);
+  } else if (element instanceof HTMLElement) {
+    method = restoreContentEditable(element, value);
+  } else {
+    return { filled: false, method: 'skipped', reason: 'unsupported-element' };
+  }
+
+  if (options?.highlight !== false) {
+    flashRestoredOutline(element);
+  }
+
+  return { filled: true, method };
+}
+
+function isElementFillableForAutofill(element: Element, targetValue: string): boolean {
+  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+    return element.value.trim() === '';
+  }
+  if (element instanceof HTMLSelectElement) {
+    const matchedVal = matchSelectOptionValue(element, targetValue);
+    if (matchedVal === null) return false;
+    // Only fill select if it currently sits on an empty/default first option and differs from target
+    const isDefaultOrEmpty = element.value.trim() === '' || element.selectedIndex <= 0;
+    return isDefaultOrEmpty && element.value !== matchedVal;
+  }
+  if (element instanceof HTMLElement) {
+    const text = (element.innerText || element.textContent || '').trim();
+    return text === '';
+  }
+  return false;
+}
+
+export function findAutofillTargets(
+  profileFields: readonly ProfileFieldEntry[],
+  doc: Document,
+  rules?: Partial<ExclusionRules>
+): Array<{ element: Element; value: string; fieldKey: string; label: string }> {
+  if (profileFields.length === 0) return [];
+  const elements = collectTrackableElements(doc);
+  const targets: Array<{ element: Element; value: string; fieldKey: string; label: string }> = [];
+
+  for (const el of elements) {
+    const resolved = resolveProfileSuggestionsForElement(el, profileFields, rules);
+    if (!resolved || resolved.suggestions.length === 0) continue;
+    const primary = resolved.suggestions[0]!;
+    if (!isElementFillableForAutofill(el, primary.value)) continue;
+    targets.push({
+      element: el,
+      value: primary.value,
+      fieldKey: primary.fieldKey,
+      label: primary.label,
+    });
+  }
+
+  return targets;
+}
+
+export async function autofillFromProfile(
+  profileFields: readonly ProfileFieldEntry[],
+  doc: Document,
+  options?: {
+    rules?: Partial<ExclusionRules>;
+    highlight?: boolean;
+    batchWithRaf?: boolean;
+  }
+): Promise<{ filledCount: number; skippedCount: number }> {
+  const targets = findAutofillTargets(profileFields, doc, options?.rules);
+  let filledCount = 0;
+  let skippedCount = 0;
+
+  const applyOne = (item: (typeof targets)[number]) => {
+    const res = fillElementValue(item.element, item.value, options?.rules, {
+      highlight: options?.highlight,
+    });
+    if (res.filled) {
+      filledCount += 1;
+    } else {
+      skippedCount += 1;
+    }
+  };
+
+  const useRaf =
+    options?.batchWithRaf === true && typeof globalThis.requestAnimationFrame === 'function';
+
+  if (!useRaf) {
+    for (const item of targets) applyOne(item);
+  } else {
+    const BATCH_SIZE = 15;
+    for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+      const batch = targets.slice(i, i + BATCH_SIZE);
+      await new Promise<void>((resolve) => {
+        globalThis.requestAnimationFrame(() => {
+          for (const item of batch) applyOne(item);
+          resolve();
+        });
+      });
+    }
+  }
+
+  return { filledCount, skippedCount };
 }

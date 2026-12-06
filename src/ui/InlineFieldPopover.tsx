@@ -1,18 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { formatRelativeTime } from '@/core/diff';
+import type { ProfileSuggestion } from '@/core/semanticClassifier';
 import type { FieldSnapshot } from '@/core/types';
 import { CheckIcon, CloseIcon, CopyIcon, HistoryIcon, VaultLogoIcon } from './Icons';
 
 export interface InlineFieldTarget {
   element: Element;
-  fieldKey: string;
+  fieldKey?: string;
   label: string;
   versions: FieldSnapshot[];
+  profileSuggestions?: ProfileSuggestion[];
 }
 
 export interface InlineFieldPopoverProps {
   target: InlineFieldTarget | null;
   onRestore: (snap: FieldSnapshot) => Promise<void>;
+  onFillProfile: (element: Element, suggestion: ProfileSuggestion) => Promise<void>;
   onOpenTimeline: (fieldKey: string) => void;
   onDismiss: () => void;
 }
@@ -87,7 +90,7 @@ export const INLINE_POPOVER_STYLES = `
   font-variant-numeric: tabular-nums;
 }
 .dv-inline-list {
-  max-height: 248px;
+  max-height: 256px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -165,23 +168,31 @@ export const INLINE_POPOVER_STYLES = `
 export function InlineFieldPopover({
   target,
   onRestore,
+  onFillProfile,
   onOpenTimeline,
   onDismiss,
 }: InlineFieldPopoverProps): React.ReactElement | null {
   const [coords, setCoords] = useState<TriggerCoords | null>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const recentVersions = useMemo(() => {
     if (!target) return [];
     return [...target.versions].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5);
   }, [target]);
 
+  const dedupedProfileSuggestions = useMemo(() => {
+    const raw = target?.profileSuggestions ?? [];
+    if (raw.length === 0) return [];
+    const draftValues = new Set(recentVersions.map((v) => v.payload.value.trim().toLowerCase()));
+    return raw.filter((s) => !draftValues.has(s.value.trim().toLowerCase())).slice(0, 4);
+  }, [target, recentVersions]);
+
   useEffect(() => {
     setPopoverOpen(false);
-    setBusyId(null);
-    setCopiedId(null);
+    setBusyKey(null);
+    setCopiedKey(null);
   }, [target?.fieldKey, target?.element]);
 
   useEffect(() => {
@@ -212,15 +223,16 @@ export function InlineFieldPopover({
       }
 
       const left = Math.min(window.innerWidth - 30, Math.max(4, Math.round(rect.right - 30)));
-      const top =
+      const rawTop =
         rect.height > 48
           ? Math.round(rect.top + 8)
           : Math.round(rect.top + (rect.height - 24) / 2);
+      const top = Math.max(4, Math.min(window.innerHeight - 28, rawTop));
 
       setCoords({
-        top: Math.max(4, Math.min(window.innerHeight - 28, top)),
+        top,
         left,
-        bottom: Math.max(4, Math.min(window.innerHeight - 28, top)) + 24,
+        bottom: top + 24,
         right: left + 24,
       });
     };
@@ -258,8 +270,7 @@ export function InlineFieldPopover({
     const handlePointerDown = (e: PointerEvent) => {
       const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
       const insideUi = path.some(
-        (node) =>
-          node instanceof Element && node.getAttribute('data-formundo-ui') === 'true'
+        (node) => node instanceof Element && node.getAttribute('data-formundo-ui') === 'true'
       );
       if (insideUi) return;
 
@@ -279,12 +290,13 @@ export function InlineFieldPopover({
   }, [target, popoverOpen, onDismiss]);
 
   useEffect(() => {
-    if (!copiedId) return;
-    const t = setTimeout(() => setCopiedId(null), 1500);
+    if (!copiedKey) return;
+    const t = setTimeout(() => setCopiedKey(null), 1500);
     return () => clearTimeout(t);
-  }, [copiedId]);
+  }, [copiedKey]);
 
-  if (!target || !coords || recentVersions.length === 0) {
+  const totalItems = recentVersions.length + dedupedProfileSuggestions.length;
+  if (!target || !coords || totalItems === 0) {
     return null;
   }
 
@@ -294,25 +306,41 @@ export function InlineFieldPopover({
     ? { top: coords.bottom + 6, left: popoverLeft }
     : { bottom: window.innerHeight - coords.top + 6, left: popoverLeft };
 
-  const handleCopy = async (snap: FieldSnapshot) => {
+  const handleCopyValue = async (key: string, value: string) => {
     try {
-      await navigator.clipboard.writeText(snap.payload.value);
-      setCopiedId(snap.id);
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
     } catch {
       // Clipboard blocked on page
     }
   };
 
   const handleRestoreClick = async (snap: FieldSnapshot) => {
-    if (busyId) return;
-    setBusyId(snap.id);
+    if (busyKey) return;
+    setBusyKey(snap.id);
     try {
       await onRestore(snap);
       setPopoverOpen(false);
     } finally {
-      setBusyId(null);
+      setBusyKey(null);
     }
   };
+
+  const handleFillProfileClick = async (key: string, suggestion: ProfileSuggestion) => {
+    if (busyKey) return;
+    setBusyKey(key);
+    try {
+      await onFillProfile(target.element, suggestion);
+      setPopoverOpen(false);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const headerTitle =
+    recentVersions.length > 0
+      ? `Saved drafts (${target.versions.length})`
+      : `Profile suggestions (${dedupedProfileSuggestions.length})`;
 
   return (
     <>
@@ -320,9 +348,9 @@ export function InlineFieldPopover({
         type="button"
         className="dv-inline-trigger"
         data-testid="dv-inline-trigger"
-        aria-label="Show saved drafts"
+        aria-label={recentVersions.length > 0 ? 'Show saved drafts' : 'Show profile suggestions'}
         aria-expanded={popoverOpen}
-        title="Show saved drafts"
+        title={recentVersions.length > 0 ? 'Show saved drafts' : 'Fill from Profile'}
         style={{ top: coords.top, left: coords.left }}
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
@@ -340,16 +368,16 @@ export function InlineFieldPopover({
           className="dv-inline-popover"
           data-testid="dv-inline-popover"
           role="dialog"
-          aria-label={`Saved drafts for ${target.label || 'field'}`}
+          aria-label={`Suggestions for ${target.label || 'field'}`}
           style={popoverPosition}
           onMouseDown={(e) => e.preventDefault()}
         >
           <div className="dv-inline-head">
-            <span className="dv-inline-title">Saved drafts ({target.versions.length})</span>
+            <span className="dv-inline-title">{headerTitle}</span>
             <button
               type="button"
               className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
-              aria-label="Close saved drafts"
+              aria-label="Close suggestions"
               onClick={() => setPopoverOpen(false)}
             >
               <CloseIcon size={14} />
@@ -375,38 +403,72 @@ export function InlineFieldPopover({
                     className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
                     aria-label="Copy draft"
                     title="Copy"
-                    onClick={() => void handleCopy(snap)}
+                    onClick={() => void handleCopyValue(snap.id, snap.payload.value)}
                   >
-                    {copiedId === snap.id ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                    {copiedKey === snap.id ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
                   </button>
                   <button
                     type="button"
                     className="dv-btn dv-btn-brand dv-btn-sm"
-                    disabled={busyId !== null}
+                    disabled={busyKey !== null}
                     onClick={() => void handleRestoreClick(snap)}
                   >
-                    {busyId === snap.id ? 'Restoring…' : 'Restore'}
+                    {busyKey === snap.id ? 'Restoring…' : 'Restore'}
                   </button>
                 </div>
               </div>
             ))}
+
+            {dedupedProfileSuggestions.map((suggestion, idx) => {
+              const key = `profile:${suggestion.fieldKey}:${idx}`;
+              return (
+                <div key={key} className="dv-inline-item">
+                  <div className="dv-inline-item-meta">
+                    <span className="dv-badge dv-badge-brand">Profile</span>
+                    <span>{suggestion.label}</span>
+                  </div>
+                  <div className="dv-inline-preview">{suggestion.value}</div>
+                  <div className="dv-inline-item-actions">
+                    <button
+                      type="button"
+                      className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                      aria-label="Copy value"
+                      title="Copy"
+                      onClick={() => void handleCopyValue(key, suggestion.value)}
+                    >
+                      {copiedKey === key ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="dv-btn dv-btn-brand dv-btn-sm"
+                      disabled={busyKey !== null}
+                      onClick={() => void handleFillProfileClick(key, suggestion)}
+                    >
+                      {busyKey === key ? 'Filling…' : 'Fill'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           <div className="dv-inline-foot">
             <span className="dv-inline-field-name" title={target.label || 'Field'}>
               {target.label || 'Field'}
             </span>
-            <button
-              type="button"
-              className="dv-inline-link"
-              onClick={() => {
-                setPopoverOpen(false);
-                onOpenTimeline(target.fieldKey);
-              }}
-            >
-              <HistoryIcon size={13} />
-              <span>Open timeline</span>
-            </button>
+            {target.fieldKey && target.versions.length > 0 ? (
+              <button
+                type="button"
+                className="dv-inline-link"
+                onClick={() => {
+                  setPopoverOpen(false);
+                  onOpenTimeline(target.fieldKey!);
+                }}
+              >
+                <HistoryIcon size={13} />
+                <span>Open timeline</span>
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}

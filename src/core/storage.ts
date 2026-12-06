@@ -21,6 +21,8 @@ export const DEFAULT_VAULT_CONFIG: VaultConfig = {
   enabled: true,
   showIndicator: true,
   showInlineTrigger: true,
+  autoLearnProfile: true,
+  enableProfileAutofill: true,
   debounceMs: 1200,
   retentionDays: 30,
   maxSnapshotsPerField: 40,
