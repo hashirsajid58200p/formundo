@@ -36,7 +36,7 @@ body {
 .popup-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .popup-card {
@@ -46,7 +46,7 @@ body {
   padding: 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .popup-card-head {
@@ -67,16 +67,18 @@ body {
   white-space: nowrap;
 }
 
+.popup-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
 .popup-status {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--dv-text-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-
-.popup-status strong {
-  color: var(--dv-brand);
-  font-weight: 600;
 }
 
 .popup-status-warn {
@@ -101,7 +103,7 @@ body {
 .popup-field-list {
   display: flex;
   flex-direction: column;
-  max-height: 224px;
+  max-height: 210px;
   overflow-y: auto;
   margin: 0 -4px;
   padding: 0 4px;
@@ -111,8 +113,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 0;
+  gap: 10px;
+  padding: 9px 0;
 }
 
 .popup-field-row + .popup-field-row {
@@ -156,21 +158,16 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.popup-empty {
-  padding: 8px 0 4px;
-  display: flex;
-  flex-direction: column;
+.popup-field-actions {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
+  flex: 0 0 auto;
 }
 
-.popup-empty-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--dv-text);
-}
-
-.popup-empty-sub {
-  font-size: 12px;
+.popup-empty {
+  padding: 4px 0;
+  font-size: 12.5px;
   color: var(--dv-text-muted);
 }
 
@@ -180,35 +177,114 @@ body {
   gap: 10px;
 }
 
-.popup-stats-bar {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  background: var(--dv-surface);
-  border: 1px solid var(--dv-border);
-  border-radius: var(--dv-radius-lg);
-  overflow: hidden;
-}
-
-.popup-stats-cell {
+.popup-site-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 12px;
 }
 
-.popup-stats-cell + .popup-stats-cell {
-  border-left: 1px solid var(--dv-border);
+.popup-site-block + .popup-site-block {
+  border-top: 1px solid var(--dv-border);
 }
 
-.popup-stats-value {
-  font-size: 15px;
-  font-weight: 600;
+.popup-site-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+}
+
+.popup-site-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  text-align: left;
   color: var(--dv-text);
-  line-height: 1.2;
+}
+
+.popup-site-toggle svg {
+  flex: 0 0 auto;
+  color: var(--dv-text-muted);
+}
+
+.popup-site-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.popup-site-path {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--dv-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.popup-site-meta {
+  font-size: 11px;
+  color: var(--dv-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.popup-stats-label {
-  font-size: 11px;
+.popup-site-fields {
+  padding: 2px 0 8px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.popup-site-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--dv-radius-sm);
+  background: var(--dv-bg);
+  border: 1px solid var(--dv-border);
+}
+
+.popup-site-field .popup-field-name {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.popup-site-field .popup-field-preview {
+  font-size: 11.5px;
+}
+
+.popup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.popup-footer-meta {
+  font-size: 11.5px;
   color: var(--dv-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.popup-link-btn {
+  border: 0;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: var(--dv-radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dv-brand);
+}
+
+.popup-link-btn:hover {
+  background: var(--dv-brand-soft);
 }

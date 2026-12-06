@@ -1,7 +1,13 @@
 import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { FormTracker } from '@/capture/formTracker';
-import { collectTrackableElements, getCanonicalUrl } from '@/core/fingerprint';
+import { extractElementValue, FormTracker } from '@/capture/formTracker';
+import {
+  collectTrackableElements,
+  findMatchingElement,
+  fingerprintElement,
+  getCanonicalUrl,
+  resolveEditableRoot,
+} from '@/core/fingerprint';
 import {
   sendBackgroundMessage,
   type BackgroundResponse,
@@ -9,7 +15,7 @@ import {
   type ContentResponse,
 } from '@/core/messages';
 import { restoreFormSnapshots } from '@/core/restoreEngine';
-import { isSensitiveUrl } from '@/core/sensitiveGuard';
+import { checkSensitiveField, isSensitiveUrl } from '@/core/sensitiveGuard';
 import { DEFAULT_VAULT_CONFIG, shouldCaptureHost } from '@/core/storage';
 import type { FieldSnapshot, FormSnapshot, VaultConfig } from '@/core/types';
 import {
@@ -19,6 +25,13 @@ import {
 } from '@/ui/TimeMachineOverlay';
 import themeCss from '@/ui/theme.css?inline';
 
+type LoadedPageDrafts = {
+  locked: boolean;
+  form: FormSnapshot | null;
+  history: FieldSnapshot[];
+  countForUrl: number;
+};
+
 export default defineContentScript({
   matches: ['<all_urls>'],
   runAt: 'document_idle',
@@ -27,6 +40,10 @@ export default defineContentScript({
     let controller: OverlayController | null = null;
     let reactRoot: Root | null = null;
     let hostEl: HTMLDivElement | null = null;
+    let cachedDrafts: LoadedPageDrafts | null = null;
+    let activeInlineElement: Element | null = null;
+    let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+    const promptedUrls = new Set<string>();
 
     const loadConfig = async (): Promise<VaultConfig> => {
       try {
@@ -36,6 +53,7 @@ export default defineContentScript({
         if (res.ok) {
           config = res.config;
           controller?.refreshIndicator(config.showIndicator);
+          controller?.refreshInlineTrigger(config.showInlineTrigger);
         }
       } catch {
         // Fallback to default config if worker is restarting
@@ -45,7 +63,10 @@ export default defineContentScript({
 
     await loadConfig();
 
-    const loadPageDrafts = async () => {
+    const canCaptureCurrentPage = () =>
+      shouldCaptureHost(window.location.hostname, config) && !isSensitiveUrl(window.location.href);
+
+    const loadPageDrafts = async (): Promise<LoadedPageDrafts | null> => {
       const { canonicalUrl } = getCanonicalUrl(window.location.href);
       try {
         const res = await sendBackgroundMessage<
@@ -64,19 +85,47 @@ export default defineContentScript({
           canonicalUrl,
         });
         if (!res.ok) return null;
-        return {
+        const drafts: LoadedPageDrafts = {
           locked: res.locked,
           form: res.form,
           history: res.history,
           countForUrl: res.countForUrl,
         };
+        cachedDrafts = drafts;
+        return drafts;
       } catch {
         return null;
       }
     };
 
-    const canCaptureCurrentPage = () =>
-      shouldCaptureHost(window.location.hostname, config) && !isSensitiveUrl(window.location.href);
+    const scheduleReloadPromptCheck = () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => {
+        reloadTimer = null;
+        void (async () => {
+          if (!canCaptureCurrentPage()) return;
+          const { canonicalUrl } = getCanonicalUrl(window.location.href);
+          if (promptedUrls.has(canonicalUrl)) return;
+
+          const drafts = cachedDrafts ?? (await loadPageDrafts());
+          if (!drafts || drafts.locked || !drafts.form?.fields.length) return;
+
+          const allElements = collectTrackableElements(document);
+          let emptyMatches = 0;
+          for (const field of drafts.form.fields) {
+            const match = findMatchingElement(field, document, window.location.href, allElements);
+            if (match && extractElementValue(match).value.trim() === '') {
+              emptyMatches += 1;
+            }
+          }
+
+          if (emptyMatches > 0) {
+            promptedUrls.add(canonicalUrl);
+            controller?.showReloadPrompt(emptyMatches, drafts.form.updatedAt);
+          }
+        })();
+      }, 150);
+    };
 
     const tracker = new FormTracker({
       doc: document,
@@ -92,6 +141,7 @@ export default defineContentScript({
             payload: input,
           });
           if (res.ok) {
+            cachedDrafts = null;
             controller?.notifyCount(res.countForUrl);
           }
         } catch {
@@ -99,6 +149,7 @@ export default defineContentScript({
         }
       },
       onPreWipe: (input) => {
+        cachedDrafts = null;
         controller?.showToast(
           'Pre-Wipe Shield froze your draft before deletion.',
           true,
@@ -113,6 +164,8 @@ export default defineContentScript({
         tracker.start();
       } else {
         tracker.destroy();
+        activeInlineElement = null;
+        controller?.setFocusedField(null);
       }
     };
 
@@ -154,6 +207,9 @@ export default defineContentScript({
         type: 'UNLOCK_VAULT',
         passphrase,
       });
+      if (res.ok && res.unlocked) {
+        cachedDrafts = null;
+      }
       return res.ok && res.unlocked;
     };
 
@@ -174,6 +230,7 @@ export default defineContentScript({
         register: (ctrl) => {
           controller = ctrl;
           ctrl.refreshIndicator(config.showIndicator);
+          ctrl.refreshInlineTrigger(config.showInlineTrigger);
         },
         loadPageDrafts,
         onRestoreForm: handleRestoreForm,
@@ -181,6 +238,85 @@ export default defineContentScript({
         onUnlock: handleUnlock,
       })
     );
+
+    scheduleReloadPromptCheck();
+
+    // Inline field recovery trigger on empty field focus (pierces open Shadow DOM)
+    const onFocusIn = (ev: Event) => {
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+      if (
+        path.some(
+          (node) => node instanceof Element && node.getAttribute('data-formundo-ui') === 'true'
+        )
+      ) {
+        return;
+      }
+
+      const primaryTarget = path.length > 0 ? path[0] ?? ev.target : ev.target;
+      const el = resolveEditableRoot(primaryTarget);
+      if (
+        !el ||
+        !config.showInlineTrigger ||
+        !canCaptureCurrentPage() ||
+        checkSensitiveField(el, config.exclusions).blocked ||
+        extractElementValue(el).value.trim() !== ''
+      ) {
+        activeInlineElement = null;
+        controller?.setFocusedField(null);
+        return;
+      }
+
+      void (async () => {
+        const drafts = cachedDrafts ?? (await loadPageDrafts());
+        if (!drafts || drafts.locked || !drafts.history.length || !el.isConnected) {
+          activeInlineElement = null;
+          controller?.setFocusedField(null);
+          return;
+        }
+        if (extractElementValue(el).value.trim() !== '') {
+          activeInlineElement = null;
+          controller?.setFocusedField(null);
+          return;
+        }
+
+        const allElements = collectTrackableElements(document);
+        const fp = fingerprintElement(el, document, window.location.href, allElements);
+        let fieldKey = fp.fieldKey;
+        let versions = drafts.history.filter((h) => h.fieldKey === fieldKey);
+
+        if (versions.length === 0 && drafts.form) {
+          const matchedField = drafts.form.fields.find(
+            (f) => findMatchingElement(f, document, window.location.href, allElements) === el
+          );
+          if (matchedField) {
+            fieldKey = matchedField.fieldKey;
+            versions = drafts.history.filter((h) => h.fieldKey === fieldKey);
+          }
+        }
+
+        if (versions.length > 0) {
+          activeInlineElement = el;
+          const label = fp.label || fp.name || fp.placeholder || versions[0]?.payload.label || '';
+          controller?.setFocusedField({ element: el, fieldKey, label, versions });
+        } else {
+          activeInlineElement = null;
+          controller?.setFocusedField(null);
+        }
+      })();
+    };
+    window.addEventListener('focusin', onFocusIn, true);
+
+    const onInlineInput = (ev: Event) => {
+      if (!activeInlineElement) return;
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+      const primaryTarget = path.length > 0 ? path[0] ?? ev.target : ev.target;
+      const el = resolveEditableRoot(primaryTarget);
+      if (el === activeInlineElement && extractElementValue(el).value.trim() !== '') {
+        activeInlineElement = null;
+        controller?.setFocusedField(null);
+      }
+    };
+    window.addEventListener('input', onInlineInput, true);
 
     // Keyboard shortcut fallback (Alt+Shift+R)
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -196,8 +332,11 @@ export default defineContentScript({
     const onLocationChange = () => {
       if (window.location.href !== lastHref) {
         lastHref = window.location.href;
+        cachedDrafts = null;
+        activeInlineElement = null;
         syncTrackerActive();
         controller?.reloadDrafts();
+        scheduleReloadPromptCheck();
         void (async () => {
           try {
             await sendBackgroundMessage({
@@ -256,6 +395,8 @@ export default defineContentScript({
                   batchWithRaf: true,
                 })
               );
+              controller?.dismissReloadPrompt();
+              controller?.setFocusedField(null);
               controller?.showToast(
                 result.restoredCount > 0
                   ? `Restored ${result.restoredCount} form ${
@@ -281,6 +422,7 @@ export default defineContentScript({
                 method: 'not-found' as const,
               };
               if (detail.restored) {
+                controller?.setFocusedField(null);
                 controller?.showToast(
                   `Restored "${req.snapshot.payload.label || req.snapshot.payload.name || 'field'}"`
                 );
@@ -302,7 +444,10 @@ export default defineContentScript({
     browser.runtime.onMessage.addListener(onMessage);
 
     ctx.onInvalidated(() => {
+      if (reloadTimer) clearTimeout(reloadTimer);
       tracker.destroy();
+      window.removeEventListener('focusin', onFocusIn, true);
+      window.removeEventListener('input', onInlineInput, true);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('popstate', onLocationChange);
       browser.storage.onChanged.removeListener(onStorageChange);

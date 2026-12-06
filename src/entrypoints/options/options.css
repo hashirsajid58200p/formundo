@@ -166,30 +166,90 @@
 .dv-session-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   max-height: 600px;
   overflow-y: auto;
+}
+
+.dv-domain-group {
+  background: var(--dv-surface);
+  border: 1px solid var(--dv-border);
+  border-radius: var(--dv-radius-lg);
+  overflow: hidden;
+}
+
+.dv-domain-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 0;
+  background: var(--dv-surface);
+  color: var(--dv-text);
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color 140ms ease;
+}
+
+.dv-domain-header:hover {
+  background: var(--dv-bg);
+}
+
+.dv-domain-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dv-domain-left svg {
+  flex: 0 0 auto;
+  color: var(--dv-text-muted);
+}
+
+.dv-domain-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dv-domain-count {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--dv-text-muted);
+  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+
+.dv-domain-pages {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--dv-border);
 }
 
 .dv-session-item {
   width: 100%;
   text-align: left;
-  background: var(--dv-surface);
-  border: 1px solid var(--dv-border);
-  border-radius: var(--dv-radius-md);
-  padding: 10px 12px;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  background: var(--dv-bg);
+  border: 0;
+  padding: 10px 12px 10px 28px;
+  transition: background-color 140ms ease;
+}
+
+.dv-session-item + .dv-session-item {
+  border-top: 1px solid var(--dv-border);
 }
 
 .dv-session-item:hover {
   background: var(--dv-surface-2);
-  border-color: var(--dv-border-strong);
 }
 
 .dv-session-item.active {
   background: var(--dv-surface);
-  border-color: var(--dv-border-strong);
-  box-shadow: inset 3px 0 0 var(--dv-brand), var(--dv-shadow-sm);
+  box-shadow: inset 3px 0 0 var(--dv-brand);
 }
 
 .dv-session-title {

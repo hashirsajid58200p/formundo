@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatBytes, formatRelativeTime } from '@/core/diff';
 import { getCanonicalUrl } from '@/core/fingerprint';
 import {
@@ -9,6 +9,7 @@ import {
 } from '@/core/messages';
 import { isHostInList } from '@/core/storage';
 import type {
+  DraftSession,
   FieldSnapshot,
   FormSnapshot,
   VaultConfig,
@@ -16,14 +17,27 @@ import type {
   VaultStats,
 } from '@/core/types';
 import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  CopyIcon,
   HistoryIcon,
   LockIcon,
-  PauseIcon,
-  PlayIcon,
   RestoreIcon,
   SettingsIcon,
   VaultLogoIcon,
 } from '@/ui/Icons';
+
+function formatSessionLabel(canonicalUrl: string, fallbackTitle: string): string {
+  try {
+    const u = new URL(canonicalUrl);
+    const path = u.pathname === '/' ? '' : u.pathname;
+    return `${u.hostname}${path}`;
+  } catch {
+    return fallbackTitle || canonicalUrl;
+  }
+}
 
 export function PopupApp(): React.ReactElement {
   const [loading, setLoading] = useState(true);
@@ -34,6 +48,10 @@ export function PopupApp(): React.ReactElement {
   const [lockState, setLockState] = useState<VaultLockState>({ mode: 'auto', locked: false });
   const [stats, setStats] = useState<VaultStats | null>(null);
   const [form, setForm] = useState<FormSnapshot | null>(null);
+  const [sessions, setSessions] = useState<DraftSession[]>([]);
+  const [expandedUrl, setExpandedUrl] = useState<string | null>(null);
+  const [expandedForms, setExpandedForms] = useState<Record<string, FormSnapshot | null>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [passphrase, setPassphrase] = useState('');
@@ -67,17 +85,33 @@ export function PopupApp(): React.ReactElement {
       setCanonicalUrl(urlKey);
       setHostname(host);
 
-      const cfgRes = await sendBackgroundMessage<
-        Extract<
-          BackgroundResponse,
-          { ok: true; config: VaultConfig; lockState: VaultLockState; stats: VaultStats }
-        >
-      >({ type: 'GET_CONFIG' });
+      const [cfgRes, listRes] = await Promise.all([
+        sendBackgroundMessage<
+          Extract<
+            BackgroundResponse,
+            { ok: true; config: VaultConfig; lockState: VaultLockState; stats: VaultStats }
+          >
+        >({ type: 'GET_CONFIG' }),
+        sendBackgroundMessage<
+          Extract<
+            BackgroundResponse,
+            { ok: true; sessions: DraftSession[]; stats: VaultStats; locked: boolean }
+          >
+        >({ type: 'LIST_SESSIONS' }),
+      ]);
 
       if (cfgRes.ok) {
         setConfig(cfgRes.config);
         setLockState(cfgRes.lockState);
         setStats(cfgRes.stats);
+      }
+
+      if (listRes.ok) {
+        setStats(listRes.stats);
+        setSessions(listRes.sessions);
+        if (listRes.locked) {
+          setLockState({ mode: 'passphrase', locked: true });
+        }
       }
 
       if (urlKey) {
@@ -107,12 +141,25 @@ export function PopupApp(): React.ReactElement {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    if (!copiedId) return;
+    const t = setTimeout(() => setCopiedId(null), 1500);
+    return () => clearTimeout(t);
+  }, [copiedId]);
+
   const isPaused = Boolean(
     hostname && config && isHostInList(hostname, config.exclusions.pausedDomains)
   );
   const isBlocked = Boolean(
     hostname && config && isHostInList(hostname, config.exclusions.blockedDomains)
   );
+
+  const recentSessions = useMemo(() => {
+    const excludeCurrent = Boolean(form && form.fields.length > 0 && canonicalUrl);
+    return sessions
+      .filter((s) => !(excludeCurrent && s.canonicalUrl === canonicalUrl))
+      .slice(0, 4);
+  }, [sessions, form, canonicalUrl]);
 
   const sendToActiveTab = async (req: ContentRequest): Promise<ContentResponse | null> => {
     if (tabId === null) return null;
@@ -158,6 +205,15 @@ export function PopupApp(): React.ReactElement {
     }
   };
 
+  const handleCopyField = async (snapshot: FieldSnapshot) => {
+    try {
+      await navigator.clipboard.writeText(snapshot.payload.value);
+      setCopiedId(snapshot.id);
+    } catch {
+      setErrorMessage('Clipboard access denied');
+    }
+  };
+
   const handleOpenOverlay = async () => {
     await sendToActiveTab({ type: 'OPEN_OVERLAY' });
     window.close();
@@ -173,8 +229,38 @@ export function PopupApp(): React.ReactElement {
     });
     if (res.ok) {
       setConfig(res.config);
-      setStatusMessage(res.paused ? `Paused on ${hostname}` : `Resumed on ${hostname}`);
+      setStatusMessage(res.paused ? `Paused on ${hostname}` : `Active on ${hostname}`);
     }
+  };
+
+  const handleToggleExpandSession = async (url: string) => {
+    if (expandedUrl === url) {
+      setExpandedUrl(null);
+      return;
+    }
+    setExpandedUrl(url);
+    if (url in expandedForms) return;
+
+    const res = await sendBackgroundMessage<
+      Extract<BackgroundResponse, { ok: true; form: FormSnapshot | null; locked: boolean }>
+    >({
+      type: 'GET_PAGE_DRAFTS',
+      canonicalUrl: url,
+    });
+    if (res.ok && !res.locked) {
+      setExpandedForms((prev) => ({ ...prev, [url]: res.form }));
+    }
+  };
+
+  const handleDeleteSession = async (url: string) => {
+    await sendBackgroundMessage({ type: 'DELETE_URL', canonicalUrl: url });
+    if (expandedUrl === url) setExpandedUrl(null);
+    setExpandedForms((prev) => {
+      const next = { ...prev };
+      delete next[url];
+      return next;
+    });
+    await refresh();
   };
 
   const handleLock = async () => {
@@ -218,16 +304,6 @@ export function PopupApp(): React.ReactElement {
           <h1>FormUndo</h1>
         </div>
         <div className="popup-actions">
-          {hostname && !isBlocked ? (
-            <button
-              type="button"
-              className={`dv-btn dv-btn-sm ${isPaused ? 'dv-btn-primary' : 'dv-btn-ghost'}`}
-              onClick={handleTogglePause}
-            >
-              {isPaused ? <PlayIcon size={13} /> : <PauseIcon size={13} />}
-              <span>{isPaused ? 'Resume' : 'Pause'}</span>
-            </button>
-          ) : null}
           {lockState.mode === 'passphrase' && !lockState.locked ? (
             <button
               type="button"
@@ -242,8 +318,8 @@ export function PopupApp(): React.ReactElement {
           <button
             type="button"
             className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
-            aria-label="Open explorer and settings"
-            title="Explorer & Settings"
+            aria-label="Open settings"
+            title="Settings"
             onClick={openExplorer}
           >
             <SettingsIcon size={15} />
@@ -266,25 +342,30 @@ export function PopupApp(): React.ReactElement {
       <main className="popup-card">
         <div className="popup-card-head">
           <span className="popup-host">{hostname || 'Current tab'}</span>
-          {lockState.locked ? (
-            <span className="popup-status popup-status-warn">Locked</span>
-          ) : isBlocked ? (
-            <span className="popup-status popup-status-danger">Blocked</span>
-          ) : isPaused ? (
-            <span className="popup-status popup-status-warn">Paused</span>
-          ) : form && form.fields.length > 0 ? (
-            <span className="popup-status">
-              <strong>{form.fields.length}</strong> {form.fields.length === 1 ? 'field' : 'fields'}
-            </span>
-          ) : (
-            <span className="popup-status">Ready</span>
-          )}
+          <div className="popup-head-right">
+            {lockState.locked ? (
+              <span className="popup-status popup-status-warn">Locked</span>
+            ) : isBlocked ? (
+              <span className="popup-status popup-status-danger">Blocked</span>
+            ) : hostname ? (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!isPaused}
+                aria-label="Auto-save on this site"
+                className="dv-switch"
+                onClick={handleTogglePause}
+              >
+                <span className="dv-switch-thumb" aria-hidden="true" />
+              </button>
+            ) : (
+              <span className="popup-status">Ready</span>
+            )}
+          </div>
         </div>
 
         {loading ? (
-          <div className="popup-empty">
-            <span className="popup-empty-sub">Loading drafts…</span>
-          </div>
+          <div className="popup-empty">Loading drafts…</div>
         ) : lockState.locked ? (
           <form onSubmit={handleUnlock} className="popup-lock-form">
             <input
@@ -310,7 +391,7 @@ export function PopupApp(): React.ReactElement {
                 disabled={busy}
               >
                 <RestoreIcon size={14} />
-                <span>Restore form ({form.fields.length})</span>
+                <span>Restore all ({form.fields.length})</span>
               </button>
               <button
                 type="button"
@@ -330,7 +411,7 @@ export function PopupApp(): React.ReactElement {
                   field.payload.name ||
                   field.payload.placeholder ||
                   `${field.kind} #${field.fingerprintMeta.fieldIndex + 1}`;
-                const preview = field.payload.value.slice(0, 68);
+                const preview = field.payload.value.slice(0, 60);
                 return (
                   <div key={field.fieldKey} className="popup-field-row">
                     <div className="popup-field-copy">
@@ -342,20 +423,31 @@ export function PopupApp(): React.ReactElement {
                       </div>
                       <div className="popup-field-preview">
                         {preview}
-                        {field.payload.value.length > 68 ? '…' : ''}
+                        {field.payload.value.length > 60 ? '…' : ''}
                       </div>
                       <div className="popup-field-meta">
                         {field.wordCount}w · {formatRelativeTime(field.createdAt)}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="dv-btn dv-btn-sm"
-                      onClick={() => handleRestoreOne(field)}
-                      disabled={busy}
-                    >
-                      Undo
-                    </button>
+                    <div className="popup-field-actions">
+                      <button
+                        type="button"
+                        className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                        aria-label={`Copy ${label}`}
+                        title="Copy"
+                        onClick={() => void handleCopyField(field)}
+                      >
+                        {copiedId === field.id ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                      </button>
+                      <button
+                        type="button"
+                        className="dv-btn dv-btn-sm"
+                        onClick={() => handleRestoreOne(field)}
+                        disabled={busy}
+                      >
+                        Restore
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -363,34 +455,117 @@ export function PopupApp(): React.ReactElement {
           </>
         ) : (
           <div className="popup-empty">
-            <div className="popup-empty-title">No drafts on this page</div>
-            <div className="popup-empty-sub">
-              {canonicalUrl
-                ? 'Drafts save automatically while you type'
-                : 'Open a webpage to capture form drafts'}
-            </div>
+            {!canonicalUrl
+              ? 'Open a webpage to capture drafts'
+              : isBlocked
+                ? 'Blocked on this site'
+                : isPaused
+                  ? 'Paused on this site'
+                  : 'Saving automatically as you type'}
           </div>
         )}
       </main>
 
-      <section aria-label="Vault totals">
-        <div className="popup-stats-bar">
-          <div className="popup-stats-cell">
-            <span className="popup-stats-value">{stats ? stats.totalSnapshots : 0}</span>
-            <span className="popup-stats-label">Snapshots</span>
+      {!lockState.locked && recentSessions.length > 0 ? (
+        <section className="popup-card" aria-label="Saved sites">
+          <div className="popup-card-head">
+            <span className="popup-host">Saved sites</span>
+            <span className="popup-status">{recentSessions.length}</span>
           </div>
-          <div className="popup-stats-cell">
-            <span className="popup-stats-value">{stats ? stats.uniqueUrls : 0}</span>
-            <span className="popup-stats-label">Pages</span>
+
+          <div className="popup-site-list">
+            {recentSessions.map((session) => {
+              const expanded = expandedUrl === session.canonicalUrl;
+              const sessionForm = expandedForms[session.canonicalUrl];
+              return (
+                <div key={session.canonicalUrl} className="popup-site-block">
+                  <div className="popup-site-row">
+                    <button
+                      type="button"
+                      className="popup-site-toggle"
+                      aria-expanded={expanded}
+                      onClick={() => void handleToggleExpandSession(session.canonicalUrl)}
+                    >
+                      {expanded ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
+                      <div className="popup-site-info">
+                        <span className="popup-site-path">
+                          {formatSessionLabel(session.canonicalUrl, session.pageTitle)}
+                        </span>
+                        <span className="popup-site-meta">
+                          {session.fieldCount} {session.fieldCount === 1 ? 'field' : 'fields'} ·{' '}
+                          {formatRelativeTime(session.lastUpdatedAt)}
+                        </span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                      aria-label={`Delete drafts for ${session.pageTitle}`}
+                      title="Delete page drafts"
+                      onClick={() => void handleDeleteSession(session.canonicalUrl)}
+                    >
+                      <CloseIcon size={13} />
+                    </button>
+                  </div>
+
+                  {expanded ? (
+                    <div className="popup-site-fields">
+                      {sessionForm === undefined ? (
+                        <span className="popup-empty">Loading…</span>
+                      ) : sessionForm?.fields.length ? (
+                        sessionForm.fields.map((field) => {
+                          const label =
+                            field.payload.label ||
+                            field.payload.name ||
+                            field.payload.placeholder ||
+                            `${field.kind} #${field.fingerprintMeta.fieldIndex + 1}`;
+                          return (
+                            <div key={field.fieldKey} className="popup-site-field">
+                              <div className="popup-field-copy">
+                                <span className="popup-field-name">{label}</span>
+                                <span className="popup-field-preview">
+                                  {field.payload.value.slice(0, 48)}
+                                  {field.payload.value.length > 48 ? '…' : ''}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                                aria-label={`Copy ${label}`}
+                                title="Copy"
+                                onClick={() => void handleCopyField(field)}
+                              >
+                                {copiedId === field.id ? (
+                                  <CheckIcon size={13} />
+                                ) : (
+                                  <CopyIcon size={13} />
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <span className="popup-empty">No saved fields</span>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
-          <div className="popup-stats-cell">
-            <span className="popup-stats-value">
-              {stats ? formatBytes(stats.estimatedBytes) : '0 B'}
-            </span>
-            <span className="popup-stats-label">Storage</span>
-          </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
+
+      <footer className="popup-footer">
+        <span className="popup-footer-meta">
+          {stats
+            ? `${stats.totalSnapshots} ${stats.totalSnapshots === 1 ? 'draft' : 'drafts'} · ${formatBytes(stats.estimatedBytes)}`
+            : '0 drafts · 0 B'}
+        </span>
+        <button type="button" className="popup-link-btn" onClick={openExplorer}>
+          All drafts
+        </button>
+      </footer>
     </div>
   );
 }

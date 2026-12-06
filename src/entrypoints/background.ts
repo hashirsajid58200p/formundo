@@ -1,6 +1,7 @@
 import { vaultDb } from '@/core/db';
 import { getCanonicalUrl } from '@/core/fingerprint';
 import type { BackgroundRequest, BackgroundResponse, ContentRequest } from '@/core/messages';
+import { isSensitiveUrl } from '@/core/sensitiveGuard';
 import {
   addBlockedDomain,
   disablePassphraseLock,
@@ -58,7 +59,7 @@ async function handleMessage(
       case 'SAVE_SNAPSHOT': {
         const config = await getVaultConfig();
         const hostname = new URL(request.payload.fullUrl).hostname;
-        if (!shouldCaptureHost(hostname, config)) {
+        if (!shouldCaptureHost(hostname, config) || isSensitiveUrl(request.payload.fullUrl)) {
           return { ok: true, saved: false, countForUrl: 0 };
         }
 

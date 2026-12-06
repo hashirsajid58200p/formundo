@@ -214,6 +214,61 @@ test('captures and restores contenteditable rich-text composer via synthetic Cli
   await page.close();
 });
 
+test('shows post-reload recovery prompt and inline field popover for empty fields', async () => {
+  const page = await context.newPage();
+  const consoleErrors: string[] = [];
+  page.on('pageerror', (err) => consoleErrors.push(err.message));
+
+  await page.goto(`${baseUrl}/apply-ux`);
+
+  const nameInput = page.getByTestId('full-name');
+  const coverInput = page.getByTestId('cover-letter');
+  await nameInput.fill('Amina Tariq');
+  await coverInput.fill('Drafting clean browser recovery workflows.');
+
+  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  const pill = overlayHost.getByTestId('dv-floating-pill');
+  await expect(pill).toContainText('2 snapshots', { timeout: 8000 });
+
+  // Hard reload -> Post-Reload Recovery Prompt appears automatically
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
+  await expect(reloadPrompt).toBeVisible({ timeout: 8000 });
+  await expect(reloadPrompt).toContainText('Saved form found');
+  await expect(reloadPrompt).toContainText('2 fields ready');
+
+  // Dismiss reload prompt and focus an empty field to verify inline field popover
+  await reloadPrompt.getByRole('button', { name: 'Dismiss recovery prompt' }).click();
+  await expect(reloadPrompt).toBeHidden();
+
+  await nameInput.click();
+  const inlineTrigger = overlayHost.getByTestId('dv-inline-trigger');
+  await expect(inlineTrigger).toBeVisible({ timeout: 5000 });
+  await inlineTrigger.click();
+
+  const inlinePopover = overlayHost.getByTestId('dv-inline-popover');
+  await expect(inlinePopover).toBeVisible();
+  await expect(inlinePopover).toContainText('Saved drafts (1)');
+  await expect(inlinePopover).toContainText('Amina Tariq');
+
+  await inlinePopover.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(nameInput).toHaveValue('Amina Tariq');
+
+  // Reload again and verify 1-click Restore all on the recovery prompt
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(reloadPrompt).toBeVisible({ timeout: 8000 });
+  await reloadPrompt.getByRole('button', { name: /Restore all/i }).click();
+
+  await expect(nameInput).toHaveValue('Amina Tariq');
+  await expect(coverInput).toHaveValue('Drafting clean browser recovery workflows.');
+  const mirror = JSON.parse((await page.getByTestId('state-mirror').textContent()) ?? '{}');
+  expect(mirror.fullName).toBe('Amina Tariq');
+  expect(mirror.coverLetter).toBe('Drafting clean browser recovery workflows.');
+
+  expect(consoleErrors).toEqual([]);
+  await page.close();
+});
+
 test('Options Vault Explorer displays encrypted sessions, supports search, and enforces Passphrase Lock', async () => {
   const page = await context.newPage();
   const consoleErrors: string[] = [];
@@ -221,8 +276,8 @@ test('Options Vault Explorer displays encrypted sessions, supports search, and e
 
   await page.goto(`chrome-extension://${extensionId}/options.html`);
 
-  await expect(page.getByRole('heading', { name: 'FormUndo Explorer' })).toBeVisible();
-  await expect(page.getByText('Careers — Senior Systems Engineer Application')).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'FormUndo', level: 1 })).toBeVisible();
+  await expect(page.getByText('Careers — Senior Systems Engineer Application').first()).toBeVisible({
     timeout: 5000,
   });
 
@@ -232,20 +287,20 @@ test('Options Vault Explorer displays encrypted sessions, supports search, and e
   await expect(page.getByText(/Search Results/i)).toBeVisible({ timeout: 5000 });
   await expect(page.getByText(/Drafting a rich technical post/i)).toBeVisible();
 
-  // Switch to Security & Lock tab -> enable Passphrase Lock -> Lock -> Unlock
-  await page.getByRole('button', { name: /Security & Lock/i }).click();
+  // Switch to Security tab -> enable Passphrase Lock -> Lock -> Unlock
+  await page.getByRole('button', { name: 'Security', exact: true }).click();
   await page.getByPlaceholder(/New vault passphrase/i).fill('VaultSecret#2026');
   await page.getByPlaceholder(/Confirm vault passphrase/i).fill('VaultSecret#2026');
   await page.getByRole('button', { name: /Enable Passphrase Lock/i }).click();
   await expect(page.getByText(/Passphrase Lock Active/i)).toBeVisible({ timeout: 10_000 });
 
   await page.getByRole('button', { name: /Lock Now/i }).click();
-  await page.getByRole('button', { name: /Vault Explorer/i }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await expect(page.getByRole('heading', { name: /Unlock FormUndo/i })).toBeVisible();
 
   await page.getByPlaceholder('Vault passphrase').fill('VaultSecret#2026');
   await page.getByRole('button', { name: 'Unlock Vault' }).click();
-  await expect(page.getByText('Careers — Senior Systems Engineer Application')).toBeVisible({
+  await expect(page.getByText('Careers — Senior Systems Engineer Application').first()).toBeVisible({
     timeout: 10_000,
   });
 

@@ -10,6 +10,8 @@ import type {
   VaultStats,
 } from '@/core/types';
 import {
+  ChevronDownIcon,
+  ChevronRightIcon,
   CloseIcon,
   CopyIcon,
   DownloadIcon,
@@ -25,6 +27,29 @@ import { ToggleSwitch } from '@/ui/ToggleSwitch';
 
 type TabKey = 'explorer' | 'security' | 'rules';
 
+interface DomainGroup {
+  domain: string;
+  pages: DraftSession[];
+  lastUpdatedAt: number;
+}
+
+function getSessionDomain(session: DraftSession): string {
+  try {
+    return new URL(session.canonicalUrl).hostname || session.origin;
+  } catch {
+    return session.origin || 'local';
+  }
+}
+
+function getSessionPath(canonicalUrl: string): string {
+  try {
+    const u = new URL(canonicalUrl);
+    return u.pathname || '/';
+  } catch {
+    return canonicalUrl;
+  }
+}
+
 export function OptionsApp(): React.ReactElement {
   const [tab, setTab] = useState<TabKey>('explorer');
   const [config, setConfig] = useState<VaultConfig | null>(null);
@@ -37,6 +62,7 @@ export function OptionsApp(): React.ReactElement {
   });
 
   const [sessions, setSessions] = useState<DraftSession[]>([]);
+  const [expandedDomains, setExpandedDomains] = useState<Record<string, boolean>>({});
   const [selectedUrl, setSelectedUrl] = useState<string>('');
   const [pageHistory, setPageHistory] = useState<FieldSnapshot[]>([]);
   const [pageForm, setPageForm] = useState<FormSnapshot | null>(null);
@@ -162,6 +188,50 @@ export function OptionsApp(): React.ReactElement {
     }, 220);
     return () => clearTimeout(timer);
   }, [searchQuery, lockState.locked]);
+
+  const domainGroups = useMemo<DomainGroup[]>(() => {
+    const map = new Map<string, DomainGroup>();
+    for (const session of sessions) {
+      const domain = getSessionDomain(session);
+      const existing = map.get(domain);
+      if (!existing) {
+        map.set(domain, {
+          domain,
+          pages: [session],
+          lastUpdatedAt: session.lastUpdatedAt,
+        });
+      } else {
+        existing.pages.push(session);
+        if (session.lastUpdatedAt > existing.lastUpdatedAt) {
+          existing.lastUpdatedAt = session.lastUpdatedAt;
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [sessions]);
+
+  useEffect(() => {
+    if (domainGroups.length === 0) return;
+    setExpandedDomains((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      const firstDomain = domainGroups[0]!.domain;
+      if (!(firstDomain in next)) {
+        next[firstDomain] = true;
+        changed = true;
+      }
+      if (selectedUrl) {
+        const activeGroup = domainGroups.find((g) =>
+          g.pages.some((p) => p.canonicalUrl === selectedUrl)
+        );
+        if (activeGroup && next[activeGroup.domain] !== true) {
+          next[activeGroup.domain] = true;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [domainGroups, selectedUrl]);
 
   const fieldVersions = useMemo(() => {
     return pageHistory
@@ -362,7 +432,7 @@ export function OptionsApp(): React.ReactElement {
       <header className="dv-topbar">
         <div className="dv-brand">
           <VaultLogoIcon size={24} />
-          <h1>FormUndo Explorer</h1>
+          <h1>FormUndo</h1>
         </div>
         <div role="status" aria-live="polite">
           {notice ? <span className="dv-badge dv-badge-brand">{notice}</span> : null}
@@ -378,7 +448,7 @@ export function OptionsApp(): React.ReactElement {
               onClick={() => setTab('explorer')}
             >
               <HistoryIcon size={16} />
-              <span>Vault Explorer</span>
+              <span>Drafts</span>
             </button>
             <button
               type="button"
@@ -386,7 +456,7 @@ export function OptionsApp(): React.ReactElement {
               onClick={() => setTab('security')}
             >
               <LockIcon size={16} />
-              <span>Security &amp; Lock</span>
+              <span>Security</span>
             </button>
             <button
               type="button"
@@ -394,7 +464,7 @@ export function OptionsApp(): React.ReactElement {
               onClick={() => setTab('rules')}
             >
               <SlidersIcon size={16} />
-              <span>Rules &amp; Storage</span>
+              <span>Settings</span>
             </button>
           </nav>
 
@@ -434,7 +504,7 @@ export function OptionsApp(): React.ReactElement {
           {tab === 'explorer' && (
             <>
               <div className="dv-section-head">
-                <h2>Vault Explorer</h2>
+                <h2>Drafts</h2>
               </div>
 
               {lockState.locked ? (
@@ -536,31 +606,70 @@ export function OptionsApp(): React.ReactElement {
                     </div>
                   ) : (
                     <div className="dv-explorer-grid">
-                      <div className="dv-session-list" aria-label="Saved pages">
-                        {sessions.map((session) => {
-                          const active = session.canonicalUrl === selectedUrl;
+                      <div className="dv-session-list" aria-label="Saved sites">
+                        {domainGroups.map((group) => {
+                          const expanded = Boolean(expandedDomains[group.domain]);
                           return (
-                            <button
-                              key={session.canonicalUrl}
-                              type="button"
-                              className={`dv-session-item ${active ? 'active' : ''}`}
-                              onClick={() => setSelectedUrl(session.canonicalUrl)}
-                            >
-                              <div className="dv-session-title">{session.pageTitle}</div>
-                              <div className="dv-session-url">{session.canonicalUrl}</div>
-                              <div className="dv-session-meta">
-                                <span>
-                                  {session.fieldCount} {session.fieldCount === 1 ? 'field' : 'fields'}{' '}
-                                  · {session.snapshotCount}{' '}
-                                  {session.snapshotCount === 1 ? 'version' : 'versions'}
+                            <div key={group.domain} className="dv-domain-group">
+                              <button
+                                type="button"
+                                className="dv-domain-header"
+                                aria-expanded={expanded}
+                                onClick={() =>
+                                  setExpandedDomains((prev) => ({
+                                    ...prev,
+                                    [group.domain]: !expanded,
+                                  }))
+                                }
+                              >
+                                <span className="dv-domain-left">
+                                  {expanded ? (
+                                    <ChevronDownIcon size={14} />
+                                  ) : (
+                                    <ChevronRightIcon size={14} />
+                                  )}
+                                  <span className="dv-domain-name">{group.domain}</span>
                                 </span>
-                                {session.hasPreWipe ? (
-                                  <span className="dv-badge dv-badge-warn">Pre-wipe</span>
-                                ) : (
-                                  <span>{formatRelativeTime(session.lastUpdatedAt)}</span>
-                                )}
-                              </div>
-                            </button>
+                                <span className="dv-domain-count">
+                                  {group.pages.length}{' '}
+                                  {group.pages.length === 1 ? 'page' : 'pages'}
+                                </span>
+                              </button>
+
+                              {expanded ? (
+                                <div className="dv-domain-pages">
+                                  {group.pages.map((session) => {
+                                    const active = session.canonicalUrl === selectedUrl;
+                                    return (
+                                      <button
+                                        key={session.canonicalUrl}
+                                        type="button"
+                                        className={`dv-session-item ${active ? 'active' : ''}`}
+                                        onClick={() => setSelectedUrl(session.canonicalUrl)}
+                                      >
+                                        <div className="dv-session-title">{session.pageTitle}</div>
+                                        <div className="dv-session-url">
+                                          {getSessionPath(session.canonicalUrl)}
+                                        </div>
+                                        <div className="dv-session-meta">
+                                          <span>
+                                            {session.fieldCount}{' '}
+                                            {session.fieldCount === 1 ? 'field' : 'fields'} ·{' '}
+                                            {session.snapshotCount}{' '}
+                                            {session.snapshotCount === 1 ? 'version' : 'versions'}
+                                          </span>
+                                          {session.hasPreWipe ? (
+                                            <span className="dv-badge dv-badge-warn">Pre-wipe</span>
+                                          ) : (
+                                            <span>{formatRelativeTime(session.lastUpdatedAt)}</span>
+                                          )}
+                                        </div>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              ) : null}
+                            </div>
                           );
                         })}
                       </div>
@@ -716,7 +825,7 @@ export function OptionsApp(): React.ReactElement {
           {tab === 'security' && (
             <>
               <div className="dv-section-head">
-                <h2>Security &amp; Lock</h2>
+                <h2>Security</h2>
               </div>
 
               <div className="dv-settings-grid">
@@ -855,7 +964,7 @@ export function OptionsApp(): React.ReactElement {
           {tab === 'rules' && config && (
             <>
               <div className="dv-section-head">
-                <h2>Rules &amp; Storage</h2>
+                <h2>Settings</h2>
               </div>
 
               <div className="dv-settings-grid">
@@ -874,6 +983,13 @@ export function OptionsApp(): React.ReactElement {
                       label="Show page indicator"
                       checked={config.showIndicator}
                       onChange={(showIndicator) => void handlePatchConfig({ showIndicator })}
+                    />
+                    <ToggleSwitch
+                      label="Show inline field icon"
+                      checked={config.showInlineTrigger}
+                      onChange={(showInlineTrigger) =>
+                        void handlePatchConfig({ showInlineTrigger })
+                      }
                     />
                     <ToggleSwitch
                       label="Skip search inputs"

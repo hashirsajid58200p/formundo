@@ -9,6 +9,11 @@ import {
   ShieldIcon,
   VaultLogoIcon,
 } from './Icons';
+import {
+  INLINE_POPOVER_STYLES,
+  InlineFieldPopover,
+  type InlineFieldTarget,
+} from './InlineFieldPopover';
 
 export interface TimeMachineOverlayProps {
   open: boolean;
@@ -184,6 +189,47 @@ dialog.dv-dialog::backdrop {
   color: var(--dv-text-secondary);
   cursor: pointer;
 }
+.dv-reload-prompt {
+  position: fixed;
+  right: 16px;
+  bottom: 60px;
+  z-index: 2147483644;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  background: var(--dv-surface);
+  color: var(--dv-text);
+  border: 1px solid var(--dv-border-strong);
+  border-radius: var(--dv-radius-lg);
+  padding: 12px 14px;
+  box-shadow: var(--dv-shadow-lg);
+  font-family: var(--dv-font);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dv-reload-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dv-reload-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dv-text);
+}
+.dv-reload-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dv-reload-actions .dv-btn-brand {
+  flex: 1;
+}
+${INLINE_POPOVER_STYLES}
 `;
 
 export function TimeMachineOverlay({
@@ -553,6 +599,10 @@ export interface OverlayController {
   notifyCount: (count: number) => void;
   showToast: (text: string, amber?: boolean, fieldKey?: string) => void;
   refreshIndicator: (show: boolean) => void;
+  refreshInlineTrigger: (show: boolean) => void;
+  setFocusedField: (target: InlineFieldTarget | null) => void;
+  showReloadPrompt: (count: number, updatedAt: number) => void;
+  dismissReloadPrompt: () => void;
   reloadDrafts: () => void;
 }
 
@@ -583,8 +633,17 @@ export function ContentOverlayHost({
   const [countForUrl, setCountForUrl] = useState(0);
   const [focusFieldKey, setFocusFieldKey] = useState<string | undefined>(undefined);
   const [showIndicator, setShowIndicator] = useState(true);
+  const [showInlineTrigger, setShowInlineTrigger] = useState(true);
+  const [focusedField, setFocusedField] = useState<InlineFieldTarget | null>(null);
+  const [reloadPrompt, setReloadPrompt] = useState<{ count: number; updatedAt: number } | null>(
+    null
+  );
+  const [reloadBusy, setReloadBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; amber?: boolean; fieldKey?: string } | null>(
     null
+  );
+  const triggerToastRef = useRef<(text: string, amber?: boolean, fieldKey?: string) => void>(
+    () => {}
   );
 
   const refresh = async () => {
@@ -604,18 +663,32 @@ export function ContentOverlayHost({
       if (toastTimer) clearTimeout(toastTimer);
       toastTimer = setTimeout(() => setToast(null), 5500);
     };
+    triggerToastRef.current = triggerToast;
 
     register({
       open: (fieldKey, toastText) => {
         setFocusFieldKey(fieldKey);
         setOpen(true);
+        setReloadPrompt(null);
+        setFocusedField(null);
         void refresh();
         if (toastText) triggerToast(toastText);
       },
       notifyCount: (count) => setCountForUrl(count),
       showToast: triggerToast,
       refreshIndicator: (show) => setShowIndicator(show),
+      refreshInlineTrigger: (show) => {
+        setShowInlineTrigger(show);
+        if (!show) setFocusedField(null);
+      },
+      setFocusedField: (target) => setFocusedField(target),
+      showReloadPrompt: (count, updatedAt) => {
+        if (count > 0) setReloadPrompt({ count, updatedAt });
+      },
+      dismissReloadPrompt: () => setReloadPrompt(null),
       reloadDrafts: () => {
+        setReloadPrompt(null);
+        setFocusedField(null);
         void refresh();
       },
     });
@@ -631,8 +704,112 @@ export function ContentOverlayHost({
 
   const hasPreWipe = history.some((h) => h.reason === 'pre-wipe');
 
+  const handleInlineRestore = async (snap: FieldSnapshot) => {
+    const msg = await onRestoreField(snap);
+    setFocusedField(null);
+    setReloadPrompt(null);
+    triggerToastRef.current(msg);
+    await refresh();
+  };
+
+  const handleReloadRestoreAll = async () => {
+    if (reloadBusy) return;
+    setReloadBusy(true);
+    try {
+      let targetFields = form?.fields ?? [];
+      if (targetFields.length === 0) {
+        const fresh = await loadPageDrafts();
+        if (fresh) {
+          setLocked(fresh.locked);
+          setForm(fresh.form);
+          setHistory(fresh.history);
+          setCountForUrl(fresh.countForUrl);
+          targetFields = fresh.form?.fields ?? [];
+        }
+      }
+      if (targetFields.length === 0) {
+        setReloadPrompt(null);
+        return;
+      }
+      const msg = await onRestoreForm(targetFields);
+      setReloadPrompt(null);
+      setFocusedField(null);
+      triggerToastRef.current(msg);
+    } finally {
+      setReloadBusy(false);
+    }
+  };
+
   return (
     <div>
+      {showInlineTrigger && !open && !locked ? (
+        <InlineFieldPopover
+          target={focusedField}
+          onRestore={handleInlineRestore}
+          onOpenTimeline={(fieldKey) => {
+            setFocusFieldKey(fieldKey);
+            setOpen(true);
+            setReloadPrompt(null);
+            setFocusedField(null);
+            void refresh();
+          }}
+          onDismiss={() => setFocusedField(null)}
+        />
+      ) : null}
+
+      {reloadPrompt && !open && !toast && !locked ? (
+        <div
+          className="dv-reload-prompt"
+          data-testid="dv-reload-prompt"
+          role="region"
+          aria-label="FormUndo recovery"
+        >
+          <div className="dv-reload-head">
+            <span className="dv-reload-title">
+              <VaultLogoIcon size={18} />
+              <span>Saved form found</span>
+            </span>
+            <button
+              type="button"
+              className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+              aria-label="Dismiss recovery prompt"
+              onClick={() => setReloadPrompt(null)}
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+          <div className="dv-meta">
+            {reloadPrompt.count} {reloadPrompt.count === 1 ? 'field' : 'fields'} ready ·{' '}
+            {formatRelativeTime(reloadPrompt.updatedAt)}
+          </div>
+          <div className="dv-reload-actions">
+            <button
+              type="button"
+              className="dv-btn dv-btn-brand dv-btn-sm"
+              disabled={reloadBusy}
+              onClick={() => void handleReloadRestoreAll()}
+            >
+              <RestoreIcon size={14} />
+              <span>
+                {reloadBusy ? 'Restoring…' : `Restore all (${reloadPrompt.count})`}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="dv-btn dv-btn-sm"
+              onClick={() => {
+                setOpen(true);
+                setReloadPrompt(null);
+                setFocusedField(null);
+                void refresh();
+              }}
+            >
+              Browse
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {toast ? (
         <div className="dv-toast" role="status" aria-live="polite" data-testid="dv-toast">
           {toast.amber ? <ShieldIcon size={15} /> : <RestoreIcon size={15} />}
