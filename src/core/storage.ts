@@ -20,6 +20,7 @@ const SESSION_UNLOCKED_AT = 'formundo_session_unlocked_at';
 export const DEFAULT_VAULT_CONFIG: VaultConfig = {
   enabled: true,
   showIndicator: true,
+  showInlineTrigger: true,
   debounceMs: 1200,
   retentionDays: 30,
   maxSnapshotsPerField: 40,

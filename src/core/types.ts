@@ -101,6 +101,7 @@ export interface ExclusionRules {
 export interface VaultConfig {
   enabled: boolean;
   showIndicator: boolean;
+  showInlineTrigger: boolean;
   debounceMs: number;
   retentionDays: number;
   maxSnapshotsPerField: number;

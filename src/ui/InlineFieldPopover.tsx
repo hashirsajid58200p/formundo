@@ -1,0 +1,415 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { formatRelativeTime } from '@/core/diff';
+import type { FieldSnapshot } from '@/core/types';
+import { CheckIcon, CloseIcon, CopyIcon, HistoryIcon, VaultLogoIcon } from './Icons';
+
+export interface InlineFieldTarget {
+  element: Element;
+  fieldKey: string;
+  label: string;
+  versions: FieldSnapshot[];
+}
+
+export interface InlineFieldPopoverProps {
+  target: InlineFieldTarget | null;
+  onRestore: (snap: FieldSnapshot) => Promise<void>;
+  onOpenTimeline: (fieldKey: string) => void;
+  onDismiss: () => void;
+}
+
+interface TriggerCoords {
+  top: number;
+  left: number;
+  bottom: number;
+  right: number;
+}
+
+export const INLINE_POPOVER_STYLES = `
+.dv-inline-trigger {
+  position: fixed;
+  z-index: 2147483641;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--dv-border-strong);
+  background: var(--dv-surface);
+  box-shadow: var(--dv-shadow-sm);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+.dv-inline-trigger:hover {
+  border-color: var(--dv-brand);
+  background: var(--dv-bg);
+}
+.dv-inline-trigger:active {
+  transform: scale(0.95);
+}
+.dv-inline-trigger-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--dv-brand);
+  border: 1px solid var(--dv-surface);
+}
+.dv-inline-popover {
+  position: fixed;
+  z-index: 2147483643;
+  width: 304px;
+  max-width: calc(100vw - 16px);
+  background: var(--dv-surface);
+  color: var(--dv-text);
+  border: 1px solid var(--dv-border-strong);
+  border-radius: var(--dv-radius-lg);
+  box-shadow: var(--dv-shadow-lg);
+  font-family: var(--dv-font);
+  overflow: hidden;
+}
+.dv-inline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--dv-border);
+  background: var(--dv-bg);
+}
+.dv-inline-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dv-text);
+  font-variant-numeric: tabular-nums;
+}
+.dv-inline-list {
+  max-height: 248px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.dv-inline-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+}
+.dv-inline-item + .dv-inline-item {
+  border-top: 1px solid var(--dv-border);
+}
+.dv-inline-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--dv-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.dv-inline-preview {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dv-text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.dv-inline-item-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.dv-inline-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--dv-border);
+  background: var(--dv-bg);
+}
+.dv-inline-field-name {
+  font-size: 11px;
+  color: var(--dv-text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dv-inline-link {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dv-brand);
+  border-radius: var(--dv-radius-sm);
+  cursor: pointer;
+}
+.dv-inline-link:hover {
+  background: var(--dv-brand-soft);
+}
+`;
+
+export function InlineFieldPopover({
+  target,
+  onRestore,
+  onOpenTimeline,
+  onDismiss,
+}: InlineFieldPopoverProps): React.ReactElement | null {
+  const [coords, setCoords] = useState<TriggerCoords | null>(null);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const recentVersions = useMemo(() => {
+    if (!target) return [];
+    return [...target.versions].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5);
+  }, [target]);
+
+  useEffect(() => {
+    setPopoverOpen(false);
+    setBusyId(null);
+    setCopiedId(null);
+  }, [target?.fieldKey, target?.element]);
+
+  useEffect(() => {
+    if (!target || !target.element.isConnected) {
+      setCoords(null);
+      return;
+    }
+
+    let rafId: number | null = null;
+
+    const measure = () => {
+      rafId = null;
+      if (!target.element.isConnected) {
+        setCoords(null);
+        return;
+      }
+      const rect = target.element.getBoundingClientRect();
+      if (
+        rect.width < 24 ||
+        rect.height < 20 ||
+        rect.bottom < 0 ||
+        rect.top > window.innerHeight ||
+        rect.right < 0 ||
+        rect.left > window.innerWidth
+      ) {
+        setCoords(null);
+        return;
+      }
+
+      const left = Math.min(window.innerWidth - 30, Math.max(4, Math.round(rect.right - 30)));
+      const top =
+        rect.height > 48
+          ? Math.round(rect.top + 8)
+          : Math.round(rect.top + (rect.height - 24) / 2);
+
+      setCoords({
+        top: Math.max(4, Math.min(window.innerHeight - 28, top)),
+        left,
+        bottom: Math.max(4, Math.min(window.innerHeight - 28, top)) + 24,
+        right: left + 24,
+      });
+    };
+
+    const scheduleMeasure = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(measure);
+    };
+
+    measure();
+    window.addEventListener('scroll', scheduleMeasure, true);
+    window.addEventListener('resize', scheduleMeasure);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', scheduleMeasure, true);
+      window.removeEventListener('resize', scheduleMeasure);
+    };
+  }, [target]);
+
+  useEffect(() => {
+    if (!target) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (popoverOpen) {
+          e.stopPropagation();
+          setPopoverOpen(false);
+        } else {
+          onDismiss();
+        }
+      }
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      const insideUi = path.some(
+        (node) =>
+          node instanceof Element && node.getAttribute('data-formundo-ui') === 'true'
+      );
+      if (insideUi) return;
+
+      const insideTarget = path.includes(target.element);
+      if (!insideTarget) {
+        setPopoverOpen(false);
+        onDismiss();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+    };
+  }, [target, popoverOpen, onDismiss]);
+
+  useEffect(() => {
+    if (!copiedId) return;
+    const t = setTimeout(() => setCopiedId(null), 1500);
+    return () => clearTimeout(t);
+  }, [copiedId]);
+
+  if (!target || !coords || recentVersions.length === 0) {
+    return null;
+  }
+
+  const placeBelow = coords.bottom + 260 <= window.innerHeight;
+  const popoverLeft = Math.max(8, Math.min(window.innerWidth - 312, coords.right - 304));
+  const popoverPosition: React.CSSProperties = placeBelow
+    ? { top: coords.bottom + 6, left: popoverLeft }
+    : { bottom: window.innerHeight - coords.top + 6, left: popoverLeft };
+
+  const handleCopy = async (snap: FieldSnapshot) => {
+    try {
+      await navigator.clipboard.writeText(snap.payload.value);
+      setCopiedId(snap.id);
+    } catch {
+      // Clipboard blocked on page
+    }
+  };
+
+  const handleRestoreClick = async (snap: FieldSnapshot) => {
+    if (busyId) return;
+    setBusyId(snap.id);
+    try {
+      await onRestore(snap);
+      setPopoverOpen(false);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className="dv-inline-trigger"
+        data-testid="dv-inline-trigger"
+        aria-label="Show saved drafts"
+        aria-expanded={popoverOpen}
+        title="Show saved drafts"
+        style={{ top: coords.top, left: coords.left }}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setPopoverOpen((prev) => !prev);
+        }}
+      >
+        <VaultLogoIcon size={15} />
+        <span className="dv-inline-trigger-dot" aria-hidden="true" />
+      </button>
+
+      {popoverOpen ? (
+        <div
+          className="dv-inline-popover"
+          data-testid="dv-inline-popover"
+          role="dialog"
+          aria-label={`Saved drafts for ${target.label || 'field'}`}
+          style={popoverPosition}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <div className="dv-inline-head">
+            <span className="dv-inline-title">Saved drafts ({target.versions.length})</span>
+            <button
+              type="button"
+              className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+              aria-label="Close saved drafts"
+              onClick={() => setPopoverOpen(false)}
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+
+          <div className="dv-inline-list">
+            {recentVersions.map((snap) => (
+              <div key={snap.id} className="dv-inline-item">
+                <div className="dv-inline-item-meta">
+                  <span>{formatRelativeTime(snap.createdAt)}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {snap.reason === 'pre-wipe' ? (
+                      <span className="dv-badge dv-badge-warn">Pre-wipe</span>
+                    ) : null}
+                    <span>{snap.wordCount}w</span>
+                  </span>
+                </div>
+                <div className="dv-inline-preview">{snap.payload.value}</div>
+                <div className="dv-inline-item-actions">
+                  <button
+                    type="button"
+                    className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                    aria-label="Copy draft"
+                    title="Copy"
+                    onClick={() => void handleCopy(snap)}
+                  >
+                    {copiedId === snap.id ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="dv-btn dv-btn-brand dv-btn-sm"
+                    disabled={busyId !== null}
+                    onClick={() => void handleRestoreClick(snap)}
+                  >
+                    {busyId === snap.id ? 'Restoring…' : 'Restore'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="dv-inline-foot">
+            <span className="dv-inline-field-name" title={target.label || 'Field'}>
+              {target.label || 'Field'}
+            </span>
+            <button
+              type="button"
+              className="dv-inline-link"
+              onClick={() => {
+                setPopoverOpen(false);
+                onOpenTimeline(target.fieldKey);
+              }}
+            >
+              <HistoryIcon size={13} />
+              <span>Open timeline</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
