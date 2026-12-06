@@ -3,6 +3,10 @@ import type {
   DraftSession,
   FieldSnapshot,
   FormSnapshot,
+  LearnProfileItem,
+  ProfileCategory,
+  ProfileFieldEntry,
+  ProfileFieldPayload,
   SaveSnapshotInput,
   VaultConfig,
   VaultLockState,
@@ -28,7 +32,18 @@ export type BackgroundRequest =
   | { type: 'LOCK_VAULT' }
   | { type: 'DISABLE_LOCK'; passphrase: string }
   | { type: 'EXPORT_BACKUP' }
-  | { type: 'REFRESH_BADGE'; canonicalUrl: string };
+  | { type: 'REFRESH_BADGE'; canonicalUrl: string }
+  | { type: 'LEARN_PROFILE_FIELDS'; fullUrl: string; items: LearnProfileItem[] }
+  | { type: 'GET_PROFILE' }
+  | {
+      type: 'SAVE_PROFILE_FIELD';
+      fieldKey: string;
+      category: ProfileCategory;
+      isCustom: boolean;
+      payload: ProfileFieldPayload;
+    }
+  | { type: 'DELETE_PROFILE_FIELD'; fieldKey: string }
+  | { type: 'CLEAR_PROFILE' };
 
 export type BackgroundResponse =
   | { ok: false; error: string }
@@ -50,12 +65,16 @@ export type BackgroundResponse =
   | { ok: true; lockState: VaultLockState }
   | { ok: true; lockState: VaultLockState; unlocked: boolean }
   | { ok: true; lockState: VaultLockState; disabled: boolean }
-  | { ok: true; backupJson: string };
+  | { ok: true; backupJson: string }
+  | { ok: true; learned: number; locked?: boolean }
+  | { ok: true; locked: boolean; fields: ProfileFieldEntry[] }
+  | { ok: true; field: ProfileFieldEntry };
 
 export type ContentRequest =
   | { type: 'OPEN_OVERLAY'; focusFieldKey?: string; toast?: string }
   | { type: 'RESTORE_PAGE'; snapshots: FieldSnapshot[] }
   | { type: 'RESTORE_SINGLE'; snapshot: FieldSnapshot }
+  | { type: 'AUTOFILL_PROFILE'; fields: ProfileFieldEntry[] }
   | { type: 'PING_CONTENT' };
 
 export type ContentResponse =
@@ -63,6 +82,7 @@ export type ContentResponse =
   | { ok: true }
   | { ok: true; result: RestoreFormResult }
   | { ok: true; fieldResult: RestoreFieldResult }
+  | { ok: true; filledCount: number }
   | { ok: true; canonicalUrl: string; hostname: string; fieldCount: number };
 
 export async function sendBackgroundMessage<T extends BackgroundResponse>(

@@ -18,7 +18,14 @@ async function startFixtureServer(): Promise<{ server: Server; url: string }> {
   return new Promise((resolvePromise) => {
     const srv = createServer((req, res) => {
       const cleanPath = (req.url ?? '/').split('?')[0];
-      const fileName = cleanPath === '/richtext' ? 'richtext-post.html' : 'react-job-app.html';
+      const fileName =
+        cleanPath === '/richtext'
+          ? 'richtext-post.html'
+          : cleanPath === '/profile-a'
+            ? 'site-a-profile.html'
+            : cleanPath === '/profile-b'
+              ? 'site-b-different-schema.html'
+              : 'react-job-app.html';
       const html = readFileSync(join(FIXTURES_DIR, fileName), 'utf-8');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
@@ -269,6 +276,58 @@ test('shows post-reload recovery prompt and inline field popover for empty field
   await page.close();
 });
 
+test('learns personal profile from Site A and dynamically autofills differently-named fields on Site B, while keeping Page Draft priority on reload', async () => {
+  const pageA = await context.newPage();
+  const consoleErrors: string[] = [];
+  pageA.on('pageerror', (err) => consoleErrors.push(err.message));
+
+  // 1. Fill Site A (snake_case fields + country + custom Discord Handle) and submit
+  await pageA.goto(`${baseUrl}/profile-a`);
+  await pageA.getByTestId('a-first').fill('Hashir');
+  await pageA.getByTestId('a-last').fill('Sajid');
+  await pageA.getByTestId('a-email').fill('hashir@formundo.dev');
+  await pageA.getByTestId('a-github').fill('https://github.com/hashirsajid');
+  await pageA.getByTestId('a-country').selectOption('pakistan');
+  await pageA.getByTestId('a-discord').fill('hashir#42');
+  await pageA.getByTestId('a-submit').click();
+  await pageA.waitForTimeout(400);
+  await pageA.close();
+
+  // 2. Open brand-new Site B with completely different field names (camelCase, ISO select, custom synonym)
+  const pageB = await context.newPage();
+  pageB.on('pageerror', (err) => consoleErrors.push(err.message));
+  await pageB.goto(`${baseUrl}/profile-b`);
+
+  const overlayHost = pageB.locator('[data-formundo-ui="true"]');
+  const autofillPrompt = overlayHost.getByTestId('dv-autofill-prompt');
+  await expect(autofillPrompt).toBeVisible({ timeout: 8000 });
+  await expect(autofillPrompt).toContainText('Autofill ready');
+  await expect(autofillPrompt).toContainText('5 fields matched from Profile');
+
+  // 1-click Fill -> auto-joins firstName+lastName, fuzzy-matches PK for Pakistan, matches custom Discord Username!
+  await autofillPrompt.getByRole('button', { name: /Fill 5 fields/i }).click();
+
+  await expect(pageB.getByTestId('b-fullname')).toHaveValue('Hashir Sajid');
+  await expect(pageB.getByTestId('b-email')).toHaveValue('hashir@formundo.dev');
+  await expect(pageB.getByTestId('b-github')).toHaveValue('https://github.com/hashirsajid');
+  await expect(pageB.getByTestId('b-country')).toHaveValue('PK');
+  await expect(pageB.getByTestId('b-discord')).toHaveValue('hashir#42');
+
+  // 3. Manually edit email on Site B, wait for draft save, then hard reload -> Page Draft wins over Profile!
+  await pageB.getByTestId('b-email').fill('conference-alias@formundo.dev');
+  await expect(overlayHost.getByTestId('dv-floating-pill')).toBeVisible({ timeout: 8000 });
+
+  await pageB.reload({ waitUntil: 'domcontentloaded' });
+  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
+  await expect(reloadPrompt).toBeVisible({ timeout: 8000 });
+  await expect(reloadPrompt).toContainText('Saved form found');
+  await reloadPrompt.getByRole('button', { name: /Restore all/i }).click();
+  await expect(pageB.getByTestId('b-email')).toHaveValue('conference-alias@formundo.dev');
+
+  expect(consoleErrors).toEqual([]);
+  await pageB.close();
+});
+
 test('Options Vault Explorer displays encrypted sessions, supports search, and enforces Passphrase Lock', async () => {
   const page = await context.newPage();
   const consoleErrors: string[] = [];
@@ -286,6 +345,11 @@ test('Options Vault Explorer displays encrypted sessions, supports search, and e
   await searchInput.fill('Lexical');
   await expect(page.getByText(/Search Results/i)).toBeVisible({ timeout: 5000 });
   await expect(page.getByText(/Drafting a rich technical post/i)).toBeVisible();
+
+  // Verify Profile tab shows learned fields across sites
+  await page.getByRole('button', { name: 'Profile', exact: true }).click();
+  await expect(page.getByText('hashir@formundo.dev').first()).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText('hashir#42').first()).toBeVisible();
 
   // Switch to Security tab -> enable Passphrase Lock -> Lock -> Unlock
   await page.getByRole('button', { name: 'Security', exact: true }).click();

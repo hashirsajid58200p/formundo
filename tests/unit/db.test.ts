@@ -157,4 +157,59 @@ describe('VaultDatabase + encrypted storage lifecycle', () => {
     const snapsAfter = await db.getSnapshotsByUrl('https://jobs.example.com/apply/senior-eng', backToAutoKey);
     expect(snapsAfter[0]!.payload.value).toBe('Highly sensitive job essay');
   });
+
+  it('encrypts learned profile fields, ranks multi-value entries, and re-encrypts on lock toggle', async () => {
+    const autoKey = (await getActiveVaultKey())!;
+    await db.upsertProfileValues(
+      [
+        {
+          fieldKey: 'email',
+          category: 'contact',
+          isCustom: false,
+          label: 'Email',
+          tokens: ['email'],
+          value: 'personal@example.com',
+        },
+        {
+          fieldKey: 'email',
+          category: 'contact',
+          isCustom: false,
+          label: 'Email',
+          tokens: ['email'],
+          value: 'work@company.com',
+        },
+        {
+          fieldKey: 'email',
+          category: 'contact',
+          isCustom: false,
+          label: 'Email',
+          tokens: ['email'],
+          value: 'personal@example.com',
+        },
+      ],
+      autoKey
+    );
+
+    // Ciphertext in IndexedDB never contains plaintext email
+    const rawProfile = await db.getRawProfileRecords();
+    expect(rawProfile).toHaveLength(1);
+    expect(JSON.stringify(rawProfile[0])).not.toContain('personal@example.com');
+
+    // personal@example.com used twice -> ranked #1 primary ahead of work@company.com
+    const fields = await db.getAllProfileFields(autoKey);
+    expect(fields).toHaveLength(1);
+    expect(fields[0]!.values.map((v) => v.value)).toEqual([
+      'personal@example.com',
+      'work@company.com',
+    ]);
+
+    // Enable passphrase lock -> profile re-encrypts atomically alongside snapshots
+    await enablePassphraseLock('profile-pass-2026', db, 10_000);
+    const passKey = (await getActiveVaultKey())!;
+    const afterLock = await db.getAllProfileFields(passKey);
+    expect(afterLock[0]!.values[0]!.value).toBe('personal@example.com');
+
+    await db.deleteProfileField('email');
+    expect(await db.getAllProfileFields(passKey)).toHaveLength(0);
+  });
 });

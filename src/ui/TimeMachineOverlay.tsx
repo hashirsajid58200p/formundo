@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { computeWordDiff, formatRelativeTime } from '@/core/diff';
+import type { ProfileSuggestion } from '@/core/semanticClassifier';
 import type { FieldSnapshot, FormSnapshot } from '@/core/types';
 import {
   CloseIcon,
@@ -602,6 +603,7 @@ export interface OverlayController {
   refreshInlineTrigger: (show: boolean) => void;
   setFocusedField: (target: InlineFieldTarget | null) => void;
   showReloadPrompt: (count: number, updatedAt: number) => void;
+  showAutofillPrompt: (count: number) => void;
   dismissReloadPrompt: () => void;
   reloadDrafts: () => void;
 }
@@ -616,14 +618,22 @@ export interface ContentOverlayHostProps {
   } | null>;
   onRestoreForm: (fields: FieldSnapshot[]) => Promise<string>;
   onRestoreField: (snapshot: FieldSnapshot) => Promise<string>;
+  onFillProfileField: (element: Element, suggestion: ProfileSuggestion) => Promise<string>;
+  onAutofillProfile: () => Promise<string>;
   onUnlock: (passphrase: string) => Promise<boolean>;
 }
+
+type PromptBannerState =
+  | { mode: 'draft'; count: number; updatedAt: number }
+  | { mode: 'profile'; count: number };
 
 export function ContentOverlayHost({
   register,
   loadPageDrafts,
   onRestoreForm,
   onRestoreField,
+  onFillProfileField,
+  onAutofillProfile,
   onUnlock,
 }: ContentOverlayHostProps): React.ReactElement {
   const [open, setOpen] = useState(false);
@@ -635,9 +645,7 @@ export function ContentOverlayHost({
   const [showIndicator, setShowIndicator] = useState(true);
   const [showInlineTrigger, setShowInlineTrigger] = useState(true);
   const [focusedField, setFocusedField] = useState<InlineFieldTarget | null>(null);
-  const [reloadPrompt, setReloadPrompt] = useState<{ count: number; updatedAt: number } | null>(
-    null
-  );
+  const [promptBanner, setPromptBanner] = useState<PromptBannerState | null>(null);
   const [reloadBusy, setReloadBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; amber?: boolean; fieldKey?: string } | null>(
     null
@@ -669,7 +677,7 @@ export function ContentOverlayHost({
       open: (fieldKey, toastText) => {
         setFocusFieldKey(fieldKey);
         setOpen(true);
-        setReloadPrompt(null);
+        setPromptBanner(null);
         setFocusedField(null);
         void refresh();
         if (toastText) triggerToast(toastText);
@@ -683,11 +691,14 @@ export function ContentOverlayHost({
       },
       setFocusedField: (target) => setFocusedField(target),
       showReloadPrompt: (count, updatedAt) => {
-        if (count > 0) setReloadPrompt({ count, updatedAt });
+        if (count > 0) setPromptBanner({ mode: 'draft', count, updatedAt });
       },
-      dismissReloadPrompt: () => setReloadPrompt(null),
+      showAutofillPrompt: (count) => {
+        if (count > 0) setPromptBanner({ mode: 'profile', count });
+      },
+      dismissReloadPrompt: () => setPromptBanner(null),
       reloadDrafts: () => {
-        setReloadPrompt(null);
+        setPromptBanner(null);
         setFocusedField(null);
         void refresh();
       },
@@ -707,9 +718,16 @@ export function ContentOverlayHost({
   const handleInlineRestore = async (snap: FieldSnapshot) => {
     const msg = await onRestoreField(snap);
     setFocusedField(null);
-    setReloadPrompt(null);
+    setPromptBanner(null);
     triggerToastRef.current(msg);
     await refresh();
+  };
+
+  const handleInlineFillProfile = async (element: Element, suggestion: ProfileSuggestion) => {
+    const msg = await onFillProfileField(element, suggestion);
+    setFocusedField(null);
+    setPromptBanner(null);
+    triggerToastRef.current(msg);
   };
 
   const handleReloadRestoreAll = async () => {
@@ -728,11 +746,24 @@ export function ContentOverlayHost({
         }
       }
       if (targetFields.length === 0) {
-        setReloadPrompt(null);
+        setPromptBanner(null);
         return;
       }
       const msg = await onRestoreForm(targetFields);
-      setReloadPrompt(null);
+      setPromptBanner(null);
+      setFocusedField(null);
+      triggerToastRef.current(msg);
+    } finally {
+      setReloadBusy(false);
+    }
+  };
+
+  const handleAutofillAll = async () => {
+    if (reloadBusy) return;
+    setReloadBusy(true);
+    try {
+      const msg = await onAutofillProfile();
+      setPromptBanner(null);
       setFocusedField(null);
       triggerToastRef.current(msg);
     } finally {
@@ -746,10 +777,11 @@ export function ContentOverlayHost({
         <InlineFieldPopover
           target={focusedField}
           onRestore={handleInlineRestore}
+          onFillProfile={handleInlineFillProfile}
           onOpenTimeline={(fieldKey) => {
             setFocusFieldKey(fieldKey);
             setOpen(true);
-            setReloadPrompt(null);
+            setPromptBanner(null);
             setFocusedField(null);
             void refresh();
           }}
@@ -757,57 +789,107 @@ export function ContentOverlayHost({
         />
       ) : null}
 
-      {reloadPrompt && !open && !toast && !locked ? (
-        <div
-          className="dv-reload-prompt"
-          data-testid="dv-reload-prompt"
-          role="region"
-          aria-label="FormUndo recovery"
-        >
-          <div className="dv-reload-head">
-            <span className="dv-reload-title">
-              <VaultLogoIcon size={18} />
-              <span>Saved form found</span>
-            </span>
-            <button
-              type="button"
-              className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
-              aria-label="Dismiss recovery prompt"
-              onClick={() => setReloadPrompt(null)}
-            >
-              <CloseIcon size={14} />
-            </button>
-          </div>
-          <div className="dv-meta">
-            {reloadPrompt.count} {reloadPrompt.count === 1 ? 'field' : 'fields'} ready ·{' '}
-            {formatRelativeTime(reloadPrompt.updatedAt)}
-          </div>
-          <div className="dv-reload-actions">
-            <button
-              type="button"
-              className="dv-btn dv-btn-brand dv-btn-sm"
-              disabled={reloadBusy}
-              onClick={() => void handleReloadRestoreAll()}
-            >
-              <RestoreIcon size={14} />
-              <span>
-                {reloadBusy ? 'Restoring…' : `Restore all (${reloadPrompt.count})`}
+      {promptBanner && !open && !toast && !locked ? (
+        promptBanner.mode === 'draft' ? (
+          <div
+            className="dv-reload-prompt"
+            data-testid="dv-reload-prompt"
+            role="region"
+            aria-label="FormUndo recovery"
+          >
+            <div className="dv-reload-head">
+              <span className="dv-reload-title">
+                <VaultLogoIcon size={18} />
+                <span>Saved form found</span>
               </span>
-            </button>
-            <button
-              type="button"
-              className="dv-btn dv-btn-sm"
-              onClick={() => {
-                setOpen(true);
-                setReloadPrompt(null);
-                setFocusedField(null);
-                void refresh();
-              }}
-            >
-              Browse
-            </button>
+              <button
+                type="button"
+                className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                aria-label="Dismiss recovery prompt"
+                onClick={() => setPromptBanner(null)}
+              >
+                <CloseIcon size={14} />
+              </button>
+            </div>
+            <div className="dv-meta">
+              {promptBanner.count} {promptBanner.count === 1 ? 'field' : 'fields'} ready ·{' '}
+              {formatRelativeTime(promptBanner.updatedAt)}
+            </div>
+            <div className="dv-reload-actions">
+              <button
+                type="button"
+                className="dv-btn dv-btn-brand dv-btn-sm"
+                disabled={reloadBusy}
+                onClick={() => void handleReloadRestoreAll()}
+              >
+                <RestoreIcon size={14} />
+                <span>
+                  {reloadBusy ? 'Restoring…' : `Restore all (${promptBanner.count})`}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="dv-btn dv-btn-sm"
+                onClick={() => {
+                  setOpen(true);
+                  setPromptBanner(null);
+                  setFocusedField(null);
+                  void refresh();
+                }}
+              >
+                Browse
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div
+            className="dv-reload-prompt"
+            data-testid="dv-autofill-prompt"
+            role="region"
+            aria-label="FormUndo profile autofill"
+          >
+            <div className="dv-reload-head">
+              <span className="dv-reload-title">
+                <VaultLogoIcon size={18} />
+                <span>Autofill ready</span>
+              </span>
+              <button
+                type="button"
+                className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                aria-label="Dismiss autofill prompt"
+                onClick={() => setPromptBanner(null)}
+              >
+                <CloseIcon size={14} />
+              </button>
+            </div>
+            <div className="dv-meta">
+              {promptBanner.count} {promptBanner.count === 1 ? 'field' : 'fields'} matched from
+              Profile
+            </div>
+            <div className="dv-reload-actions">
+              <button
+                type="button"
+                className="dv-btn dv-btn-brand dv-btn-sm"
+                disabled={reloadBusy}
+                onClick={() => void handleAutofillAll()}
+              >
+                <RestoreIcon size={14} />
+                <span>
+                  {reloadBusy
+                    ? 'Filling…'
+                    : `Fill ${promptBanner.count} ${promptBanner.count === 1 ? 'field' : 'fields'}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="dv-btn dv-btn-sm"
+                onClick={() => setPromptBanner(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )
       ) : null}
 
       {toast ? (
