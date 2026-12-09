@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Careers Portal — Application Submit Modes</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 660px;
+        margin: 28px auto;
+        padding: 0 16px;
+        background: #f8f9fb;
+        color: #111827;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #d1d5db;
+        border-radius: 10px;
+        padding: 18px;
+      }
+      label {
+        display: block;
+        margin-top: 14px;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      input,
+      textarea {
+        width: 100%;
+        padding: 8px 10px;
+        margin-top: 4px;
+        box-sizing: border-box;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+      }
+      .actions {
+        margin-top: 18px;
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      button {
+        padding: 9px 16px;
+        border-radius: 6px;
+        border: 1px solid #cbd5e1;
+        background: #fff;
+        cursor: pointer;
+        font-weight: 500;
+      }
+      .primary {
+        background: #225bff;
+        border-color: #225bff;
+        color: #fff;
+      }
+      .banner {
+        margin-top: 14px;
+        padding: 10px 12px;
+        border-radius: 6px;
+        font-size: 13px;
+        background: #fef2f2;
+        color: #b91c1c;
+        border: 1px solid #fecaca;
+      }
+      .banner[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="page-heading">Job Application Portal</h1>
+    <div id="portal-root" class="card"></div>
+
+    <script>
+      // Supports ?mode=slow-submit | failed-submit | reload-on-submit | session-expired
+      const params = new URLSearchParams(window.location.search);
+      const mode = params.get('mode') || 'failed-submit';
+      const rand = () => Math.floor(10000 + Math.random() * 89999);
+      const root = document.getElementById('portal-root');
+
+      function renderSessionExpired() {
+        root.innerHTML = `
+          <div data-testid="session-expired-view">
+            <h2>Your session expired</h2>
+            <p>For your security, you were signed out after inactivity and your unsaved answers were cleared.</p>
+            <button type="button" class="primary" data-testid="return-after-expiry">Sign back in &amp; return to application</button>
+          </div>
+        `;
+        root.querySelector('[data-testid="return-after-expiry"]').addEventListener('click', () => {
+          const nextUrl = `/jobs/failure?mode=failed-submit&session_id=reauth_${rand()}&ref=timeout`;
+          window.location.href = nextUrl;
+        });
+      }
+
+      function renderForm() {
+        const idName = `f-name-${rand()}`;
+        const idAnswer = `f-answer-${rand()}`;
+        root.innerHTML = `
+          <form id="failure-form">
+            <label for="${idName}">Full Name</label>
+            <input id="${idName}" name="fullName" data-testid="fail-name" type="text" placeholder="Your name" />
+
+            <label for="${idAnswer}">Why do you want to work here?</label>
+            <textarea id="${idAnswer}" name="why_here" data-testid="fail-answer" rows="6" placeholder="Write a detailed answer..."></textarea>
+
+            <div class="actions">
+              <button type="submit" class="primary" data-testid="fail-submit">Apply Now</button>
+              <button type="button" data-testid="trigger-session-expiry">Simulate Session Expiry</button>
+            </div>
+            <div id="error-banner" class="banner" data-testid="fail-banner" hidden></div>
+          </form>
+        `;
+
+        const form = document.getElementById('failure-form');
+        const nameEl = form.querySelector('[data-testid="fail-name"]');
+        const answerEl = form.querySelector('[data-testid="fail-answer"]');
+        const submitBtn = form.querySelector('[data-testid="fail-submit"]');
+        const banner = document.getElementById('error-banner');
+
+        form.querySelector('[data-testid="trigger-session-expiry"]').addEventListener('click', () => {
+          window.location.href = `/jobs/failure?mode=session-expired&session_id=expired_${rand()}`;
+        });
+
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (mode === 'slow-submit') {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Submitting…';
+            setTimeout(() => {
+              submitBtn.disabled = false;
+              submitBtn.textContent = 'Apply Now';
+              nameEl.value = '';
+              answerEl.value = '';
+              banner.hidden = false;
+              banner.textContent = '504 Gateway Timeout — form reset. Please try again.';
+            }, 900);
+          } else if (mode === 'failed-submit') {
+            nameEl.value = '';
+            answerEl.value = '';
+            banner.hidden = false;
+            banner.textContent = 'Submission failed (HTTP 500). Your form was cleared.';
+          } else if (mode === 'reload-on-submit') {
+            window.location.reload();
+          }
+        });
+      }
+
+      if (mode === 'session-expired') {
+        renderSessionExpired();
+      } else {
+        renderForm();
+      }
+    </script>
+  </body>
+</html>

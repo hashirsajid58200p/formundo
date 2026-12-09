@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Acme Careers — Multi-Step Application</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 700px;
+        margin: 28px auto;
+        padding: 0 16px;
+        background: #f8f9fb;
+        color: #111827;
+      }
+      .step-bar {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 18px;
+      }
+      .step-pill {
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        background: #e5e7eb;
+      }
+      .step-pill.active {
+        background: #225bff;
+        color: #fff;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #d1d5db;
+        border-radius: 10px;
+        padding: 18px;
+      }
+      label {
+        display: block;
+        margin-top: 14px;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      input,
+      textarea,
+      select {
+        width: 100%;
+        padding: 8px 10px;
+        margin-top: 4px;
+        box-sizing: border-box;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+      }
+      .editor {
+        min-height: 120px;
+        margin-top: 4px;
+        padding: 10px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        background: #fff;
+      }
+      .custom-dd {
+        position: relative;
+        margin-top: 4px;
+      }
+      .custom-dd-btn {
+        width: 100%;
+        text-align: left;
+        padding: 8px 10px;
+        background: #fff;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .custom-dd-list {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 100%;
+        z-index: 20;
+        margin: 4px 0 0;
+        padding: 4px 0;
+        list-style: none;
+        background: #fff;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+      }
+      .custom-dd-list[hidden] {
+        display: none;
+      }
+      .custom-dd-list li {
+        padding: 8px 10px;
+        cursor: pointer;
+      }
+      .custom-dd-list li:hover,
+      .custom-dd-list li[aria-selected='true'] {
+        background: #eff6ff;
+      }
+      .actions {
+        margin-top: 20px;
+        display: flex;
+        gap: 10px;
+      }
+      .btn {
+        padding: 9px 16px;
+        border-radius: 6px;
+        border: 1px solid #cbd5e1;
+        background: #fff;
+        cursor: pointer;
+        font-weight: 500;
+      }
+      .btn-primary {
+        background: #225bff;
+        border-color: #225bff;
+        color: #fff;
+      }
+      .status {
+        margin-top: 14px;
+        font-size: 12px;
+        color: #4b5563;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Acme Corp — Staff Engineer Application</h1>
+    <div class="step-bar">
+      <span class="step-pill" data-step-pill="1">1. Basics</span>
+      <span class="step-pill" data-step-pill="2">2. Experience &amp; Cover Letter</span>
+      <span class="step-pill" data-step-pill="3">3. Review &amp; Submit</span>
+    </div>
+
+    <div id="app-root" class="card"></div>
+    <pre id="state-mirror" data-testid="multistep-state">{}</pre>
+
+    <script>
+      // Mimics Workday / Greenhouse / Lever / Ashby SPA multi-step portal:
+      // - Randomized IDs on every render
+      // - pushState path + volatile query/session IDs + hash transitions
+      // - Late-rendered fields (configurable via ?lateMs=600)
+      // - React-style controlled inputs with _valueTracker
+      // - Rich-text contenteditable cover letter with AST paste handler
+      // - Custom ARIA combobox dropdown
+      const params = new URLSearchParams(window.location.search);
+      const lateMs = Number(params.get('lateMs') ?? '600');
+      const useHashRouting = params.get('routing') === 'hash';
+      const rand = () => Math.floor(10000 + Math.random() * 89999);
+      const newSessionId = () => `sess_${Date.now().toString(36)}_${rand()}`;
+
+      const state = {
+        step: 1,
+        fullName: '',
+        email: '',
+        phone: '',
+        linkedin: '',
+        lateCompany: '',
+        workAuth: '',
+        bio: '',
+        coverLetter: '',
+        coverLetterRestoredViaPaste: false,
+        submitted: false,
+      };
+
+      function detectInitialStep() {
+        if (window.location.pathname.endsWith('/step-2') || window.location.hash.includes('step=2')) {
+          return 2;
+        }
+        if (window.location.pathname.endsWith('/step-3') || window.location.hash.includes('step=3')) {
+          return 3;
+        }
+        return 1;
+      }
+
+      state.step = detectInitialStep();
+
+      function syncMirror() {
+        document.getElementById('state-mirror').textContent = JSON.stringify(state);
+        window.__multistepState = { ...state };
+      }
+
+      function attachControlledTracker(el, getVal, setVal) {
+        let tracked = getVal();
+        el._valueTracker = {
+          getValue: () => tracked,
+          setValue: (v) => {
+            tracked = String(v);
+          },
+        };
+        el.addEventListener('input', (e) => {
+          tracked = e.target.value;
+          setVal(e.target.value);
+          syncMirror();
+        });
+      }
+
+      function pushStepUrl(stepNum) {
+        const nextParams = new URLSearchParams(window.location.search);
+        nextParams.set('session_id', newSessionId());
+        nextParams.set('utm_source', 'careers_portal');
+        if (useHashRouting) {
+          const base = `/jobs/acme/apply?${nextParams.toString()}#step=${stepNum}`;
+          window.history.pushState({ step: stepNum }, '', base);
+        } else {
+          const base = `/jobs/acme/apply/step-${stepNum}?${nextParams.toString()}`;
+          window.history.pushState({ step: stepNum }, '', base);
+        }
+      }
+
+      function updateStepPills() {
+        document.querySelectorAll('[data-step-pill]').forEach((el) => {
+          el.classList.toggle('active', Number(el.getAttribute('data-step-pill')) === state.step);
+        });
+      }
+
+      let lateTimer = null;
+
+      function render() {
+        if (lateTimer) {
+          clearTimeout(lateTimer);
+          lateTimer = null;
+        }
+        updateStepPills();
+        const root = document.getElementById('app-root');
+
+        if (state.step === 1) {
+          const idName = `wd-name-${rand()}`;
+          const idEmail = `wd-email-${rand()}`;
+          const idPhone = `wd-phone-${rand()}`;
+          const idLinkedin = `wd-li-${rand()}`;
+
+          root.innerHTML = `
+            <h2>Step 1 — Personal Information</h2>
+            <div data-testid="step-1-container">
+              <label for="${idName}">Full Name</label>
+              <input id="${idName}" name="candidateFullName" data-testid="ms-fullname" type="text" placeholder="Jane Doe" value="${state.fullName}" />
+
+              <label for="${idEmail}">Email Address</label>
+              <input id="${idEmail}" name="candidateEmail" data-testid="ms-email" type="email" placeholder="jane@example.com" value="${state.email}" />
+
+              <label for="${idPhone}">Phone Number</label>
+              <input id="${idPhone}" name="candidatePhone" data-testid="ms-phone" type="tel" placeholder="+1 555 010 9988" value="${state.phone}" />
+
+              <label for="${idLinkedin}">LinkedIn Profile</label>
+              <input id="${idLinkedin}" name="linkedin_url" data-testid="ms-linkedin" type="url" placeholder="https://www.linkedin.com/in/your-handle" value="${state.linkedin}" />
+
+              <div id="late-slot" data-testid="late-slot">
+                <p class="status">Loading additional employer fields…</p>
+              </div>
+
+              <div class="actions">
+                <button type="button" class="btn btn-primary" data-testid="ms-next-1">Save and Continue</button>
+              </div>
+            </div>
+          `;
+
+          attachControlledTracker(
+            root.querySelector('[data-testid="ms-fullname"]'),
+            () => state.fullName,
+            (v) => { state.fullName = v; }
+          );
+          attachControlledTracker(
+            root.querySelector('[data-testid="ms-email"]'),
+            () => state.email,
+            (v) => { state.email = v; }
+          );
+          attachControlledTracker(
+            root.querySelector('[data-testid="ms-phone"]'),
+            () => state.phone,
+            (v) => { state.phone = v; }
+          );
+          attachControlledTracker(
+            root.querySelector('[data-testid="ms-linkedin"]'),
+            () => state.linkedin,
+            (v) => { state.linkedin = v; }
+          );
+
+          // Simulate Workday/Ashby late-rendered async field
+          lateTimer = setTimeout(() => {
+            const slot = document.getElementById('late-slot');
+            if (!slot) return;
+            const idCompany = `wd-comp-${rand()}`;
+            slot.innerHTML = `
+              <label for="${idCompany}">Current Company</label>
+              <input id="${idCompany}" name="currentCompany" data-testid="ms-late-company" type="text" placeholder="Company name" value="${state.lateCompany}" />
+            `;
+            attachControlledTracker(
+              slot.querySelector('[data-testid="ms-late-company"]'),
+              () => state.lateCompany,
+              (v) => { state.lateCompany = v; }
+            );
+          }, lateMs);
+
+          root.querySelector('[data-testid="ms-next-1"]').addEventListener('click', () => {
+            state.step = 2;
+            pushStepUrl(2);
+            render();
+            syncMirror();
+          });
+        } else if (state.step === 2) {
+          const idBio = `wd-bio-${rand()}`;
+          const idAuthLabel = `wd-auth-label-${rand()}`;
+
+          root.innerHTML = `
+            <h2>Step 2 — Experience &amp; Cover Letter</h2>
+            <div data-testid="step-2-container">
+              <label id="${idAuthLabel}">Work Authorization</label>
+              <div class="custom-dd" data-testid="ms-custom-dd">
+                <button
+                  type="button"
+                  role="combobox"
+                  aria-labelledby="${idAuthLabel}"
+                  aria-expanded="false"
+                  aria-controls="work-auth-listbox"
+                  class="custom-dd-btn"
+                  data-testid="ms-work-auth-btn"
+                >${state.workAuth || 'Select work authorization…'}</button>
+                <ul id="work-auth-listbox" role="listbox" class="custom-dd-list" hidden>
+                  <li role="option" data-value="US Citizen" aria-selected="${state.workAuth === 'US Citizen'}">US Citizen</li>
+                  <li role="option" data-value="Require Sponsorship" aria-selected="${state.workAuth === 'Require Sponsorship'}">Require Sponsorship</li>
+                  <li role="option" data-value="Remote Contractor" aria-selected="${state.workAuth === 'Remote Contractor'}">Remote Contractor</li>
+                </ul>
+              </div>
+
+              <label for="${idBio}">Tell us about yourself (Bio)</label>
+              <textarea id="${idBio}" name="about_yourself" data-testid="ms-bio" rows="5" placeholder="Write a few paragraphs about your background...">${state.bio}</textarea>
+
+              <label for="ms-cover-editor">Cover Letter</label>
+              <div
+                id="ms-cover-editor"
+                data-testid="ms-cover-editor"
+                class="editor"
+                contenteditable="true"
+                role="textbox"
+                aria-label="Cover Letter"
+              ></div>
+
+              <div class="actions">
+                <button type="button" class="btn" data-testid="ms-back-2">Back</button>
+                <button type="button" class="btn btn-primary" data-testid="ms-next-2">Save and Continue</button>
+              </div>
+            </div>
+          `;
+
+          // Custom ARIA dropdown wiring
+          const ddBtn = root.querySelector('[data-testid="ms-work-auth-btn"]');
+          const ddList = root.querySelector('#work-auth-listbox');
+          ddBtn.addEventListener('click', () => {
+            const expanded = ddBtn.getAttribute('aria-expanded') === 'true';
+            ddBtn.setAttribute('aria-expanded', String(!expanded));
+            ddList.hidden = expanded;
+          });
+          ddList.querySelectorAll('li[role="option"]').forEach((opt) => {
+            opt.addEventListener('click', () => {
+              state.workAuth = opt.getAttribute('data-value') || '';
+              ddBtn.textContent = state.workAuth;
+              ddBtn.setAttribute('aria-expanded', 'false');
+              ddList.hidden = true;
+              ddList.querySelectorAll('li').forEach((li) =>
+                li.setAttribute('aria-selected', String(li === opt))
+              );
+              syncMirror();
+            });
+          });
+
+          attachControlledTracker(
+            root.querySelector('[data-testid="ms-bio"]'),
+            () => state.bio,
+            (v) => { state.bio = v; }
+          );
+
+          const editor = root.querySelector('[data-testid="ms-cover-editor"]');
+          if (state.coverLetter) {
+            const p = document.createElement('p');
+            p.textContent = state.coverLetter;
+            editor.appendChild(p);
+          }
+          editor.addEventListener('input', () => {
+            state.coverLetter = editor.innerText.trim();
+            syncMirror();
+          });
+          editor.addEventListener('paste', (ev) => {
+            const plain = ev.clipboardData?.getData('text/plain');
+            if (typeof plain === 'string' && plain.length > 0) {
+              ev.preventDefault();
+              editor.innerHTML = '';
+              const p = document.createElement('p');
+              p.textContent = plain;
+              editor.appendChild(p);
+              state.coverLetter = plain;
+              state.coverLetterRestoredViaPaste = true;
+              syncMirror();
+            }
+          });
+
+          root.querySelector('[data-testid="ms-back-2"]').addEventListener('click', () => {
+            state.step = 1;
+            pushStepUrl(1);
+            render();
+            syncMirror();
+          });
+          root.querySelector('[data-testid="ms-next-2"]').addEventListener('click', () => {
+            state.step = 3;
+            pushStepUrl(3);
+            render();
+            syncMirror();
+          });
+        } else {
+          root.innerHTML = `
+            <h2>Step 3 — Review &amp; Submit</h2>
+            <p class="status">Review your details before submitting.</p>
+            <div class="actions">
+              <button type="button" class="btn" data-testid="ms-back-3">Back</button>
+              <button type="button" class="btn btn-primary" data-testid="ms-submit-final">Submit Application</button>
+            </div>
+            <div id="submit-done" class="status" data-testid="ms-submit-status"></div>
+          `;
+          root.querySelector('[data-testid="ms-back-3"]').addEventListener('click', () => {
+            state.step = 2;
+            pushStepUrl(2);
+            render();
+            syncMirror();
+          });
+          root.querySelector('[data-testid="ms-submit-final"]').addEventListener('click', () => {
+            state.submitted = true;
+            document.getElementById('submit-done').textContent = 'Application submitted!';
+            syncMirror();
+          });
+        }
+
+        syncMirror();
+      }
+
+      window.addEventListener('popstate', () => {
+        state.step = detectInitialStep();
+        render();
+      });
+
+      render();
+    </script>
+  </body>
+</html>

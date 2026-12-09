@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Shared Browser — Two People Form</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 640px;
+        margin: 28px auto;
+        padding: 0 16px;
+        background: #f8f9fb;
+        color: #111827;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #d1d5db;
+        border-radius: 10px;
+        padding: 18px;
+      }
+      label {
+        display: block;
+        margin-top: 12px;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      input {
+        width: 100%;
+        padding: 8px 10px;
+        margin-top: 4px;
+        box-sizing: border-box;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+      }
+      button {
+        margin-top: 16px;
+        padding: 9px 16px;
+        background: #225bff;
+        color: #fff;
+        border: 0;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .log {
+        margin-top: 12px;
+        font-size: 12px;
+        color: #4b5563;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Applicant Registration (Shared Computer)</h1>
+    <form id="shared-form" class="card">
+      <label for="p_name">Full Name</label>
+      <input id="p_name" name="full_name" data-testid="tp-name" type="text" />
+
+      <label for="p_email">Email Address</label>
+      <input id="p_email" name="email" data-testid="tp-email" type="email" />
+
+      <label for="p_phone">Phone Number</label>
+      <input id="p_phone" name="phone" data-testid="tp-phone" type="tel" />
+
+      <label for="p_github">GitHub Profile</label>
+      <input id="p_github" name="github_url" data-testid="tp-github" type="url" />
+
+      <label for="p_city">City</label>
+      <input id="p_city" name="city" data-testid="tp-city" type="text" />
+
+      <button type="submit" data-testid="tp-submit">Submit</button>
+      <div id="submit-log" class="log" data-testid="tp-log"></div>
+    </form>
+
+    <script>
+      let submissions = 0;
+      const form = document.getElementById('shared-form');
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        submissions += 1;
+        document.getElementById('submit-log').textContent = `Submitted #${submissions}`;
+        form.reset();
+      });
+    </script>
+  </body>
+</html>
