@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Links &amp; Social Format Variants</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 680px;
+        margin: 28px auto;
+        padding: 0 16px;
+        background: #f8f9fb;
+        color: #111827;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #d1d5db;
+        border-radius: 10px;
+        padding: 18px;
+        margin-bottom: 18px;
+      }
+      label {
+        display: block;
+        margin-top: 12px;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      input {
+        width: 100%;
+        padding: 8px 10px;
+        margin-top: 4px;
+        box-sizing: border-box;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+      }
+      button {
+        margin-top: 16px;
+        padding: 9px 16px;
+        background: #225bff;
+        color: #fff;
+        border: 0;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="heading">Social &amp; Profile Links</h1>
+    <div id="root"></div>
+
+    <script>
+      // /links/source or ?view=source (messy inputs to learn from) | /links/targets or ?view=targets
+      const params = new URLSearchParams(window.location.search);
+      const view =
+        window.location.pathname.endsWith('/source') || params.get('view') === 'source'
+          ? 'source'
+          : 'targets';
+      const root = document.getElementById('root');
+
+      if (view === 'source') {
+        root.innerHTML = `
+          <form id="source-links-form" class="card">
+            <h2>Source Form (Messy Link Inputs)</h2>
+            <label for="src_email">Email</label>
+            <input id="src_email" name="email" data-testid="src-email" type="email" />
+
+            <label for="src_li">LinkedIn</label>
+            <input id="src_li" name="linkedin_url" data-testid="src-linkedin" type="text" />
+
+            <label for="src_gh">GitHub</label>
+            <input id="src_gh" name="github" data-testid="src-github" type="text" />
+
+            <label for="src_x">Twitter / X</label>
+            <input id="src_x" name="twitter_url" data-testid="src-twitter" type="text" />
+
+            <label for="src_web">Portfolio Website</label>
+            <input id="src_web" name="portfolio" data-testid="src-website" type="text" />
+
+            <button type="submit" data-testid="src-submit">Save Links</button>
+          </form>
+        `;
+        document.getElementById('source-links-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          window.__linksSubmitted = true;
+        });
+      } else {
+        root.innerHTML = `
+          <form id="target-links-form" class="card">
+            <h2>Target Form (Mixed Label &amp; Format Expectations)</h2>
+
+            <label for="t_li_full">LinkedIn</label>
+            <input id="t_li_full" name="linkedin_url" type="url" placeholder="https://www.linkedin.com/in/yourname" data-testid="t-li-full" />
+
+            <label for="t_li_path">Linked_In</label>
+            <input id="t_li_path" name="Linked_In" type="text" placeholder="in/username" data-testid="t-li-path" />
+
+            <label for="t_li_handle">LinkedIn Username</label>
+            <input id="t_li_handle" name="linkedin_handle" type="text" placeholder="handle" data-testid="t-li-handle" />
+
+            <label for="t_li_max">LinkedIn Profile</label>
+            <input id="t_li_max" name="linkedin_short" type="text" maxlength="20" placeholder="LinkedIn" data-testid="t-li-maxlength" />
+
+            <label for="t_gh_profile">Profile URL</label>
+            <input id="t_gh_profile" name="profile_url" type="url" placeholder="https://github.com/username" data-testid="t-gh-profile-url" />
+
+            <label for="t_gh_handle">GitHub Handle</label>
+            <input id="t_gh_handle" name="github_username" type="text" placeholder="@username" data-testid="t-gh-handle" />
+
+            <label for="t_x_handle">X Handle</label>
+            <input id="t_x_handle" name="x_handle" type="text" placeholder="@handle" maxlength="20" data-testid="t-x-handle" />
+
+            <label for="t_web">Personal Website</label>
+            <input id="t_web" name="website_url" type="url" placeholder="https://example.com" data-testid="t-website" />
+          </form>
+        `;
+      }
+    </script>
+  </body>
+</html>
