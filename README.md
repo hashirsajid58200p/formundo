@@ -14,24 +14,28 @@
   <img src="https://img.shields.io/badge/version-1.0.0-225BFF?style=flat-square" alt="Version 1.0.0" />
   <img src="https://img.shields.io/badge/Manifest-V3%20(Chrome%20%26%20Firefox)-3D87FF?style=flat-square" alt="Manifest V3" />
   <img src="https://img.shields.io/badge/Network-connect--src%20'none'-111112?style=flat-square" alt="Zero Network Access" />
-  <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=111112" alt="React 19" />
-  <img src="https://img.shields.io/badge/WXT-0.20-1F1F22?style=flat-square" alt="WXT" />
+  <a href="./PRIVACY.md"><img src="https://img.shields.io/badge/Privacy-Zero%20Data%20Collected-16A34A?style=flat-square" alt="Privacy Policy" /></a>
+</p>
+
+<p align="center">
+  <a href="https://www.patreon.com/c/HashirSajid"><img src="https://img.shields.io/badge/Tip%20me-Patreon-FF424D?style=flat-square&logo=patreon&logoColor=white" alt="Support on Patreon" /></a>
+  <a href="https://x.com/hs58200p"><img src="https://img.shields.io/badge/Follow-@hs58200p-000000?style=flat-square&logo=x&logoColor=white" alt="Follow on X" /></a>
+  <a href="https://discord.com/users/1348037205976940547"><img src="https://img.shields.io/badge/Discord-Connect-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
 </p>
 
 ---
 
 ## Screenshots
 
-| In-Page TimeMachine Drawer (Shadow DOM `<dialog>`) | Vault Explorer (Astryx Dark Theme) |
+| Post-Reload Recovery Prompt &amp; Floating Pill | Encrypted Drafts Explorer |
 | :---: | :---: |
-| <img src="./docs/screenshots/timemachine-drawer.png" alt="FormUndo TimeMachine overlay drawer restoring fields while excluding passwords and card numbers" /> | <img src="./docs/screenshots/vault-explorer-dark.png" alt="FormUndo Vault Explorer in dark theme" /> |
-| *Floating recovery drawer (`Alt+Shift+R`) with field version tabs and 1-click full-form restore.* | *Searchable encrypted draft timeline across all protected pages and rich-text editors.* |
+| <img src="./docs/screenshots/inpage-recovery.png" alt="FormUndo in-page Saved form found recovery prompt restoring lost fields while skipping passwords and cards" /> | <img src="./docs/screenshots/options-drafts.png" alt="FormUndo domain-grouped Drafts explorer with version timeline and 1-click copy" /> |
+| *1-click `Restore all` after crash or reload — passwords, cards, and 2FA codes are never captured.* | *Domain-grouped encrypted draft history with word diffing and instant copy.* |
 
-| Vault Explorer (Astryx Light Theme) | Security, Passphrase Lock &amp; Zero-Leak Controls |
+| Multi-Person Profile &amp; Autofill | Security, Passphrase Lock &amp; Encrypted Backup |
 | :---: | :---: |
-| <img src="./docs/screenshots/vault-explorer-light.png" alt="FormUndo Vault Explorer in light theme" /> | <img src="./docs/screenshots/security-lock-dark.png" alt="FormUndo PBKDF2 passphrase vault lock and hard exclusion rules" /> |
-| *Warm cream light theme with full snapshot inspection and one-click copy.* | *Optional PBKDF2-HMAC-SHA256 (310,000 iterations) vault lock &amp; encrypted JSON export/import.* |
+| <img src="./docs/screenshots/options-profile.png" alt="FormUndo multi-person local profile manager" /> | <img src="./docs/screenshots/options-security.png" alt="FormUndo PBKDF2 passphrase lock and local encrypted JSON backup" /> |
+| *Review-before-save local profiles with multi-person switcher and format-aware link autofill.* | *Optional PBKDF2-HMAC-SHA256 (310,000 iterations) vault lock &amp; encrypted JSON export/import.* |
 
 ---
 
@@ -89,14 +93,25 @@ Vault schema and migration notes: [docs/data-model.md](./docs/data-model.md). Ph
 - **Local backups:** Export/import encrypted JSON (`formatVersion` 3, with v2 import compat). Passphrase backups include salt/iterations/verifier; auto-mode ciphertext only decrypts on the same device.
 - **Hard Sensitive-Field Exclusions:** Never captures passwords, OTP/2FA, payment cards (Luhn), SSN/IBAN, private keys, API tokens, or search boxes.
 
-See [SECURITY.md](./SECURITY.md) for the full model and vulnerability reporting.
+See [SECURITY.md](./SECURITY.md) for the full threat model and [PRIVACY.md](./PRIVACY.md) for our zero-collection privacy policy.
+
+### Permissions Explained
+
+| Permission | Purpose |
+| :--- | :--- |
+| `storage` | Saves local preferences, per-site exclusions, and optional passphrase lock verifier. |
+| `unlimitedStorage` | Stores AES-256-GCM encrypted drafts and version history locally in IndexedDB. |
+| `tabs` | Matches the active tab URL to local drafts and updates the toolbar badge count. |
+| `contextMenus` | Adds the right-click menu item to open FormUndo's recovery drawer on the current page. |
+| `alarms` | Runs hourly local retention cleanup to purge expired drafts automatically. |
+| `http://*/*` &amp; `https://*/*` | Captures non-sensitive drafts locally and restores/autofills fields when triggered. |
 
 ---
 
 ## Tech Stack
 
 - **Extension Framework:** [WXT](https://wxt.dev) (Manifest V3 for Chrome &amp; Firefox)
-- **Language &amp; UI:** Strict TypeScript 5.8, React 19, isolated Shadow DOM overlay, Astryx-inspired Dark &amp; Light themes
+- **Language &amp; UI:** Strict TypeScript 5.8, React 19, isolated Shadow DOM overlay, crisp light theme with Iconify icons
 - **Crypto &amp; Storage:** WebCrypto (`AES-256-GCM`, `PBKDF2`), IndexedDB v3, `storage.local` / `storage.session`
 - **Testing:** Vitest + `happy-dom` + `fake-indexeddb` (61 unit tests) &amp; Playwright Chromium MV3 (15 E2E tests, baseline B1–B9)
 
@@ -143,7 +158,7 @@ npm run test:e2e
 │   ├── data-model.md               # IndexedDB v3 schema, migration, backup format
 │   ├── phases/                     # Phase 0–8 implementation notes
 │   └── screenshots/                # Live Chromium MV3 screenshots
-├── public/icons/                   # logo.svg + 16–128px PNG icons
+├── public/icons/                   # 16–128px PNG mascot icons, tab mascots & Patreon banner
 ├── src/
 │   ├── core/
 │   │   ├── types.ts                # Domain + encrypted record interfaces
@@ -173,10 +188,15 @@ npm run test:e2e
 │   ├── unit/
 │   └── e2e/                        # Playwright MV3 + job/link/profile fixtures
 ├── LICENSE
+├── PRIVACY.md
 └── SECURITY.md
 ```
 
 ---
+
+## Support &amp; Follow
+
+FormUndo is 100% free and open source with zero tracking. If it saves your work, you can support development on [Patreon](https://www.patreon.com/c/HashirSajid) or follow on [X](https://x.com/hs58200p), [Discord](https://discord.com/users/1348037205976940547), and [GitHub](https://github.com/hashirsajid58200p).
 
 ## License
 
