@@ -521,11 +521,21 @@ const CANONICAL_RULES: CanonicalRule[] = [
     label: 'GitHub',
     category: 'links',
     autocomplete: [],
-    exactPhrases: ['github', 'github url', 'github profile', 'github username', 'code profile', 'git profile'],
+    exactPhrases: [
+      'github',
+      'github url',
+      'github profile',
+      'github username',
+      'github handle',
+      'code profile',
+      'git profile',
+    ],
     tokenSets: [
       ['github', 'url'],
       ['github', 'profile'],
       ['github', 'link'],
+      ['github', 'username'],
+      ['github', 'handle'],
       ['code', 'profile'],
       ['git', 'profile'],
     ],
@@ -536,11 +546,21 @@ const CANONICAL_RULES: CanonicalRule[] = [
     label: 'LinkedIn',
     category: 'links',
     autocomplete: [],
-    exactPhrases: ['linkedin', 'linkedin url', 'linkedin profile'],
+    exactPhrases: [
+      'linkedin',
+      'linkedin url',
+      'linkedin profile',
+      'linkedin username',
+      'linkedin handle',
+      'linked in',
+    ],
     tokenSets: [
       ['linkedin', 'url'],
       ['linkedin', 'profile'],
       ['linkedin', 'link'],
+      ['linkedin', 'username'],
+      ['linkedin', 'handle'],
+      ['linkedin', 'short'],
     ],
     singleTokens: ['linkedin'],
   },
@@ -549,12 +569,13 @@ const CANONICAL_RULES: CanonicalRule[] = [
     label: 'X / Twitter',
     category: 'links',
     autocomplete: [],
-    exactPhrases: ['twitter', 'twitter handle', 'twitter url', 'x handle', 'x profile'],
+    exactPhrases: ['twitter', 'twitter handle', 'twitter url', 'x handle', 'x profile', 'x username'],
     tokenSets: [
       ['twitter', 'handle'],
       ['twitter', 'url'],
       ['x', 'handle'],
       ['x', 'profile'],
+      ['x', 'username'],
     ],
     singleTokens: ['twitter'],
   },
@@ -563,7 +584,14 @@ const CANONICAL_RULES: CanonicalRule[] = [
     label: 'Website / Portfolio',
     category: 'links',
     autocomplete: ['url'],
-    exactPhrases: ['website', 'portfolio', 'portfolio url', 'personal website', 'homepage', 'blog url'],
+    exactPhrases: [
+      'website',
+      'portfolio',
+      'portfolio url',
+      'personal website',
+      'homepage',
+      'blog url',
+    ],
     tokenSets: [
       ['portfolio', 'url'],
       ['personal', 'website'],
@@ -616,14 +644,25 @@ for (const aliases of Object.values(COUNTRY_ALIASES)) {
   }
 }
 
+/** Collapse common split brand tokens before stop-word filtering (Linked_In → linkedin). */
+function collapseBrandTokens(text: string): string {
+  return text
+    .replace(/\blinked[\s_-]*ins?\b/gi, 'linkedin')
+    .replace(/\bgit[\s_-]*hubs?\b/gi, 'github')
+    .replace(/\byou[\s_-]*tubes?\b/gi, 'youtube')
+    .replace(/\bweb[\s_-]*sites?\b/gi, 'website');
+}
+
 export function tokenizeSignal(raw: string): string[] {
   if (!raw) return [];
-  const expanded = raw
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .replace(/[^a-zA-Z0-9]+/g, ' ')
-    .toLowerCase()
-    .trim();
+  const expanded = collapseBrandTokens(
+    raw
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+      .replace(/[^a-zA-Z0-9]+/g, ' ')
+      .toLowerCase()
+      .trim()
+  );
 
   if (!expanded) return [];
   return expanded
@@ -632,13 +671,15 @@ export function tokenizeSignal(raw: string): string[] {
 }
 
 function normalizePhrase(raw: string): string {
-  return raw
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .replace(/[^a-zA-Z0-9]+/g, ' ')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+  return collapseBrandTokens(
+    raw
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+      .replace(/[^a-zA-Z0-9]+/g, ' ')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
 }
 
 function canonicalizeCustomTokens(tokens: string[]): string[] {
@@ -782,6 +823,29 @@ export function classifyElement(
       score += inputType === 'url' ? 0.9 : 2.6;
     }
 
+    // Placeholder host hints (e.g. "Profile URL" + https://github.com/username)
+    const placeholderHost = placeholder.toLowerCase();
+    if (rule.key === 'github' && placeholderHost.includes('github.com')) score += 1.2;
+    if (rule.key === 'linkedin' && placeholderHost.includes('linkedin.com')) score += 1.2;
+    if (
+      rule.key === 'twitter' &&
+      (placeholderHost.includes('twitter.com') ||
+        placeholderHost.includes('x.com') ||
+        placeholder.includes('@'))
+    ) {
+      score += 0.8;
+    }
+    if (
+      rule.key === 'website' &&
+      /https?:\/\//i.test(placeholder) &&
+      !placeholderHost.includes('github.com') &&
+      !placeholderHost.includes('linkedin.com') &&
+      !placeholderHost.includes('twitter.com') &&
+      !placeholderHost.includes('x.com')
+    ) {
+      score += 0.6;
+    }
+
     // Special disambiguation: plain "name" in label/name with no modifiers -> fullName
     if (
       rule.key === 'fullName' &&
@@ -879,8 +943,10 @@ export function isValidProfileValue(
         /^(https?:\/\/)?[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(value)
       );
     case 'bio':
+      // Long free-text stays draft-only (baseline B2). Short blurbs may still be queued.
+      return value.length >= 2 && value.length <= 200 && !/[\r\n]/.test(value);
     case 'skills':
-      return value.length >= 2 && value.length <= 1500;
+      return value.length >= 2 && value.length <= 400;
     default:
       return value.length >= 1 && value.length <= 180 && !/[\r\n]/.test(value);
   }

@@ -10,7 +10,7 @@ import {
   verifyPassphraseKey,
 } from './crypto';
 import type { VaultDatabase } from './db';
-import type { VaultConfig, VaultKeyMetadata, VaultLockState } from './types';
+import type { EncryptedPayload, VaultConfig, VaultKeyMetadata, VaultLockState } from './types';
 
 const CONFIG_KEY = 'formundo_config';
 const KEY_META_KEY = 'formundo_key_meta';
@@ -194,6 +194,38 @@ export async function getKeyMetadata(): Promise<VaultKeyMetadata | null> {
 
 async function setKeyMetadata(meta: VaultKeyMetadata): Promise<void> {
   await getExtensionStorage('local').set({ [KEY_META_KEY]: meta });
+}
+
+/**
+ * Apply key metadata from an imported backup.
+ * - passphrase: restore salt/iterations/verifier and lock the session
+ * - auto: keep (or create) the device auto key — ciphertext only decrypts on the same device
+ */
+export async function applyImportedKeyMetadata(input: {
+  encryptionMode: 'auto' | 'passphrase';
+  salt?: string;
+  iterations?: number;
+  verifier?: EncryptedPayload;
+}): Promise<VaultLockState> {
+  if (input.encryptionMode === 'passphrase') {
+    if (!input.salt || !input.iterations || !input.verifier) {
+      throw new VaultCryptoError('Passphrase backup is missing key metadata');
+    }
+    await setKeyMetadata({
+      mode: 'passphrase',
+      salt: input.salt,
+      iterations: input.iterations,
+      verifier: input.verifier,
+    });
+    await lockVault();
+    await updateVaultConfig({ passphraseLockEnabled: true });
+    return { mode: 'passphrase', locked: true };
+  }
+
+  // Auto-mode backups never ship the device key. Keep existing auto key or mint one.
+  await ensureAutoKey();
+  await updateVaultConfig({ passphraseLockEnabled: false });
+  return { mode: 'auto', locked: false };
 }
 
 async function ensureAutoKey(): Promise<CryptoKey> {

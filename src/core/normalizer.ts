@@ -1,0 +1,395 @@
+/**
+ * Pure value normalizers for profile learning / autofill.
+ * Phase 1 ships the module; Phase 3 wires it into learn + restore paths.
+ */
+
+export type LinkNetwork = 'linkedin' | 'github' | 'twitter' | 'website' | 'unknown';
+
+export type LinkOutputFormat = 'canonicalUrl' | 'pathForm' | 'handle' | 'handleWithAt' | 'bareDomain';
+
+export interface NormalizedLink {
+  network: LinkNetwork;
+  raw: string;
+  /** https://www.linkedin.com/in/handle (or equivalent) */
+  canonicalUrl: string;
+  /** Username / slug without @ */
+  handle: string;
+  /** Network-specific path form, e.g. in/handle or handle */
+  pathForm: string;
+  /** @handle (useful for X/Twitter) */
+  handleWithAt: string;
+  /** host without www, e.g. linkedin.com */
+  bareDomain: string;
+}
+
+export interface LinkTargetHints {
+  inputType?: string;
+  name?: string;
+  label?: string;
+  placeholder?: string;
+  maxLength?: number;
+  pattern?: string;
+}
+
+const TRACKING_PARAMS = new Set([
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_term',
+  'utm_content',
+  'utm_id',
+  'fbclid',
+  'gclid',
+  'mc_cid',
+  'mc_eid',
+  'ref',
+  'ref_src',
+  'ref_url',
+  'si',
+  's',
+  'source',
+]);
+
+function trimValue(value: string): string {
+  return value.trim().replace(/\s+/g, ' ');
+}
+
+function stripTrackingParams(url: URL): void {
+  const keys = Array.from(url.searchParams.keys());
+  for (const key of keys) {
+    if (TRACKING_PARAMS.has(key.toLowerCase())) {
+      url.searchParams.delete(key);
+    }
+  }
+}
+
+function ensureUrl(raw: string): URL | null {
+  const trimmed = trimValue(raw);
+  if (!trimmed) return null;
+  // Names like "Hashir Sajid" must never become https://hashir%20sajid
+  if (/\s/.test(trimmed)) return null;
+  const candidates = [trimmed];
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    candidates.unshift(`https://${trimmed}`);
+  }
+  for (const candidate of candidates) {
+    try {
+      const url = new URL(candidate);
+      if (/\s|%20/i.test(url.hostname)) return null;
+      if (!url.hostname.includes('.') && !url.hostname.includes('localhost')) {
+        // Bare words without a TLD are not link hosts (unless caller passes a scheme+path network hint).
+        if (!trimmed.includes('/') && !trimmed.includes('.')) return null;
+      }
+      return url;
+    } catch {
+      // try next
+    }
+  }
+  return null;
+}
+
+function firstPathSegment(pathname: string): string {
+  return pathname
+    .split('/')
+    .map((p) => p.trim())
+    .filter(Boolean)[0] ?? '';
+}
+
+function linkedInHandle(pathname: string): string {
+  const parts = pathname
+    .split('/')
+    .map((p) => decodeURIComponent(p).trim())
+    .filter(Boolean);
+  const inIdx = parts.findIndex((p) => p.toLowerCase() === 'in' || p.toLowerCase() === 'pub');
+  if (inIdx >= 0 && parts[inIdx + 1]) {
+    return parts[inIdx + 1]!.replace(/\/+$/, '');
+  }
+  return parts[0] ?? '';
+}
+
+function githubHandle(pathname: string): string {
+  const seg = firstPathSegment(pathname);
+  if (!seg || ['features', 'topics', 'collections', 'events', 'sponsors', 'settings', 'login', 'join'].includes(seg.toLowerCase())) {
+    return '';
+  }
+  return seg;
+}
+
+function twitterHandle(pathname: string): string {
+  const seg = firstPathSegment(pathname).replace(/^@/, '');
+  if (!seg || ['home', 'explore', 'search', 'i', 'intent', 'share', 'login', 'signup'].includes(seg.toLowerCase())) {
+    return '';
+  }
+  return seg;
+}
+
+function hostWithoutWww(hostname: string): string {
+  return hostname.replace(/^www\./i, '').toLowerCase();
+}
+
+function detectNetworkFromFieldKey(fieldKey: string): LinkNetwork | null {
+  const key = fieldKey.toLowerCase();
+  if (key === 'linkedin' || key.includes('linkedin')) return 'linkedin';
+  if (key === 'github' || key.includes('github')) return 'github';
+  if (key === 'twitter' || key === 'x' || key.includes('twitter')) return 'twitter';
+  if (key === 'website' || key.includes('website') || key.includes('portfolio')) return 'website';
+  return null;
+}
+
+function detectNetworkFromHost(hostname: string): LinkNetwork {
+  const host = hostWithoutWww(hostname);
+  if (host === 'linkedin.com' || host.endsWith('.linkedin.com')) return 'linkedin';
+  if (host === 'github.com' || host.endsWith('.github.com')) return 'github';
+  if (
+    host === 'twitter.com' ||
+    host === 'x.com' ||
+    host.endsWith('.twitter.com') ||
+    host.endsWith('.x.com')
+  ) {
+    return 'twitter';
+  }
+  return 'website';
+}
+
+function buildNormalized(
+  network: LinkNetwork,
+  raw: string,
+  handle: string,
+  canonicalUrl: string,
+  pathForm: string,
+  bareDomain: string
+): NormalizedLink {
+  return {
+    network,
+    raw,
+    handle,
+    canonicalUrl,
+    pathForm,
+    handleWithAt: handle ? `@${handle}` : '',
+    bareDomain,
+  };
+}
+
+/**
+ * Normalize a social/website value into canonical forms.
+ * Accepts messy inputs: missing scheme, tracking params, @handles, bare usernames.
+ */
+export function normalizeLink(fieldKey: string, value: string): NormalizedLink | null {
+  const raw = trimValue(value);
+  if (!raw) return null;
+
+  const hinted = detectNetworkFromFieldKey(fieldKey);
+  const asUrl = ensureUrl(raw.replace(/^@/, ''));
+
+  // Bare handle / path without a parseable host
+  if (!asUrl) {
+    const handle = raw.replace(/^@/, '').replace(/^in\//i, '').split(/[/?#]/)[0] ?? '';
+    if (!handle || !hinted || hinted === 'website' || hinted === 'unknown') return null;
+    if (hinted === 'linkedin') {
+      return buildNormalized(
+        'linkedin',
+        raw,
+        handle,
+        `https://www.linkedin.com/in/${handle}`,
+        `in/${handle}`,
+        'linkedin.com'
+      );
+    }
+    if (hinted === 'github') {
+      return buildNormalized(
+        'github',
+        raw,
+        handle,
+        `https://github.com/${handle}`,
+        handle,
+        'github.com'
+      );
+    }
+    if (hinted === 'twitter') {
+      return buildNormalized(
+        'twitter',
+        raw,
+        handle,
+        `https://x.com/${handle}`,
+        handle,
+        'x.com'
+      );
+    }
+    return null;
+  }
+
+  stripTrackingParams(asUrl);
+  asUrl.hash = '';
+  const network = hinted && hinted !== 'unknown' ? hinted : detectNetworkFromHost(asUrl.hostname);
+  const bareDomain = hostWithoutWww(asUrl.hostname);
+
+  if (network === 'linkedin') {
+    const handle = linkedInHandle(asUrl.pathname) || raw.replace(/^@/, '').replace(/^in\//i, '');
+    if (!handle) return null;
+    return buildNormalized(
+      'linkedin',
+      raw,
+      handle,
+      `https://www.linkedin.com/in/${handle}`,
+      `in/${handle}`,
+      'linkedin.com'
+    );
+  }
+
+  if (network === 'github') {
+    const handle = githubHandle(asUrl.pathname) || raw.replace(/^@/, '');
+    if (!handle) return null;
+    return buildNormalized(
+      'github',
+      raw,
+      handle,
+      `https://github.com/${handle}`,
+      handle,
+      'github.com'
+    );
+  }
+
+  if (network === 'twitter') {
+    const handle = twitterHandle(asUrl.pathname) || raw.replace(/^@/, '');
+    if (!handle) return null;
+    return buildNormalized(
+      'twitter',
+      raw,
+      handle,
+      `https://x.com/${handle}`,
+      handle,
+      'x.com'
+    );
+  }
+
+  // Generic website: https, strip tracking, prefer no trailing slash
+  asUrl.protocol = 'https:';
+  if (asUrl.pathname !== '/' && asUrl.pathname.endsWith('/')) {
+    asUrl.pathname = asUrl.pathname.replace(/\/+$/, '');
+  }
+  let canonicalUrl = asUrl.toString();
+  if (canonicalUrl.endsWith('/') && (asUrl.pathname === '/' || asUrl.pathname === '')) {
+    canonicalUrl = canonicalUrl.slice(0, -1);
+  } else if (canonicalUrl.endsWith('/') && !asUrl.search) {
+    canonicalUrl = canonicalUrl.slice(0, -1);
+  }
+  return buildNormalized('website', raw, '', canonicalUrl, asUrl.pathname.replace(/^\//, ''), bareDomain);
+}
+
+function inferOutputFormat(hints: LinkTargetHints, network: LinkNetwork): LinkOutputFormat {
+  const blob = `${hints.inputType ?? ''} ${hints.name ?? ''} ${hints.label ?? ''} ${hints.placeholder ?? ''}`.toLowerCase();
+  const max = hints.maxLength ?? Infinity;
+
+  if (hints.inputType === 'url' || blob.includes('http') || (blob.includes('url') && !blob.includes('username'))) {
+    if (max < 40 && network !== 'website') {
+      return network === 'linkedin' && max >= 12 ? 'pathForm' : 'handle';
+    }
+    return 'canonicalUrl';
+  }
+
+  // Prefer explicit path placeholders like in/username before generic "username/handle"
+  if (network === 'linkedin' && (blob.includes('in/') || blob.includes('path'))) {
+    return 'pathForm';
+  }
+
+  if (blob.includes('@') || blob.includes('handle') || blob.includes('username')) {
+    if (network === 'twitter') return 'handleWithAt';
+    return 'handle';
+  }
+
+  if (max <= 20) {
+    if (network === 'twitter') return 'handleWithAt';
+    if (network === 'linkedin') return max >= 12 ? 'pathForm' : 'handle';
+    return 'handle';
+  }
+
+  if (max <= 32 && network !== 'website') {
+    return network === 'linkedin' ? 'pathForm' : 'handle';
+  }
+
+  return 'canonicalUrl';
+}
+
+/**
+ * Pick the best string form of a normalized link for a destination field.
+ * Respects maxlength by falling back through path → handle → truncated handle.
+ */
+export function formatLinkForTarget(normalized: NormalizedLink, hints: LinkTargetHints = {}): string {
+  const format = inferOutputFormat(hints, normalized.network);
+  let result: string;
+  switch (format) {
+    case 'handle':
+      result = normalized.handle;
+      break;
+    case 'handleWithAt':
+      result = normalized.handleWithAt || `@${normalized.handle}`;
+      break;
+    case 'pathForm':
+      result = normalized.pathForm;
+      break;
+    case 'bareDomain':
+      result = normalized.bareDomain;
+      break;
+    case 'canonicalUrl':
+    default:
+      result = normalized.canonicalUrl;
+      break;
+  }
+
+  const max = hints.maxLength;
+  if (max && max > 0 && result.length > max) {
+    if (normalized.pathForm && normalized.pathForm.length <= max) return normalized.pathForm;
+    if (normalized.handle && normalized.handle.length <= max) return normalized.handle;
+    if (normalized.handleWithAt && normalized.handleWithAt.length <= max) {
+      return normalized.handleWithAt;
+    }
+    if (normalized.handle) return normalized.handle.slice(0, max);
+    return result.slice(0, max);
+  }
+  return result;
+}
+
+/** Lowercase + trim emails; collapse internal whitespace for other scalars. */
+export function normalizeEmail(value: string): string {
+  return trimValue(value).toLowerCase();
+}
+
+/** Keep leading +, strip separators; preserve dial intent. */
+export function normalizePhone(value: string): string {
+  const trimmed = trimValue(value);
+  const hasPlus = trimmed.startsWith('+');
+  const digits = trimmed.replace(/[^\d]/g, '');
+  return hasPlus ? `+${digits}` : digits;
+}
+
+/**
+ * Field-aware value normalization used by future learn/autofill pipelines.
+ * Unknown keys are trimmed only.
+ */
+export function normalizeProfileValue(fieldKey: string, value: string): string {
+  const trimmed = trimValue(value);
+  if (!trimmed) return '';
+
+  const key = fieldKey.toLowerCase();
+  if (key === 'email' || key.endsWith(':email')) {
+    return normalizeEmail(trimmed);
+  }
+  if (key === 'phone' || key.endsWith(':phone')) {
+    return normalizePhone(trimmed);
+  }
+  if (
+    key === 'linkedin' ||
+    key === 'github' ||
+    key === 'twitter' ||
+    key === 'website' ||
+    key.includes('linkedin') ||
+    key.includes('github') ||
+    key.includes('twitter') ||
+    key.includes('website') ||
+    key.includes('portfolio')
+  ) {
+    const link = normalizeLink(fieldKey, trimmed);
+    return link?.canonicalUrl ?? trimmed;
+  }
+  return trimmed;
+}

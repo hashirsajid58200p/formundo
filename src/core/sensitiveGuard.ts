@@ -182,6 +182,13 @@ export function isSensitiveUrl(urlString: string): boolean {
   return false;
 }
 
+/** Custom ARIA dropdown trigger (Phase 7 / baseline B7). */
+export function isAriaCombobox(element: Element): boolean {
+  if (!(element instanceof HTMLElement)) return false;
+  const role = (element.getAttribute('role') || '').toLowerCase();
+  return role === 'combobox';
+}
+
 export function isTrackableElement(element: Element): boolean {
   if (element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement) {
     return !element.disabled && !element.readOnly;
@@ -192,6 +199,9 @@ export function isTrackableElement(element: Element): boolean {
   }
 
   if (element instanceof HTMLElement) {
+    if (isAriaCombobox(element)) {
+      return !(element instanceof HTMLButtonElement && element.disabled);
+    }
     const ce = element.getAttribute('contenteditable');
     if (ce === '' || ce === 'true' || ce === 'plaintext-only' || element.isContentEditable) {
       return true;

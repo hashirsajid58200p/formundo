@@ -167,5 +167,11 @@ describe('sensitiveGuard', () => {
     const select = document.createElement('select');
     select.name = 'experience_level';
     expect(checkSensitiveField(select).blocked).toBe(false);
+
+    const combo = document.createElement('button');
+    combo.type = 'button';
+    combo.setAttribute('role', 'combobox');
+    combo.setAttribute('aria-label', 'Work Authorization');
+    expect(checkSensitiveField(combo, undefined, 'Require Sponsorship').blocked).toBe(false);
   });
 });

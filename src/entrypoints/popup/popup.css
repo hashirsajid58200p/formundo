@@ -8,8 +8,8 @@ body {
 .popup-shell {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  gap: 10px;
+  padding: 14px;
 }
 
 .popup-header {
@@ -27,7 +27,7 @@ body {
 }
 
 .popup-brand h1 {
-  font-size: 14px;
+  font-size: 15.5px;
   font-weight: 600;
   color: var(--dv-text);
   line-height: 1.2;
@@ -103,7 +103,7 @@ body {
 .popup-field-list {
   display: flex;
   flex-direction: column;
-  max-height: 210px;
+  max-height: 175px;
   overflow-y: auto;
   margin: 0 -4px;
   padding: 0 4px;
@@ -169,6 +169,19 @@ body {
   padding: 4px 0;
   font-size: 12.5px;
   color: var(--dv-text-muted);
+}
+
+.popup-mascot-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.popup-mascot-img {
+  display: block;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .popup-lock-form {
@@ -287,4 +300,93 @@ body {
 
 .popup-link-btn:hover {
   background: var(--dv-brand-soft);
+}
+
+/* Support & Social Footer (matches WebBroom family styling) */
+.popup-support-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.tip-banner-link {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4.6 / 1;
+  border-radius: var(--dv-radius-md);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #F54049;
+  overflow: hidden;
+  text-decoration: none;
+  transition: filter 140ms ease, transform 120ms ease;
+}
+
+.tip-banner-link:hover {
+  filter: brightness(1.05);
+}
+
+.tip-banner-link:active {
+  transform: scale(0.99);
+}
+
+.tip-banner-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.follow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 0;
+}
+
+.follow-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dv-text-secondary);
+}
+
+.follow-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.social-icon-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--dv-radius-md);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  color: #FFFFFF;
+  text-decoration: none;
+  transition: filter 140ms ease, transform 120ms ease;
+}
+
+.social-icon-link:hover {
+  filter: brightness(1.14);
+}
+
+.social-icon-link:active {
+  transform: scale(0.96);
+}
+
+.social-x {
+  background: #000000;
+}
+
+.social-discord {
+  background: #5865F2;
+  border-color: transparent;
+}
+
+.social-github {
+  background: #24292F;
 }

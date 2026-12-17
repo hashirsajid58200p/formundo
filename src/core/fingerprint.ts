@@ -1,4 +1,4 @@
-import { isTrackableElement } from './sensitiveGuard';
+import { isAriaCombobox, isTrackableElement } from './sensitiveGuard';
 import type { FieldFingerprint, FieldKind, FieldSnapshot } from './types';
 
 const DYNAMIC_ID_PATTERNS: RegExp[] = [
@@ -57,6 +57,8 @@ export function getFieldKind(element: Element): FieldKind {
   if (element instanceof HTMLTextAreaElement) return 'textarea';
   if (element instanceof HTMLSelectElement) return 'select';
   if (element instanceof HTMLInputElement) return 'input';
+  // ARIA comboboxes behave like selects for matching/restore.
+  if (isAriaCombobox(element)) return 'select';
   return 'contenteditable';
 }
 
@@ -158,9 +160,18 @@ export function resolveEditableRoot(target: EventTarget | null): Element | null 
     return isTrackableElement(el) ? el : null;
   }
 
+  // Walk up for ARIA combobox trigger
+  let cursor: Element | null = el;
+  while (cursor) {
+    if (isAriaCombobox(cursor) && isTrackableElement(cursor)) {
+      return cursor;
+    }
+    cursor = cursor.parentElement;
+  }
+
   // Walk up to outermost contenteditable host within the same root
   let editableRoot: Element | null = null;
-  let cursor: Element | null = el;
+  cursor = el;
   while (cursor) {
     if (cursor instanceof HTMLElement) {
       const ce = cursor.getAttribute('contenteditable');
@@ -198,6 +209,9 @@ export function collectTrackableElements(root: Document | ShadowRoot): Element[]
           results.push(child);
         }
       } else if (child instanceof HTMLElement) {
+        if (isAriaCombobox(child) && isTrackableElement(child)) {
+          results.push(child);
+        }
         const ce = child.getAttribute('contenteditable');
         const isEditableHost = ce === '' || ce === 'true' || ce === 'plaintext-only';
         if (isEditableHost) {

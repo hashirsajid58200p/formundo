@@ -1,10 +1,51 @@
-import { collectTrackableElements, findMatchingElement } from './fingerprint';
+import { extractLabelText, collectTrackableElements, findMatchingElement } from './fingerprint';
+import { formatLinkForTarget, normalizeLink } from './normalizer';
 import {
   matchSelectOptionValue,
   resolveProfileSuggestionsForElement,
 } from './semanticClassifier';
-import { checkSensitiveField } from './sensitiveGuard';
+import { checkSensitiveField, isAriaCombobox } from './sensitiveGuard';
 import type { ExclusionRules, FieldSnapshot, ProfileFieldEntry } from './types';
+
+function isLinkProfileField(fieldKey: string): boolean {
+  const key = fieldKey.toLowerCase();
+  return (
+    key === 'linkedin' ||
+    key === 'github' ||
+    key === 'twitter' ||
+    key === 'website' ||
+    key.includes('linkedin') ||
+    key.includes('github') ||
+    key.includes('twitter') ||
+    key.includes('website') ||
+    key.includes('portfolio')
+  );
+}
+
+function formatProfileValueForElement(fieldKey: string, value: string, element: Element): string {
+  if (!isLinkProfileField(fieldKey)) return value;
+  const link = normalizeLink(fieldKey, value);
+  if (!link) return value;
+
+  const inputType =
+    element instanceof HTMLInputElement
+      ? (element.getAttribute('type') || element.type || 'text').toLowerCase()
+      : element.tagName.toLowerCase();
+  const maxLength =
+    element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
+      ? element.maxLength > 0
+        ? element.maxLength
+        : undefined
+      : undefined;
+
+  return formatLinkForTarget(link, {
+    inputType,
+    name: (element.getAttribute('name') || '').trim(),
+    label: extractLabelText(element),
+    placeholder: (element.getAttribute('placeholder') || '').trim(),
+    maxLength,
+  });
+}
 
 export type RestoreMethod =
   | 'native-setter'
@@ -122,6 +163,38 @@ function restoreStandardControl(
   return 'native-setter';
 }
 
+function restoreAriaCombobox(element: HTMLElement, value: string): RestoreMethod {
+  const desired = value.trim();
+  if (!desired) return 'skipped';
+
+  const listId = element.getAttribute('aria-controls');
+  const list = listId ? element.ownerDocument.getElementById(listId) : null;
+  const options = list
+    ? Array.from(list.querySelectorAll('[role="option"]'))
+    : Array.from(
+        (element.parentElement ?? element).querySelectorAll('[role="option"]')
+      );
+
+  for (const opt of options) {
+    const optVal = (opt.getAttribute('data-value') || opt.textContent || '').trim();
+    if (optVal.toLowerCase() === desired.toLowerCase()) {
+      if (typeof (opt as HTMLElement).click === 'function') {
+        (opt as HTMLElement).click();
+      }
+      // Ensure visible label even if click was a no-op
+      if ((element.innerText || element.textContent || '').trim() !== optVal) {
+        element.textContent = optVal;
+      }
+      dispatchValueEvents(element, optVal);
+      return 'native-setter';
+    }
+  }
+
+  element.textContent = desired;
+  dispatchValueEvents(element, desired);
+  return 'direct-text';
+}
+
 function restoreContentEditable(
   element: HTMLElement,
   value: string,
@@ -217,6 +290,8 @@ export function restoreElementSnapshot(
       snapshot.payload.selectionStart,
       snapshot.payload.selectionEnd
     );
+  } else if (element instanceof HTMLElement && isAriaCombobox(element)) {
+    method = restoreAriaCombobox(element, snapshot.payload.value);
   } else if (element instanceof HTMLElement) {
     method = restoreContentEditable(
       element,
@@ -380,10 +455,11 @@ export function findAutofillTargets(
     const resolved = resolveProfileSuggestionsForElement(el, profileFields, rules);
     if (!resolved || resolved.suggestions.length === 0) continue;
     const primary = resolved.suggestions[0]!;
-    if (!isElementFillableForAutofill(el, primary.value)) continue;
+    const formatted = formatProfileValueForElement(primary.fieldKey, primary.value, el);
+    if (!isElementFillableForAutofill(el, formatted)) continue;
     targets.push({
       element: el,
-      value: primary.value,
+      value: formatted,
       fieldKey: primary.fieldKey,
       label: primary.label,
     });

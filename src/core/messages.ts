@@ -4,10 +4,13 @@ import type {
   FieldSnapshot,
   FormSnapshot,
   LearnProfileItem,
+  PendingReviewEntry,
   ProfileCategory,
   ProfileFieldEntry,
   ProfileFieldPayload,
+  ProfileRecord,
   SaveSnapshotInput,
+  SchemaMigrationState,
   VaultConfig,
   VaultLockState,
   VaultStats,
@@ -32,18 +35,34 @@ export type BackgroundRequest =
   | { type: 'LOCK_VAULT' }
   | { type: 'DISABLE_LOCK'; passphrase: string }
   | { type: 'EXPORT_BACKUP' }
+  | { type: 'IMPORT_BACKUP'; backupJson: string }
   | { type: 'REFRESH_BADGE'; canonicalUrl: string }
+  // Profile learning (Phase 1 keeps silent write for compat; Phase 2 switches to pending)
   | { type: 'LEARN_PROFILE_FIELDS'; fullUrl: string; items: LearnProfileItem[] }
-  | { type: 'GET_PROFILE' }
+  | { type: 'GET_PROFILE'; profileId?: string }
   | {
       type: 'SAVE_PROFILE_FIELD';
       fieldKey: string;
       category: ProfileCategory;
       isCustom: boolean;
       payload: ProfileFieldPayload;
+      profileId?: string;
     }
-  | { type: 'DELETE_PROFILE_FIELD'; fieldKey: string }
-  | { type: 'CLEAR_PROFILE' };
+  | { type: 'DELETE_PROFILE_FIELD'; fieldKey: string; profileId?: string }
+  | { type: 'CLEAR_PROFILE'; profileId?: string }
+  // Multi-profile (Phase 1 storage + API; Phase 4 UX)
+  | { type: 'LIST_PROFILES' }
+  | { type: 'CREATE_PROFILE'; name: string }
+  | { type: 'RENAME_PROFILE'; profileId: string; name: string }
+  | { type: 'DELETE_PROFILE'; profileId: string }
+  | { type: 'SET_ACTIVE_PROFILE'; profileId: string }
+  | { type: 'GET_ACTIVE_PROFILE' }
+  // Pending review queue (Phase 1 storage + API; Phase 2/5 UX)
+  | { type: 'QUEUE_PENDING_REVIEW'; fullUrl: string; items: LearnProfileItem[] }
+  | { type: 'GET_PENDING_REVIEWS' }
+  | { type: 'ACCEPT_PENDING_REVIEW'; ids: string[]; profileId?: string }
+  | { type: 'DISMISS_PENDING_REVIEW'; ids: string[] }
+  | { type: 'GET_MIGRATION_STATUS' };
 
 export type BackgroundResponse =
   | { ok: false; error: string }
@@ -66,9 +85,31 @@ export type BackgroundResponse =
   | { ok: true; lockState: VaultLockState; unlocked: boolean }
   | { ok: true; lockState: VaultLockState; disabled: boolean }
   | { ok: true; backupJson: string }
+  | {
+      ok: true;
+      imported: true;
+      records: number;
+      profiles: number;
+      profileEntries: number;
+      pendingReviews: number;
+      lockState: VaultLockState;
+      config: VaultConfig;
+    }
   | { ok: true; learned: number; locked?: boolean }
   | { ok: true; locked: boolean; fields: ProfileFieldEntry[] }
-  | { ok: true; field: ProfileFieldEntry };
+  | { ok: true; field: ProfileFieldEntry }
+  | {
+      ok: true;
+      profiles: ProfileRecord[];
+      activeProfileId: string | null;
+    }
+  | { ok: true; profile: ProfileRecord; activeProfileId?: string }
+  | { ok: true; activeProfileId: string | null; profile: ProfileRecord | null }
+  | { ok: true; locked: boolean; pending: PendingReviewEntry[] }
+  | { ok: true; queued: number; locked?: boolean }
+  | { ok: true; accepted: number }
+  | { ok: true; dismissed: number }
+  | { ok: true; migration: SchemaMigrationState | null };
 
 export type ContentRequest =
   | { type: 'OPEN_OVERLAY'; focusFieldKey?: string; toast?: string }

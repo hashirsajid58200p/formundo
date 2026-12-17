@@ -1,3 +1,4 @@
+import { VaultBackupError, parseVaultBackupJson } from '@/core/backup';
 import { vaultDb } from '@/core/db';
 import { getCanonicalUrl } from '@/core/fingerprint';
 import type { BackgroundRequest, BackgroundResponse, ContentRequest } from '@/core/messages';
@@ -5,6 +6,7 @@ import { isSensitiveUrl, isSensitiveValue } from '@/core/sensitiveGuard';
 import { isValidProfileValue } from '@/core/semanticClassifier';
 import {
   addBlockedDomain,
+  applyImportedKeyMetadata,
   disablePassphraseLock,
   enablePassphraseLock,
   getActiveVaultKey,
@@ -201,29 +203,95 @@ async function handleMessage(
       }
 
       case 'EXPORT_BACKUP': {
-        const [records, profileRecords, keyMeta, config] = await Promise.all([
+        const [
+          records,
+          profiles,
+          profileEntries,
+          pendingReviews,
+          profileRecords,
+          keyMeta,
+          config,
+        ] = await Promise.all([
           vaultDb.getRawRecords(),
+          vaultDb.listProfiles(),
+          vaultDb.getRawProfileEntryRecords(),
+          vaultDb.getRawPendingReviews(),
           vaultDb.getRawProfileRecords(),
           getKeyMetadata(),
           getVaultConfig(),
         ]);
         const backup = {
           app: 'FormUndo',
-          formatVersion: 2,
+          formatVersion: 3,
           exportedAt: new Date().toISOString(),
           encryptionMode: keyMeta?.mode ?? 'auto',
           salt: keyMeta?.mode === 'passphrase' ? keyMeta.salt : undefined,
           iterations: keyMeta?.mode === 'passphrase' ? keyMeta.iterations : undefined,
+          verifier: keyMeta?.mode === 'passphrase' ? keyMeta.verifier : undefined,
           recordCount: records.length,
-          profileFieldCount: profileRecords.length,
+          profileCount: profiles.length,
+          profileEntryCount: profileEntries.length,
+          pendingReviewCount: pendingReviews.length,
           config: {
             retentionDays: config.retentionDays,
             exclusions: config.exclusions,
           },
           records,
+          profiles,
+          profileEntries,
+          pendingReviews,
           profileRecords,
         };
         return { ok: true, backupJson: JSON.stringify(backup, null, 2) };
+      }
+
+      case 'IMPORT_BACKUP': {
+        let payload;
+        try {
+          payload = parseVaultBackupJson(request.backupJson);
+        } catch (err) {
+          const message =
+            err instanceof VaultBackupError
+              ? err.message
+              : err instanceof Error
+                ? err.message
+                : 'Invalid backup';
+          return { ok: false, error: message };
+        }
+
+        const counts = await vaultDb.importBackupPayload(payload);
+
+        if (payload.config) {
+          const patch: Parameters<typeof updateVaultConfig>[0] = {};
+          if (typeof payload.config.retentionDays === 'number') {
+            patch.retentionDays = payload.config.retentionDays;
+          }
+          if (payload.config.exclusions) {
+            patch.exclusions = payload.config.exclusions;
+          }
+          if (Object.keys(patch).length > 0) {
+            await updateVaultConfig(patch);
+          }
+        }
+
+        const lockState = await applyImportedKeyMetadata({
+          encryptionMode: payload.encryptionMode,
+          salt: payload.salt,
+          iterations: payload.iterations,
+          verifier: payload.verifier,
+        });
+        const config = await getVaultConfig();
+
+        return {
+          ok: true,
+          imported: true,
+          records: counts.records,
+          profiles: counts.profiles,
+          profileEntries: counts.profileEntries,
+          pendingReviews: counts.pendingReviews,
+          lockState,
+          config,
+        };
       }
 
       case 'REFRESH_BADGE': {
@@ -234,6 +302,7 @@ async function handleMessage(
       }
 
       case 'LEARN_PROFILE_FIELDS': {
+        // Direct write kept for Options/import tooling. Capture script uses QUEUE_PENDING_REVIEW (Phase 2).
         const config = await getVaultConfig();
         if (!config.enabled || !config.autoLearnProfile) {
           return { ok: true, learned: 0 };
@@ -262,7 +331,7 @@ async function handleMessage(
         if (!key) {
           return { ok: true, locked: true, fields: [] };
         }
-        const fields = await vaultDb.getAllProfileFields(key);
+        const fields = await vaultDb.getAllProfileFields(key, request.profileId);
         return { ok: true, locked: false, fields };
       }
 
@@ -276,19 +345,126 @@ async function handleMessage(
           request.category,
           request.isCustom,
           request.payload,
-          key
+          key,
+          request.profileId
         );
         return { ok: true, field };
       }
 
       case 'DELETE_PROFILE_FIELD': {
-        await vaultDb.deleteProfileField(request.fieldKey);
+        await vaultDb.deleteProfileField(request.fieldKey, request.profileId);
         return { ok: true };
       }
 
       case 'CLEAR_PROFILE': {
-        await vaultDb.clearProfile();
+        await vaultDb.clearProfile(request.profileId);
         return { ok: true };
+      }
+
+      case 'LIST_PROFILES': {
+        const profiles = await vaultDb.listProfiles();
+        const activeProfileId = profiles.length > 0 ? await vaultDb.getActiveProfileId() : null;
+        return { ok: true, profiles, activeProfileId };
+      }
+
+      case 'CREATE_PROFILE': {
+        const profile = await vaultDb.createProfile(request.name);
+        return { ok: true, profile };
+      }
+
+      case 'RENAME_PROFILE': {
+        const profile = await vaultDb.renameProfile(request.profileId, request.name);
+        return { ok: true, profile };
+      }
+
+      case 'DELETE_PROFILE': {
+        await vaultDb.deleteProfile(request.profileId);
+        return { ok: true };
+      }
+
+      case 'SET_ACTIVE_PROFILE': {
+        const profile = await vaultDb.setActiveProfile(request.profileId);
+        return { ok: true, profile, activeProfileId: profile.id };
+      }
+
+      case 'GET_ACTIVE_PROFILE': {
+        const profiles = await vaultDb.listProfiles();
+        if (profiles.length === 0) {
+          return { ok: true, activeProfileId: null, profile: null };
+        }
+        const activeProfileId = await vaultDb.getActiveProfileId();
+        const profile = profiles.find((p) => p.id === activeProfileId) ?? null;
+        return { ok: true, activeProfileId, profile };
+      }
+
+      case 'QUEUE_PENDING_REVIEW': {
+        const config = await getVaultConfig();
+        if (!config.enabled || !config.autoLearnProfile) {
+          return { ok: true, queued: 0 };
+        }
+        const hostname = new URL(request.fullUrl).hostname;
+        if (!shouldCaptureHost(hostname, config) || isSensitiveUrl(request.fullUrl)) {
+          return { ok: true, queued: 0 };
+        }
+        const key = await getActiveVaultKey();
+        if (!key) {
+          return { ok: true, queued: 0, locked: true };
+        }
+        const safeItems = request.items.filter(
+          (item) =>
+            !isSensitiveValue(item.value).blocked &&
+            isValidProfileValue(item.fieldKey, item.value, item.isCustom)
+        );
+        if (safeItems.length === 0) {
+          return { ok: true, queued: 0 };
+        }
+        // Phase 4: match/create a person profile from identity fields before queueing.
+        const { profile } = await vaultDb.resolveProfileForLearnItems(safeItems, {
+          setActive: true,
+        });
+        const stamped = safeItems.map((item) => ({
+          ...item,
+          suggestedProfileId: item.suggestedProfileId ?? profile.id,
+        }));
+        const queued = await vaultDb.queuePendingReviews(
+          stamped,
+          key,
+          request.fullUrl,
+          profile.id
+        );
+        return { ok: true, queued };
+      }
+
+      case 'GET_PENDING_REVIEWS': {
+        const key = await getActiveVaultKey();
+        if (!key) {
+          return { ok: true, locked: true, pending: [] };
+        }
+        const pending = await vaultDb.getPendingReviews(key, 'pending');
+        return { ok: true, locked: false, pending };
+      }
+
+      case 'ACCEPT_PENDING_REVIEW': {
+        const key = await getActiveVaultKey();
+        if (!key) {
+          return { ok: false, error: 'Vault is locked' };
+        }
+        const accepted = await vaultDb.acceptPendingReviews(
+          request.ids,
+          key,
+          request.profileId
+        );
+        return { ok: true, accepted };
+      }
+
+      case 'DISMISS_PENDING_REVIEW': {
+        const dismissed = await vaultDb.dismissPendingReviews(request.ids);
+        return { ok: true, dismissed };
+      }
+
+      case 'GET_MIGRATION_STATUS': {
+        const migration = await vaultDb.getMigrationState();
+        return { ok: true, migration };
       }
     }
   } catch (err) {

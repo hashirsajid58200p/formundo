@@ -91,6 +91,109 @@ describe('FormTracker', () => {
     tracker.destroy();
   });
 
+  it('flushes pending drafts on submit before the page can clear values', async () => {
+    const saved: SaveSnapshotInput[] = [];
+    const tracker = new FormTracker({
+      config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 1200 },
+      onSave: (input) => {
+        saved.push(input);
+      },
+    });
+    tracker.start();
+
+    const form = document.createElement('form');
+    const textarea = document.createElement('textarea');
+    textarea.name = 'why_here';
+    const submit = document.createElement('button');
+    submit.type = 'submit';
+    form.append(textarea, submit);
+    document.body.appendChild(form);
+
+    textarea.value = 'Rapid draft before failed submit clears the form';
+    textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    expect(saved).toHaveLength(0);
+
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true, composed: true }));
+    await Promise.resolve();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.reason).toBe('manual');
+    expect(saved[0]!.value).toContain('Rapid draft');
+
+    tracker.destroy();
+  });
+
+  it('saves via max-wait even when debounce keeps resetting', async () => {
+    const saved: SaveSnapshotInput[] = [];
+    const tracker = new FormTracker({
+      config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 1200 },
+      onSave: (input) => {
+        saved.push(input);
+      },
+    });
+    tracker.start();
+
+    const textarea = document.createElement('textarea');
+    textarea.name = 'essay';
+    document.body.appendChild(textarea);
+
+    textarea.value = 'word1';
+    textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    await vi.advanceTimersByTimeAsync(800);
+    textarea.value = 'word1 word2';
+    textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    await vi.advanceTimersByTimeAsync(800);
+    textarea.value = 'word1 word2 word3';
+    textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+
+    // Debounce never completes (resets), but max-wait (~2s) should flush.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(saved.length).toBeGreaterThanOrEqual(1);
+    expect(saved[saved.length - 1]!.value).toContain('word3');
+
+    tracker.destroy();
+  });
+
+  it('captures ARIA combobox option selection immediately', async () => {
+    const saved: SaveSnapshotInput[] = [];
+    const tracker = new FormTracker({
+      config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 1200 },
+      onSave: (input) => {
+        saved.push(input);
+      },
+    });
+    tracker.start();
+
+    const wrap = document.createElement('div');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('role', 'combobox');
+    btn.setAttribute('aria-controls', 'auth-list');
+    btn.setAttribute('aria-label', 'Work Authorization');
+    btn.textContent = 'Select work authorization…';
+    const list = document.createElement('ul');
+    list.id = 'auth-list';
+    list.setAttribute('role', 'listbox');
+    const opt = document.createElement('li');
+    opt.setAttribute('role', 'option');
+    opt.setAttribute('data-value', 'Require Sponsorship');
+    opt.textContent = 'Require Sponsorship';
+    list.appendChild(opt);
+    wrap.append(btn, list);
+    document.body.appendChild(wrap);
+
+    opt.addEventListener('click', () => {
+      btn.textContent = 'Require Sponsorship';
+    });
+    opt.click();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.value).toBe('Require Sponsorship');
+
+    tracker.destroy();
+  });
+
   it('captures inputs inside Shadow DOM and never captures password fields', async () => {
     const saved: SaveSnapshotInput[] = [];
     const tracker = new FormTracker({
