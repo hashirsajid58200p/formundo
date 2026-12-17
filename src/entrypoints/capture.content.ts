@@ -60,7 +60,7 @@ function extractProfileValueForElement(element: Element): string {
 }
 
 export default defineContentScript({
-  matches: ['<all_urls>'],
+  matches: ['http://*/*', 'https://*/*'],
   runAt: 'document_idle',
   async main(ctx) {
     let config: VaultConfig = structuredClone(DEFAULT_VAULT_CONFIG);

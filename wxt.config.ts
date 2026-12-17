@@ -7,11 +7,10 @@ export default defineConfig({
     name: 'FormUndo — Restore Lost Forms & Encrypted Drafts',
     short_name: 'FormUndo',
     description:
-      'Automatically back up web forms and rich-text drafts locally with AES-256-GCM encryption, accidental-wipe shield, and 1-click form restore.',
+      'Back up web forms and rich-text drafts locally with AES-256-GCM encryption, accidental-wipe protection, and 1-click restore.',
     permissions: [
       'storage',
       'unlimitedStorage',
-      'activeTab',
       'tabs',
       'contextMenus',
       'alarms',
@@ -48,7 +47,7 @@ export default defineConfig({
       ? {
           browser_specific_settings: {
             gecko: {
-              id: 'formundo@local.extension',
+              id: 'formundo@hashirsajid58200p.github.io',
               strict_min_version: '121.0',
               data_collection_permissions: {
                 required: ['none'],
