@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import {
+  formatLinkForTarget,
+  normalizeEmail,
+  normalizeLink,
+  normalizePhone,
+  normalizeProfileValue,
+} from '@/core/normalizer';
+
+describe('normalizer', () => {
+  it('normalizes messy LinkedIn URLs into canonical + path forms', () => {
+    const link = normalizeLink(
+      'linkedin',
+      'linkedin.com/in/hashirsajid/?utm_source=share&utm_medium=member_ios'
+    );
+    expect(link).not.toBeNull();
+    expect(link!.canonicalUrl).toBe('https://www.linkedin.com/in/hashirsajid');
+    expect(link!.pathForm).toBe('in/hashirsajid');
+    expect(link!.handle).toBe('hashirsajid');
+  });
+
+  it('accepts bare LinkedIn handles and in/path inputs', () => {
+    expect(normalizeLink('linkedin', 'hashirsajid')!.canonicalUrl).toBe(
+      'https://www.linkedin.com/in/hashirsajid'
+    );
+    expect(normalizeLink('linkedin', 'in/hashirsajid')!.pathForm).toBe('in/hashirsajid');
+  });
+
+  it('normalizes GitHub and X/Twitter variants', () => {
+    const gh = normalizeLink('github', 'https://github.com/hashir/?ref=profile');
+    expect(gh!.canonicalUrl).toBe('https://github.com/hashir');
+    expect(gh!.handle).toBe('hashir');
+
+    const tw = normalizeLink('twitter', '@hashir');
+    expect(tw!.canonicalUrl).toBe('https://x.com/hashir');
+    expect(tw!.handleWithAt).toBe('@hashir');
+  });
+
+  it('formats links for target field constraints', () => {
+    const li = normalizeLink('linkedin', 'linkedin.com/in/hashirsajid/?utm_source=share')!;
+    expect(formatLinkForTarget(li, { inputType: 'url' })).toBe(
+      'https://www.linkedin.com/in/hashirsajid'
+    );
+    expect(formatLinkForTarget(li, { maxLength: 20, label: 'LinkedIn path' })).toBe(
+      'in/hashirsajid'
+    );
+    expect(formatLinkForTarget(li, { placeholder: 'in/username', name: 'Linked_In' })).toBe(
+      'in/hashirsajid'
+    );
+    expect(formatLinkForTarget(li, { placeholder: 'handle', name: 'linkedin_handle' })).toBe(
+      'hashirsajid'
+    );
+
+    const tw = normalizeLink('twitter', 'https://twitter.com/hashir')!;
+    expect(formatLinkForTarget(tw, { maxLength: 16, placeholder: '@handle' })).toBe('@hashir');
+  });
+
+  it('does not treat people names as website URLs', () => {
+    expect(normalizeLink('fullName', 'Hashir Sajid')).toBeNull();
+    expect(normalizeLink('website', 'Hashir Sajid')).toBeNull();
+  });
+
+  it('normalizes email/phone and field-aware profile values', () => {
+    expect(normalizeEmail('  Hashir@Example.COM ')).toBe('hashir@example.com');
+    expect(normalizePhone('+1 (415) 555-0100')).toBe('+14155550100');
+    expect(normalizeProfileValue('email', 'A@B.COM')).toBe('a@b.com');
+    expect(normalizeProfileValue('linkedin', 'linkedin.com/in/x/?utm_source=y')).toBe(
+      'https://www.linkedin.com/in/x'
+    );
+    expect(normalizeProfileValue('website', 'hashir.dev/')).toBe('https://hashir.dev');
+    expect(normalizeProfileValue('custom:note', '  hello   world ')).toBe('hello world');
+  });
+
+  it('falls back under maxlength constraints', () => {
+    const li = normalizeLink('linkedin', 'linkedin.com/in/hashirsajid/?utm_source=share')!;
+    expect(formatLinkForTarget(li, { maxLength: 20, label: 'LinkedIn Profile' })).toBe(
+      'in/hashirsajid'
+    );
+    expect(formatLinkForTarget(li, { maxLength: 8, label: 'LinkedIn' })).toBe('hashirsa');
+  });
+});

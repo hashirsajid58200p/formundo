@@ -71,8 +71,36 @@ test.afterAll(async () => {
 
 test.describe.configure({ mode: 'default' });
 
+/** Accept queued learn candidates via SW (used when a test needs Profile without driving the popup). */
+async function acceptAllPendingReviews(ctx: BrowserContext, extId: string): Promise<number> {
+  const page = await ctx.newPage();
+  try {
+    await page.goto(`chrome-extension://${extId}/options.html`);
+    return await page.evaluate(async () => {
+      const runtime = (
+        globalThis as unknown as {
+          chrome?: { runtime: { sendMessage: (msg: unknown) => Promise<unknown> } };
+        }
+      ).chrome?.runtime;
+      if (!runtime) return 0;
+      const pendingRes = (await runtime.sendMessage({ type: 'GET_PENDING_REVIEWS' })) as {
+        ok: boolean;
+        pending?: Array<{ id: string }>;
+      };
+      if (!pendingRes?.ok || !pendingRes.pending?.length) return 0;
+      const ids = pendingRes.pending.map((p) => p.id);
+      const acceptRes = (await runtime.sendMessage({
+        type: 'ACCEPT_PENDING_REVIEW',
+        ids,
+      })) as { ok: boolean; accepted?: number };
+      return acceptRes?.ok ? (acceptRes.accepted ?? ids.length) : 0;
+    });
+  } finally {
+    await page.close();
+  }
+}
+
 test('B1 [Phases 2 & 5]: submitting a form must not silently write to Profile and must show a review popup', async () => {
-  test.fail(true, 'Phase 0 baseline: profile currently learns silently without a review popup');
   const page = await context.newPage();
   await page.goto(`${baseUrl}/links/b1/source`);
 
@@ -94,7 +122,6 @@ test('B1 [Phases 2 & 5]: submitting a form must not silently write to Profile an
 });
 
 test('B2 [Phases 2 & 3]: long free-text bio textarea (>200 chars) must stay draft-only and never enter Profile', async () => {
-  test.fail(true, 'Phase 0 baseline: bio textarea (>200 chars) currently leaks into Profile');
   const page = await context.newPage();
   await page.goto(`${baseUrl}/jobs/acme/apply/bio-check/step-2`);
 
@@ -104,7 +131,7 @@ test('B2 [Phases 2 & 3]: long free-text bio textarea (>200 chars) must stay draf
 
   const bioEl = page.getByTestId('ms-bio');
   await bioEl.fill(longBio);
-  // Trigger blur/change so current passive learning runs
+  // Trigger blur/change so passive learn path runs (queues pending only when valid)
   await bioEl.blur();
   await page.waitForTimeout(400);
 
@@ -118,7 +145,6 @@ test('B2 [Phases 2 & 3]: long free-text bio textarea (>200 chars) must stay draf
 });
 
 test('B3 [Phase 3]: link fields normalize messy URLs and autofill into target format (full URL, path, handle, maxlength)', async () => {
-  test.fail(true, 'Phase 0 baseline: links are stored raw and not formatted per target field');
   const srcPage = await context.newPage();
   await srcPage.goto(`${baseUrl}/links/b3/source`);
 
@@ -128,8 +154,11 @@ test('B3 [Phase 3]: link fields normalize messy URLs and autofill into target fo
   await srcPage.getByTestId('src-twitter').fill('https://x.com/hashirdev?s=21');
   await srcPage.getByTestId('src-website').fill('hashir.dev/');
   await srcPage.getByTestId('src-submit').click();
-  await srcPage.waitForTimeout(400);
+  await srcPage.waitForTimeout(500);
   await srcPage.close();
+
+  const accepted = await acceptAllPendingReviews(context, extensionId);
+  expect(accepted).toBeGreaterThanOrEqual(4);
 
   const targetPage = await context.newPage();
   await targetPage.goto(`${baseUrl}/links/b3/targets`);
@@ -161,7 +190,6 @@ test('B3 [Phase 3]: link fields normalize messy URLs and autofill into target fo
 });
 
 test('B4 [Phase 4]: two different people in one browser session must separate into distinct profiles', async () => {
-  test.fail(true, 'Phase 0 baseline: only one flat profile exists today; two people merge together');
   const page = await context.newPage();
   await page.goto(`${baseUrl}/two-people`);
 
@@ -172,7 +200,7 @@ test('B4 [Phase 4]: two different people in one browser session must separate in
   await page.getByTestId('tp-github').fill('https://github.com/hashira');
   await page.getByTestId('tp-city').fill('Lahore');
   await page.getByTestId('tp-submit').click();
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(400);
 
   // Person B on the same browser
   await page.getByTestId('tp-name').fill('Sara Ahmed');
@@ -181,21 +209,23 @@ test('B4 [Phase 4]: two different people in one browser session must separate in
   await page.getByTestId('tp-github').fill('https://github.com/saraahmed');
   await page.getByTestId('tp-city').fill('London');
   await page.getByTestId('tp-submit').click();
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(400);
 
-  // Expect multi-profile switcher with at least 2 distinct profiles in Options -> Profile
+  // Expect multi-profile switcher with distinct people (shared context may already have others)
   const optPage = await context.newPage();
   await optPage.goto(`chrome-extension://${extensionId}/options.html`);
   await optPage.getByRole('button', { name: 'Profile', exact: true }).click();
   const profileItems = optPage.locator('[data-testid="dv-profile-list-item"]');
-  await expect(profileItems).toHaveCount(2, { timeout: 2500 });
+  await expect(profileItems.first()).toBeVisible({ timeout: 2500 });
+  expect(await profileItems.count()).toBeGreaterThanOrEqual(2);
+  await expect(profileItems.filter({ hasText: 'Hashir Sajid' })).toHaveCount(1);
+  await expect(profileItems.filter({ hasText: 'Sara Ahmed' })).toHaveCount(1);
 
   await optPage.close();
   await page.close();
 });
 
 test('B5 [Phase 7]: late-rendered field (600ms after load) should trigger Reload Recovery Prompt and restore', async () => {
-  test.fail(true, 'Phase 0 baseline: reload prompt checks only once at 150ms, missing 600ms late fields');
   const page = await context.newPage();
   await page.goto(`${baseUrl}/jobs/acme/apply/step-1?lateMs=600`);
 
@@ -221,7 +251,6 @@ test('B5 [Phase 7]: late-rendered field (600ms after load) should trigger Reload
 });
 
 test('B6 [Phase 7]: SPA pushState step transition should trigger Reload Recovery Prompt for saved step drafts', async () => {
-  test.fail(true, 'Phase 0 baseline: only popstate is observed, not history.pushState SPA transitions');
   const page = await context.newPage();
   await page.goto(`${baseUrl}/jobs/acme/apply/step-2`);
 
@@ -244,7 +273,6 @@ test('B6 [Phase 7]: SPA pushState step transition should trigger Reload Recovery
 });
 
 test('B7 [Phase 7]: custom ARIA combobox dropdown should be captured and restored across reload', async () => {
-  test.fail(true, 'Phase 0 baseline: custom ARIA combobox dropdowns are not tracked or restored');
   const page = await context.newPage();
   await page.goto(`${baseUrl}/jobs/acme/apply/dd-only/step-2`);
 
@@ -267,7 +295,6 @@ test('B7 [Phase 7]: custom ARIA combobox dropdown should be captured and restore
 });
 
 test('B8 [Phase 7]: rapid typing followed immediately by failed submit that clears the form must still preserve the draft', async () => {
-  test.fail(true, 'Phase 0 baseline: no pre-submit flush; JS form clear before 1.2s debounce loses draft');
   const page = await context.newPage();
   await page.goto(`${baseUrl}/jobs/failure/rapid-clear?mode=failed-submit`);
 

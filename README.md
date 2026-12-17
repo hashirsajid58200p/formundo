@@ -9,8 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hashirsajid58200p/Rock-Paper-Scissors/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/release-v1.0.0-225BFF?style=flat-square" alt="Release v1.0.0" /></a>
+  <a href="https://github.com/hashirsajid58200p/formundo"><img src="https://img.shields.io/badge/repo-formundo-225BFF?style=flat-square" alt="formundo repository" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="License MIT" /></a>
+  <img src="https://img.shields.io/badge/version-1.0.0-225BFF?style=flat-square" alt="Version 1.0.0" />
   <img src="https://img.shields.io/badge/Manifest-V3%20(Chrome%20%26%20Firefox)-3D87FF?style=flat-square" alt="Manifest V3" />
   <img src="https://img.shields.io/badge/Network-connect--src%20'none'-111112?style=flat-square" alt="Zero Network Access" />
   <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -30,7 +31,19 @@
 | Vault Explorer (Astryx Light Theme) | Security, Passphrase Lock &amp; Zero-Leak Controls |
 | :---: | :---: |
 | <img src="./docs/screenshots/vault-explorer-light.png" alt="FormUndo Vault Explorer in light theme" /> | <img src="./docs/screenshots/security-lock-dark.png" alt="FormUndo PBKDF2 passphrase vault lock and hard exclusion rules" /> |
-| *Warm cream light theme with full snapshot inspection and one-click copy.* | *Optional PBKDF2-HMAC-SHA256 (310,000 iterations) vault lock &amp; encrypted JSON export.* |
+| *Warm cream light theme with full snapshot inspection and one-click copy.* | *Optional PBKDF2-HMAC-SHA256 (310,000 iterations) vault lock &amp; encrypted JSON export/import.* |
+
+---
+
+## Features
+
+- **Encrypted page drafts** with 1.2s debounce, ~2s max-wait while typing, pre-submit flush, and Pre-Wipe Shield
+- **Reload / SPA recovery** for late-rendered fields, `pushState` step transitions, and ARIA comboboxes
+- **Review-before-save Profile** — learn candidates queue into `pendingReviews`; in-page popup confirms before writing
+- **Multi-person profiles** with email/name identity anchors and Options people switcher
+- **Link normalization** (LinkedIn / GitHub / X / website) on accept + target-aware autofill formats
+- **Local backup export/import** (`formatVersion` 2 & 3) — no `downloads` permission; file picker + confirm replace
+- **Zero network** — Manifest V3 CSP `connect-src 'none'`
 
 ---
 
@@ -45,6 +58,7 @@ Browser crashes, expired SSO sessions, accidental `Ctrl+A` → `Backspace`, and 
 | **Shadow DOM Web Components** | `document.querySelectorAll` cannot see inside open shadow roots (Workday, Greenhouse, Stripe). | Capture-phase `composedPath()[0]` event listeners + recursive `shadowRoot` walker for whole-form matching and restoration. |
 | **Dynamic Regenerated IDs** | Job portals randomize `id="input-4812"` on every reload. | Semantic multi-signal field fingerprinting (`canonicalUrl` + associated `<label>`/`aria-label` + `placeholder` + `name` + Shadow DOM host path + ordinal index). |
 | **Accidental Draft Wipes** | Debounced autosave misses sudden `Ctrl+A` → `Backspace` before the timer fires. | **Pre-Wipe Shield** detects `>35%` text drops on `≥80`-character drafts and freezes an immediate `"pre-wipe"` snapshot before deletion. |
+| **SPA / late DOM / custom dropdowns** | One-shot reload checks and `<input>`-only trackers miss Workday-style flows. | MutationObserver + `history.pushState` hooks, pre-submit flush, and ARIA `role="combobox"` capture/restore. |
 
 ---
 
@@ -52,35 +66,39 @@ Browser crashes, expired SSO sessions, accidental `Ctrl+A` → `Backspace`, and 
 
 ```mermaid
 flowchart LR
-  A["Web Page / SPA / Shadow DOM"] -->|"Capture-phase listeners (composedPath)"| B["formTracker.ts\n1.2s debounce + Pre-Wipe Shield"]
-  B -->|"Hard exclusions"| C["sensitiveGuard.ts\nPasswords, CC/Luhn, OTP, SSN, Tokens"]
-  B -->|"Semantic ID"| D["fingerprint.ts\nLabel + Shadow host + Ordinal"]
-  D -->|"Typed message bridge"| E["background.ts\nMV3 Service Worker"]
-  E -->|"WebCrypto AES-256-GCM\n+ PBKDF2 (310k)"| F["crypto.ts & db.ts\nEncrypted IndexedDB Vault"]
-  F -->|"Decrypt on unlock"| G["TimeMachineOverlay.tsx\nIsolated Shadow DOM &lt;dialog&gt;"]
-  F -->|"Inspect & manage"| H["Popup &amp; Options Explorer\nVault Search, Diff, Security Rules"]
-  G -->|"Native setter + synthetic paste"| I["restoreEngine.ts\nReact &amp; Rich-Text Recovery"]
+  A["Web Page / SPA / Shadow DOM"] -->|"Capture-phase listeners"| B["formTracker.ts\ndebounce + max-wait + Pre-Wipe + submit flush"]
+  B -->|"Hard exclusions"| C["sensitiveGuard.ts"]
+  B -->|"Semantic ID"| D["fingerprint.ts"]
+  D -->|"Typed messages"| E["background.ts"]
+  E -->|"AES-256-GCM + PBKDF2"| F["db.ts IndexedDB v3\nsnapshots · profiles · pendingReviews"]
+  F -->|"Decrypt on unlock"| G["TimeMachineOverlay\nreload · autofill · review popup"]
+  F -->|"Options"| H["Vault Explorer · People · Backup import"]
+  G -->|"Native setter + paste"| I["restoreEngine.ts"]
 ```
+
+Vault schema and migration notes: [docs/data-model.md](./docs/data-model.md). Phase write-ups: [docs/phases/](./docs/phases/).
 
 ---
 
 ## Security &amp; Privacy Architecture
 
 - **Zero Network Access:** Enforced by Manifest V3 CSP (`connect-src 'none'`). Zero telemetry, zero cloud sync, zero external requests.
-- **Encrypted at Rest (IndexedDB):** Every snapshot payload is encrypted locally via WebCrypto **AES-256-GCM** with a unique 96-bit random IV per write.
-- **Optional Passphrase Vault Lock:** Derives the encryption key using **PBKDF2-HMAC-SHA256 (310,000 iterations)** with a random 128-bit salt, re-encrypts the IndexedDB store, and keeps the unlocked session key strictly in ephemeral `storage.session` with configurable auto-lock.
-- **Hard Sensitive-Field Exclusions:** Never captures `password`, `hidden`, `file`, `autocomplete="cc-*"`, OTP/2FA codes, CVV/CVC, Luhn-validated payment card numbers, SSNs, IBANs, private keys, API tokens, or search boxes.
+- **Encrypted at Rest (IndexedDB v3):** Snapshots, profile entries, and pending reviews are AES-256-GCM encrypted with a unique 96-bit IV per write.
+- **Optional Passphrase Vault Lock:** PBKDF2-HMAC-SHA256 (310,000 iterations), random 128-bit salt, verifier blob; session key only in ephemeral `storage.session`.
+- **Review-before-save Profile:** Capture never silently writes the profile; users confirm via `dv-review-popup` or dismiss.
+- **Local backups:** Export/import encrypted JSON (`formatVersion` 3, with v2 import compat). Passphrase backups include salt/iterations/verifier; auto-mode ciphertext only decrypts on the same device.
+- **Hard Sensitive-Field Exclusions:** Never captures passwords, OTP/2FA, payment cards (Luhn), SSN/IBAN, private keys, API tokens, or search boxes.
 
-See [SECURITY.md](./SECURITY.md) for the full security model and vulnerability reporting instructions.
+See [SECURITY.md](./SECURITY.md) for the full model and vulnerability reporting.
 
 ---
 
 ## Tech Stack
 
 - **Extension Framework:** [WXT](https://wxt.dev) (Manifest V3 for Chrome &amp; Firefox)
-- **Language &amp; UI:** Strict TypeScript 5.8, React 19, Isolated Shadow DOM native `<dialog>` overlay, Astryx-inspired Dark &amp; Light themes (`#111112` / `#1F1F22` / `#3D87FF` &amp; `#F8F4ED` / `#FFFFFF` / `#225BFF`)
-- **Crypto &amp; Storage:** WebCrypto API (`AES-256-GCM`, `PBKDF2`), IndexedDB, `storage.local` / `storage.session`
-- **Testing:** Vitest + `happy-dom` + `fake-indexeddb` (28 unit tests across 6 suites) &amp; Playwright Chromium MV3 (real-browser E2E)
+- **Language &amp; UI:** Strict TypeScript 5.8, React 19, isolated Shadow DOM overlay, Astryx-inspired Dark &amp; Light themes
+- **Crypto &amp; Storage:** WebCrypto (`AES-256-GCM`, `PBKDF2`), IndexedDB v3, `storage.local` / `storage.session`
+- **Testing:** Vitest + `happy-dom` + `fake-indexeddb` (61 unit tests) &amp; Playwright Chromium MV3 (15 E2E tests, baseline B1–B9)
 
 ---
 
@@ -107,7 +125,7 @@ npm run test:e2e
 ```
 
 ### Load Unpacked in Chrome / Brave / Edge
-1. Run `npm run build` (or download the Chrome MV3 zip from [Releases](https://github.com/hashirsajid58200p/Rock-Paper-Scissors/releases)).
+1. Run `npm run build` (or download a Chrome MV3 zip from [Releases](https://github.com/hashirsajid58200p/formundo/releases) when published).
 2. Open `chrome://extensions` and enable **Developer mode**.
 3. Click **Load unpacked** and select `.output/chrome-mv3`.
 4. Press `Alt+Shift+R` on any page with saved drafts to open the FormUndo drawer.
@@ -121,35 +139,41 @@ npm run test:e2e
 ## Project Structure
 
 ```text
-├── docs/screenshots/               # Live Chromium MV3 screenshots (Dark/Light Explorer, Drawer, Lock)
-├── public/icons/                   # Vector logo.svg + 16, 32, 48, 128px PNG icons
+├── docs/
+│   ├── data-model.md               # IndexedDB v3 schema, migration, backup format
+│   ├── phases/                     # Phase 0–8 implementation notes
+│   └── screenshots/                # Live Chromium MV3 screenshots
+├── public/icons/                   # logo.svg + 16–128px PNG icons
 ├── src/
 │   ├── core/
-│   │   ├── types.ts                # Core domain & encrypted record interfaces
-│   │   ├── sensitiveGuard.ts       # Hard exclusion rules + Luhn/SSN/IBAN/secret checks
-│   │   ├── fingerprint.ts          # Semantic dynamic-ID-proof fingerprinting + Shadow DOM walker
-│   │   ├── crypto.ts               # WebCrypto AES-256-GCM + PBKDF2 (310k) verifier
-│   │   ├── db.ts                   # Encrypted IndexedDB store + retention GC + re-encryption
-│   │   ├── restoreEngine.ts        # React native setter + synthetic paste + batch restore
-│   │   ├── storage.ts              # Settings, domain denylist/pause, session lock lifecycle
-│   │   ├── messages.ts             # Strictly typed extension message protocol
-│   │   └── diff.ts                 # Word-level LCS diff utility
+│   │   ├── types.ts                # Domain + encrypted record interfaces
+│   │   ├── sensitiveGuard.ts       # Hard exclusions + Luhn/SSN/IBAN/secret checks
+│   │   ├── fingerprint.ts          # Semantic fingerprinting + Shadow DOM walker
+│   │   ├── crypto.ts               # AES-256-GCM + PBKDF2 verifier
+│   │   ├── db.ts                   # IndexedDB v3 vault (snapshots, profiles, pending)
+│   │   ├── backup.ts               # Parse/normalize backup JSON v2/v3
+│   │   ├── normalizer.ts           # Link/email/phone normalize + target format
+│   │   ├── semanticClassifier.ts   # Field classification + profile suggestions
+│   │   ├── restoreEngine.ts        # React setter + paste + combobox restore
+│   │   ├── storage.ts              # Config, lock lifecycle, backup key meta
+│   │   ├── messages.ts             # Typed extension message protocol
+│   │   └── diff.ts                 # Word-level LCS diff
 │   ├── capture/
-│   │   └── formTracker.ts          # Capture-phase tracker, 1.2s debounce, Pre-Wipe Shield, pagehide flush
+│   │   └── formTracker.ts          # Debounce, max-wait, Pre-Wipe, submit flush, combobox
 │   ├── ui/
-│   │   ├── theme.css               # Astryx-inspired Light & Dark design tokens
-│   │   ├── Icons.tsx               # FormUndo logo + monochrome SVG icon set
-│   │   └── TimeMachineOverlay.tsx  # Shadow DOM native <dialog> timeline recovery drawer
+│   │   ├── theme.css               # Light & Dark design tokens
+│   │   ├── Icons.tsx
+│   │   └── TimeMachineOverlay.tsx  # Drawer, reload/autofill prompts, review popup
 │   └── entrypoints/
-│       ├── background.ts           # MV3 service worker: DB bridge, context menu, badge, retention alarm
-│       ├── capture.content.ts      # Content script + Shadow DOM UI host
-│       ├── popup/                  # Quick-recovery popup with theme toggle
-│       └── options/                # Full responsive Vault Explorer, Security Lock & Rules dashboard
+│       ├── background.ts           # SW: DB bridge, badge, backup import/export
+│       ├── capture.content.ts      # Content script + SPA/late-DOM hooks
+│       ├── popup/
+│       └── options/                # Vault Explorer, People, Security, backup import
 ├── tests/
-│   ├── unit/                       # Vitest suites (guardrails, crypto, DB, fingerprint, tracker, restore)
-│   └── e2e/                        # Playwright real-browser MV3 tests + React/ShadowDOM/RichText fixtures
-├── LICENSE                         # MIT License
-└── SECURITY.md                     # Local-first security guarantees & reporting policy
+│   ├── unit/
+│   └── e2e/                        # Playwright MV3 + job/link/profile fixtures
+├── LICENSE
+└── SECURITY.md
 ```
 
 ---

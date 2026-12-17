@@ -33,6 +33,8 @@ describe('semanticClassifier', () => {
     expect(tokenizeSignal('applicantFirstName')).toEqual(['applicant', 'first', 'name']);
     expect(tokenizeSignal('userProfile[given-name]')).toEqual(['user', 'profile', 'given', 'name']);
     expect(tokenizeSignal('Enter your Email Address *')).toEqual(['email', 'address']);
+    expect(tokenizeSignal('Linked_In')).toEqual(['linkedin']);
+    expect(tokenizeSignal('linked in profile')).toEqual(['linkedin', 'profile']);
   });
 
   it('classifies inconsistent naming variations into canonical profile keys', () => {
@@ -46,6 +48,17 @@ describe('semanticClassifier', () => {
       { attrs: { name: 'mobile_num', type: 'tel' }, expected: 'phone' },
       { attrs: { name: 'company_name' }, expected: 'company' },
       { attrs: { name: 'codeProfile', placeholder: 'GitHub URL' }, expected: 'github' },
+      { attrs: { name: 'Linked_In', placeholder: 'in/username' }, label: 'Linked_In', expected: 'linkedin' },
+      {
+        attrs: {
+          name: 'profile_url',
+          type: 'url',
+          placeholder: 'https://github.com/username',
+        },
+        label: 'Profile URL',
+        expected: 'github',
+      },
+      { attrs: { name: 'x_handle', placeholder: '@handle' }, label: 'X Handle', expected: 'twitter' },
       { attrs: { name: 'nation' }, label: 'Country / Region', expected: 'country' },
     ];
 
@@ -197,5 +210,12 @@ describe('semanticClassifier', () => {
     expect(isValidProfileValue('phone', '123')).toBe(false);
     expect(isValidProfileValue('firstName', '4111 1111 1111 1111')).toBe(false);
     expect(isValidProfileValue('custom:discord_handle', 'hashir#42', true)).toBe(true);
+    expect(isValidProfileValue('bio', 'Short blurb under two hundred chars.')).toBe(true);
+    expect(
+      isValidProfileValue(
+        'bio',
+        'I have spent the last eight years building distributed systems, local-first browser extensions, encrypted storage engines, and developer tooling across TypeScript, Rust, and WebCrypto. I enjoy collaborating closely with product teams on resilient UX.'
+      )
+    ).toBe(false);
   });
 });

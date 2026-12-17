@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { computeWordDiff, formatRelativeTime } from '@/core/diff';
 import type { ProfileSuggestion } from '@/core/semanticClassifier';
-import type { FieldSnapshot, FormSnapshot } from '@/core/types';
+import type { FieldSnapshot, FormSnapshot, PendingReviewEntry } from '@/core/types';
 import {
   CloseIcon,
   CopyIcon,
   LockIcon,
   RestoreIcon,
   ShieldIcon,
+  UserIcon,
   VaultLogoIcon,
 } from './Icons';
 import {
@@ -229,6 +230,54 @@ dialog.dv-dialog::backdrop {
 }
 .dv-reload-actions .dv-btn-brand {
   flex: 1;
+}
+.dv-review-popup {
+  position: fixed;
+  right: 16px;
+  bottom: 60px;
+  z-index: 2147483646;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  max-height: min(420px, calc(100vh - 80px));
+  background: var(--dv-surface);
+  color: var(--dv-text);
+  border: 1px solid var(--dv-border-strong);
+  border-radius: var(--dv-radius-lg);
+  padding: 12px 14px;
+  box-shadow: var(--dv-shadow-lg);
+  font-family: var(--dv-font);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+.dv-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  padding-right: 2px;
+}
+.dv-review-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--dv-border);
+  border-radius: var(--dv-radius-md);
+  background: var(--dv-bg);
+}
+.dv-review-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dv-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.dv-review-value {
+  font-size: 13px;
+  color: var(--dv-text);
+  word-break: break-word;
 }
 ${INLINE_POPOVER_STYLES}
 `;
@@ -604,7 +653,9 @@ export interface OverlayController {
   setFocusedField: (target: InlineFieldTarget | null) => void;
   showReloadPrompt: (count: number, updatedAt: number) => void;
   showAutofillPrompt: (count: number) => void;
+  showReviewPopup: (items: PendingReviewEntry[]) => void;
   dismissReloadPrompt: () => void;
+  dismissReviewPopup: () => void;
   reloadDrafts: () => void;
 }
 
@@ -620,6 +671,8 @@ export interface ContentOverlayHostProps {
   onRestoreField: (snapshot: FieldSnapshot) => Promise<string>;
   onFillProfileField: (element: Element, suggestion: ProfileSuggestion) => Promise<string>;
   onAutofillProfile: () => Promise<string>;
+  onAcceptPendingReviews: (ids: string[]) => Promise<string>;
+  onDismissPendingReviews: (ids: string[]) => Promise<void>;
   onUnlock: (passphrase: string) => Promise<boolean>;
 }
 
@@ -634,6 +687,8 @@ export function ContentOverlayHost({
   onRestoreField,
   onFillProfileField,
   onAutofillProfile,
+  onAcceptPendingReviews,
+  onDismissPendingReviews,
   onUnlock,
 }: ContentOverlayHostProps): React.ReactElement {
   const [open, setOpen] = useState(false);
@@ -646,6 +701,7 @@ export function ContentOverlayHost({
   const [showInlineTrigger, setShowInlineTrigger] = useState(true);
   const [focusedField, setFocusedField] = useState<InlineFieldTarget | null>(null);
   const [promptBanner, setPromptBanner] = useState<PromptBannerState | null>(null);
+  const [reviewItems, setReviewItems] = useState<PendingReviewEntry[] | null>(null);
   const [reloadBusy, setReloadBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; amber?: boolean; fieldKey?: string } | null>(
     null
@@ -696,7 +752,15 @@ export function ContentOverlayHost({
       showAutofillPrompt: (count) => {
         if (count > 0) setPromptBanner({ mode: 'profile', count });
       },
+      showReviewPopup: (items) => {
+        if (items.length > 0) {
+          setReviewItems(items);
+          setPromptBanner(null);
+          setFocusedField(null);
+        }
+      },
       dismissReloadPrompt: () => setPromptBanner(null),
+      dismissReviewPopup: () => setReviewItems(null),
       reloadDrafts: () => {
         setPromptBanner(null);
         setFocusedField(null);
@@ -771,6 +835,31 @@ export function ContentOverlayHost({
     }
   };
 
+  const handleAcceptReviews = async () => {
+    if (reloadBusy || !reviewItems?.length) return;
+    setReloadBusy(true);
+    try {
+      const ids = reviewItems.map((item) => item.id);
+      const msg = await onAcceptPendingReviews(ids);
+      setReviewItems(null);
+      triggerToastRef.current(msg);
+    } finally {
+      setReloadBusy(false);
+    }
+  };
+
+  const handleDismissReviews = async (discard: boolean) => {
+    if (!reviewItems?.length) {
+      setReviewItems(null);
+      return;
+    }
+    const ids = reviewItems.map((item) => item.id);
+    setReviewItems(null);
+    if (discard) {
+      await onDismissPendingReviews(ids);
+    }
+  };
+
   return (
     <div>
       {showInlineTrigger && !open && !locked ? (
@@ -789,7 +878,64 @@ export function ContentOverlayHost({
         />
       ) : null}
 
-      {promptBanner && !open && !toast && !locked ? (
+      {reviewItems && reviewItems.length > 0 && !open && !locked ? (
+        <div
+          className="dv-review-popup"
+          data-testid="dv-review-popup"
+          role="dialog"
+          aria-label="Review profile suggestions"
+        >
+          <div className="dv-reload-head">
+            <span className="dv-reload-title">
+              <UserIcon size={18} />
+              <span>Save to Profile?</span>
+            </span>
+            <button
+              type="button"
+              className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+              aria-label="Dismiss review popup"
+              onClick={() => void handleDismissReviews(false)}
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+          <div className="dv-meta">
+            {reviewItems.length}{' '}
+            {reviewItems.length === 1 ? 'suggestion' : 'suggestions'} ready for review — nothing is
+            saved until you confirm.
+          </div>
+          <div className="dv-review-list">
+            {reviewItems.map((item) => (
+              <div key={item.id} className="dv-review-row">
+                <span className="dv-review-label">{item.label || item.fieldKey}</span>
+                <span className="dv-review-value">
+                  {item.value.length > 120 ? `${item.value.slice(0, 117)}…` : item.value}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="dv-reload-actions">
+            <button
+              type="button"
+              className="dv-btn dv-btn-brand dv-btn-sm"
+              disabled={reloadBusy}
+              onClick={() => void handleAcceptReviews()}
+            >
+              <span>{reloadBusy ? 'Saving…' : 'Save to Profile'}</span>
+            </button>
+            <button
+              type="button"
+              className="dv-btn dv-btn-sm"
+              disabled={reloadBusy}
+              onClick={() => void handleDismissReviews(true)}
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {promptBanner && !open && !toast && !locked && !reviewItems ? (
         promptBanner.mode === 'draft' ? (
           <div
             className="dv-reload-prompt"

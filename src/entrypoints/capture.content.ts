@@ -32,6 +32,7 @@ import type {
   FieldSnapshot,
   FormSnapshot,
   LearnProfileItem,
+  PendingReviewEntry,
   ProfileFieldEntry,
   VaultConfig,
 } from '@/core/types';
@@ -70,7 +71,8 @@ export default defineContentScript({
     let cachedProfile: ProfileFieldEntry[] | null = null;
     let activeInlineElement: Element | null = null;
     let reloadTimer: ReturnType<typeof setTimeout> | null = null;
-    const promptedUrls = new Set<string>();
+    const reloadPromptedUrls = new Set<string>();
+    const autofillPromptedUrls = new Set<string>();
     const learnedThisPage = new Map<string, string>();
 
     const loadConfig = async (): Promise<VaultConfig> => {
@@ -170,69 +172,107 @@ export default defineContentScript({
       };
     };
 
-    const sendLearnItems = async (items: LearnProfileItem[]): Promise<void> => {
-      if (items.length === 0) return;
+    /** Serialize learn queues so submit popup waits for in-flight blur/change queues (discord race). */
+    let learnQueueChain: Promise<unknown> = Promise.resolve();
+
+    const sendLearnItems = async (items: LearnProfileItem[]): Promise<number> => {
+      if (items.length === 0 || suppressProfileLearn > 0) return 0;
       for (const item of items) {
         learnedThisPage.set(item.fieldKey, item.value);
       }
+      const run = async (): Promise<number> => {
+        try {
+          // Phase 2: queue for review instead of silently writing into the active profile.
+          const res = await sendBackgroundMessage<
+            Extract<BackgroundResponse, { ok: true; queued: number }>
+          >({
+            type: 'QUEUE_PENDING_REVIEW',
+            fullUrl: window.location.href,
+            items,
+          });
+          return res.ok ? res.queued : 0;
+        } catch {
+          // Ignore invalidated worker
+          return 0;
+        }
+      };
+      const pending = learnQueueChain.then(run, run);
+      learnQueueChain = pending.then(
+        () => undefined,
+        () => undefined
+      );
+      return pending;
+    };
+
+    /** Phase 5: show in-page review popup when pending candidates exist (submit even if blur already queued). */
+    const showPendingReviewPopup = async (): Promise<void> => {
+      if (suppressProfileLearn > 0 || !config.autoLearnProfile) return;
+      // Wait for blur/change queues that started before submit (e.g. last field focusout).
+      await learnQueueChain;
       try {
         const res = await sendBackgroundMessage<
-          Extract<BackgroundResponse, { ok: true; learned: number }>
-        >({
-          type: 'LEARN_PROFILE_FIELDS',
-          fullUrl: window.location.href,
-          items,
-        });
-        if (res.ok && res.learned > 0) {
-          cachedProfile = null;
+          Extract<BackgroundResponse, { ok: true; pending: PendingReviewEntry[] }>
+        >({ type: 'GET_PENDING_REVIEWS' });
+        if (res.ok && !res.locked && res.pending.length > 0) {
+          controller?.showReviewPopup(res.pending);
         }
       } catch {
         // Ignore invalidated worker
       }
     };
 
-    const scheduleReloadPromptCheck = () => {
+    const runReloadPromptCheck = async (): Promise<void> => {
+      if (!canCaptureCurrentPage()) return;
+      const { canonicalUrl } = getCanonicalUrl(window.location.href);
+
+      const drafts = cachedDrafts ?? (await loadPageDrafts());
+
+      // Priority 1: Saved Page Drafts for empty fields (crash/reload recovery).
+      // Keep this independent of autofill prompts so late-mounted fields (B5) can still win.
+      if (drafts && !drafts.locked && drafts.form?.fields.length) {
+        const allElements = collectTrackableElements(document);
+        let emptyMatches = 0;
+        for (const field of drafts.form.fields) {
+          const match = findMatchingElement(field, document, window.location.href, allElements);
+          if (match && extractElementValue(match).value.trim() === '') {
+            emptyMatches += 1;
+          }
+        }
+
+        if (emptyMatches > 0) {
+          if (!reloadPromptedUrls.has(canonicalUrl)) {
+            reloadPromptedUrls.add(canonicalUrl);
+            controller?.dismissReviewPopup();
+            controller?.showReloadPrompt(emptyMatches, drafts.form.updatedAt);
+          }
+          return;
+        }
+      }
+
+      // Priority 2: Cross-site Profile Autofill when >= 2 empty fields match
+      if (
+        config.enableProfileAutofill &&
+        !drafts?.locked &&
+        !reloadPromptedUrls.has(canonicalUrl) &&
+        !autofillPromptedUrls.has(canonicalUrl)
+      ) {
+        const profile = cachedProfile ?? (await loadProfile());
+        if (profile.length > 0) {
+          const matches = findAutofillTargets(profile, document, config.exclusions);
+          if (matches.length >= 2) {
+            autofillPromptedUrls.add(canonicalUrl);
+            controller?.showAutofillPrompt(matches.length);
+          }
+        }
+      }
+    };
+
+    const scheduleReloadPromptCheck = (delayMs = 150) => {
       if (reloadTimer) clearTimeout(reloadTimer);
       reloadTimer = setTimeout(() => {
         reloadTimer = null;
-        void (async () => {
-          if (!canCaptureCurrentPage()) return;
-          const { canonicalUrl } = getCanonicalUrl(window.location.href);
-          if (promptedUrls.has(canonicalUrl)) return;
-
-          const drafts = cachedDrafts ?? (await loadPageDrafts());
-
-          // Priority 1: Saved Page Drafts for empty fields (crash/reload recovery)
-          if (drafts && !drafts.locked && drafts.form?.fields.length) {
-            const allElements = collectTrackableElements(document);
-            let emptyMatches = 0;
-            for (const field of drafts.form.fields) {
-              const match = findMatchingElement(field, document, window.location.href, allElements);
-              if (match && extractElementValue(match).value.trim() === '') {
-                emptyMatches += 1;
-              }
-            }
-
-            if (emptyMatches > 0) {
-              promptedUrls.add(canonicalUrl);
-              controller?.showReloadPrompt(emptyMatches, drafts.form.updatedAt);
-              return;
-            }
-          }
-
-          // Priority 2: Cross-site Profile Autofill when >= 2 empty fields match
-          if (config.enableProfileAutofill && !drafts?.locked) {
-            const profile = cachedProfile ?? (await loadProfile());
-            if (profile.length > 0) {
-              const matches = findAutofillTargets(profile, document, config.exclusions);
-              if (matches.length >= 2) {
-                promptedUrls.add(canonicalUrl);
-                controller?.showAutofillPrompt(matches.length);
-              }
-            }
-          }
-        })();
-      }, 150);
+        void runReloadPromptCheck();
+      }, delayMs);
     };
 
     const tracker = new FormTracker({
@@ -354,6 +394,37 @@ export default defineContentScript({
         : 'No empty matching fields on this page';
     };
 
+    const handleAcceptPendingReviews = async (ids: string[]): Promise<string> => {
+      if (ids.length === 0) return 'Nothing to save';
+      try {
+        const res = await sendBackgroundMessage<
+          Extract<BackgroundResponse, { ok: true; accepted: number }>
+        >({
+          type: 'ACCEPT_PENDING_REVIEW',
+          ids,
+        });
+        cachedProfile = null;
+        if (res.ok && res.accepted > 0) {
+          return `Saved ${res.accepted} ${res.accepted === 1 ? 'field' : 'fields'} to Profile`;
+        }
+        return 'Nothing saved to Profile';
+      } catch {
+        return 'Could not save suggestions';
+      }
+    };
+
+    const handleDismissPendingReviews = async (ids: string[]): Promise<void> => {
+      if (ids.length === 0) return;
+      try {
+        await sendBackgroundMessage<Extract<BackgroundResponse, { ok: true; dismissed: number }>>({
+          type: 'DISMISS_PENDING_REVIEW',
+          ids,
+        });
+      } catch {
+        // Ignore invalidated worker
+      }
+    };
+
     const handleUnlock = async (passphrase: string): Promise<boolean> => {
       const res = await sendBackgroundMessage<
         Extract<BackgroundResponse, { ok: true; unlocked: boolean }>
@@ -392,6 +463,8 @@ export default defineContentScript({
         onRestoreField: handleRestoreField,
         onFillProfileField: handleFillProfileField,
         onAutofillProfile: handleAutofillProfile,
+        onAcceptPendingReviews: handleAcceptPendingReviews,
+        onDismissPendingReviews: handleDismissPendingReviews,
         onUnlock: handleUnlock,
       })
     );
@@ -505,9 +578,9 @@ export default defineContentScript({
     window.addEventListener('focusout', onLearnFieldEvent, true);
     window.addEventListener('change', onLearnFieldEvent, true);
 
-    // Passive profile batch learning on form submit
+    // Passive profile batch learning on form submit → pending review queue + Phase 5 popup
     const onSubmit = (ev: Event) => {
-      if (!config.autoLearnProfile || !canCaptureCurrentPage()) return;
+      if (suppressProfileLearn > 0 || !config.autoLearnProfile || !canCaptureCurrentPage()) return;
       const target = ev.target;
       const root: Document | Element = target instanceof HTMLFormElement ? target : document;
       const elements =
@@ -520,9 +593,13 @@ export default defineContentScript({
         const item = buildLearnItem(el, true);
         if (item) items.push(item);
       }
-      if (items.length > 0) {
-        void sendLearnItems(items);
-      }
+      void (async () => {
+        if (items.length > 0) {
+          await sendLearnItems(items);
+        }
+        // Show popup whenever anything is pending (blur may have queued already; submit queues 0).
+        await showPendingReviewPopup();
+      })();
     };
     window.addEventListener('submit', onSubmit, true);
 
@@ -547,17 +624,22 @@ export default defineContentScript({
     };
     window.addEventListener('keydown', onKeyDown, true);
 
-    // Track SPA navigation changes (history push/pop)
+    // Track SPA navigation changes (history push/pop/replace + hash)
     let lastHref = window.location.href;
     const onLocationChange = () => {
       if (window.location.href !== lastHref) {
         lastHref = window.location.href;
         cachedDrafts = null;
+        cachedProfile = null;
         activeInlineElement = null;
         learnedThisPage.clear();
+        reloadPromptedUrls.clear();
+        autofillPromptedUrls.clear();
         syncTrackerActive();
         controller?.reloadDrafts();
-        scheduleReloadPromptCheck();
+        scheduleReloadPromptCheck(150);
+        // Follow-up for SPA views that paint fields just after the history update.
+        setTimeout(() => void runReloadPromptCheck(), 400);
         void (async () => {
           try {
             await sendBackgroundMessage({
@@ -571,6 +653,35 @@ export default defineContentScript({
       }
     };
     window.addEventListener('popstate', onLocationChange);
+    window.addEventListener('hashchange', onLocationChange);
+
+    // Phase 7: patch pushState/replaceState so SPA step transitions re-check drafts (B6)
+    const historyObj = window.history;
+    const originalPushState = historyObj.pushState.bind(historyObj);
+    const originalReplaceState = historyObj.replaceState.bind(historyObj);
+    historyObj.pushState = ((data: unknown, unused: string, url?: string | URL | null) => {
+      originalPushState(data, unused, url);
+      onLocationChange();
+    }) as History['pushState'];
+    historyObj.replaceState = ((data: unknown, unused: string, url?: string | URL | null) => {
+      originalReplaceState(data, unused, url);
+      onLocationChange();
+    }) as History['replaceState'];
+
+    // Phase 7: late-rendered fields (B5) — re-run recovery check when DOM grows
+    const mutationObserver = new MutationObserver(() => {
+      cachedDrafts = null;
+      scheduleReloadPromptCheck(120);
+    });
+    mutationObserver.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    });
+    // Dedicated late-field pass (fixtures mount ~600ms after load).
+    setTimeout(() => {
+      cachedDrafts = null;
+      void runReloadPromptCheck();
+    }, 750);
 
     // React to config updates
     const onStorageChange = () => {
@@ -610,7 +721,7 @@ export default defineContentScript({
               return;
             }
             case 'RESTORE_PAGE': {
-              const result = await tracker.runSuppressedAsync(() =>
+              const result = await runSuppressedFillAsync(() =>
                 restoreFormSnapshots(req.snapshots, document, window.location.href, {
                   rules: config.exclusions,
                   highlight: true,
@@ -630,7 +741,7 @@ export default defineContentScript({
               return;
             }
             case 'RESTORE_SINGLE': {
-              const result = await tracker.runSuppressedAsync(() =>
+              const result = await runSuppressedFillAsync(() =>
                 restoreFormSnapshots([req.snapshot], document, window.location.href, {
                   rules: config.exclusions,
                   highlight: true,
@@ -653,7 +764,7 @@ export default defineContentScript({
               return;
             }
             case 'AUTOFILL_PROFILE': {
-              const res = await tracker.runSuppressedAsync(() =>
+              const res = await runSuppressedFillAsync(() =>
                 autofillFromProfile(req.fields, document, {
                   rules: config.exclusions,
                   highlight: true,
@@ -685,6 +796,9 @@ export default defineContentScript({
 
     ctx.onInvalidated(() => {
       if (reloadTimer) clearTimeout(reloadTimer);
+      mutationObserver.disconnect();
+      historyObj.pushState = originalPushState;
+      historyObj.replaceState = originalReplaceState;
       tracker.destroy();
       window.removeEventListener('focusin', onFocusIn, true);
       window.removeEventListener('focusout', onLearnFieldEvent, true);
@@ -693,6 +807,7 @@ export default defineContentScript({
       window.removeEventListener('input', onInlineInput, true);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('popstate', onLocationChange);
+      window.removeEventListener('hashchange', onLocationChange);
       browser.storage.onChanged.removeListener(onStorageChange);
       browser.runtime.onMessage.removeListener(onMessage);
       reactRoot?.unmount();

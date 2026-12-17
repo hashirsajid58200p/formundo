@@ -281,6 +281,43 @@ test('learns personal profile from Site A and dynamically autofills differently-
   const consoleErrors: string[] = [];
   pageA.on('pageerror', (err) => consoleErrors.push(err.message));
 
+  // Isolate from earlier serial tests (pending queue + extra people profiles).
+  await pageA.goto(`chrome-extension://${extensionId}/options.html`);
+  await pageA.evaluate(async () => {
+    const runtime = (
+      globalThis as unknown as {
+        chrome?: { runtime: { sendMessage: (msg: unknown) => Promise<unknown> } };
+      }
+    ).chrome?.runtime;
+    if (!runtime) return;
+    const pendingRes = (await runtime.sendMessage({ type: 'GET_PENDING_REVIEWS' })) as {
+      ok: boolean;
+      pending?: Array<{ id: string }>;
+    };
+    if (pendingRes?.ok && pendingRes.pending?.length) {
+      await runtime.sendMessage({
+        type: 'DISMISS_PENDING_REVIEW',
+        ids: pendingRes.pending.map((p) => p.id),
+      });
+    }
+    const listRes = (await runtime.sendMessage({ type: 'LIST_PROFILES' })) as {
+      ok: boolean;
+      profiles?: Array<{ id: string }>;
+      activeProfileId?: string | null;
+    };
+    const profiles = listRes.profiles ?? [];
+    const keepId = listRes.activeProfileId ?? profiles[0]?.id;
+    for (const profile of profiles) {
+      if (keepId && profile.id !== keepId) {
+        await runtime.sendMessage({ type: 'DELETE_PROFILE', profileId: profile.id });
+      }
+    }
+    if (keepId) {
+      await runtime.sendMessage({ type: 'SET_ACTIVE_PROFILE', profileId: keepId });
+    }
+    await runtime.sendMessage({ type: 'CLEAR_PROFILE' });
+  });
+
   // 1. Fill Site A (snake_case fields + country + custom Discord Handle) and submit
   await pageA.goto(`${baseUrl}/profile-a`);
   await pageA.getByTestId('a-first').fill('Hashir');
@@ -290,7 +327,12 @@ test('learns personal profile from Site A and dynamically autofills differently-
   await pageA.getByTestId('a-country').selectOption('pakistan');
   await pageA.getByTestId('a-discord').fill('hashir#42');
   await pageA.getByTestId('a-submit').click();
-  await pageA.waitForTimeout(400);
+  // Phase 5: confirm via in-page review popup (Save to Profile).
+  const reviewPopup = pageA.locator('[data-formundo-ui="true"]').getByTestId('dv-review-popup');
+  await expect(reviewPopup).toBeVisible({ timeout: 2500 });
+  await expect(reviewPopup).toContainText(/suggestions? ready for review/);
+  await reviewPopup.getByRole('button', { name: 'Save to Profile' }).click();
+  await expect(reviewPopup).toBeHidden({ timeout: 2500 });
   await pageA.close();
 
   // 2. Open brand-new Site B with completely different field names (camelCase, ISO select, custom synonym)

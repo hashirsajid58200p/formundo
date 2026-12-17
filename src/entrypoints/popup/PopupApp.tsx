@@ -18,17 +18,21 @@ import type {
   VaultStats,
 } from '@/core/types';
 import {
+  BrandMark,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
   CopyIcon,
+  DiscordIcon,
+  GitHubIcon,
   HistoryIcon,
   LockIcon,
   RestoreIcon,
   SettingsIcon,
+  SUPPORT_LINKS,
   UserIcon,
-  VaultLogoIcon,
+  XIcon,
 } from '@/ui/Icons';
 
 function formatSessionLabel(canonicalUrl: string, fallbackTitle: string): string {
@@ -331,7 +335,7 @@ export function PopupApp(): React.ReactElement {
     <div className="popup-shell">
       <header className="popup-header">
         <div className="popup-brand">
-          <VaultLogoIcon size={20} />
+          <BrandMark size={22} />
           <h1>FormUndo</h1>
         </div>
         <div className="popup-actions">
@@ -399,6 +403,16 @@ export function PopupApp(): React.ReactElement {
           <div className="popup-empty">Loading drafts…</div>
         ) : lockState.locked ? (
           <form onSubmit={handleUnlock} className="popup-lock-form">
+            <div className="popup-mascot-row">
+              <img
+                src="/icons/mascot-security.png"
+                alt=""
+                width={38}
+                height={38}
+                className="popup-mascot-img"
+              />
+              <span className="popup-empty">Vault is locked</span>
+            </div>
             <input
               type="password"
               className="dv-input"
@@ -486,15 +500,26 @@ export function PopupApp(): React.ReactElement {
           </>
         ) : (
           <>
-            <div className="popup-empty">
-              {!canonicalUrl
-                ? 'Open a webpage to capture drafts'
-                : isBlocked
-                  ? 'Blocked on this site'
-                  : isPaused
-                    ? 'Paused on this site'
+            {canonicalUrl && isPaused && !isBlocked ? (
+              <div className="popup-mascot-row">
+                <img
+                  src="/icons/mascot-sleeping.png"
+                  alt=""
+                  width={34}
+                  height={34}
+                  className="popup-mascot-img"
+                />
+                <span className="popup-empty">Paused on this site</span>
+              </div>
+            ) : (
+              <div className="popup-empty">
+                {!canonicalUrl
+                  ? 'Open a webpage to capture drafts'
+                  : isBlocked
+                    ? 'Blocked on this site'
                     : 'Saving automatically as you type'}
-            </div>
+              </div>
+            )}
             {canonicalUrl && !isBlocked && profileFields.length > 0 ? (
               <button
                 type="button"
@@ -600,7 +625,7 @@ export function PopupApp(): React.ReactElement {
         </section>
       ) : null}
 
-      <footer className="popup-footer">
+      <div className="popup-footer">
         <span className="popup-footer-meta">
           {stats
             ? `${stats.totalSnapshots} ${stats.totalSnapshots === 1 ? 'draft' : 'drafts'} · ${formatBytes(stats.estimatedBytes)}`
@@ -609,6 +634,64 @@ export function PopupApp(): React.ReactElement {
         <button type="button" className="popup-link-btn" onClick={openExplorer}>
           All drafts
         </button>
+      </div>
+
+      <footer className="popup-support-footer" aria-label="Support and social links">
+        <a
+          href={SUPPORT_LINKS.patreon}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="tip-banner-link"
+          aria-label="Tip me — Support on Patreon"
+          data-testid="link-patreon"
+        >
+          <img
+            src="/icons/tip-patreon-banner.png"
+            alt="Tip me — Support on Patreon"
+            width={920}
+            height={200}
+            className="tip-banner-img"
+          />
+        </a>
+
+        <div className="follow-row">
+          <span className="follow-label">Follow for more</span>
+          <div className="follow-links">
+            <a
+              href={SUPPORT_LINKS.x}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="social-icon-link social-x"
+              aria-label="Follow on X"
+              title="X (@hs58200p)"
+              data-testid="link-x"
+            >
+              <XIcon size={13} />
+            </a>
+            <a
+              href={SUPPORT_LINKS.discord}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="social-icon-link social-discord"
+              aria-label="Connect on Discord"
+              title="Discord"
+              data-testid="link-discord"
+            >
+              <DiscordIcon size={14} />
+            </a>
+            <a
+              href={SUPPORT_LINKS.github}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="social-icon-link social-github"
+              aria-label="Follow on GitHub"
+              title="GitHub"
+              data-testid="link-github"
+            >
+              <GitHubIcon size={14} />
+            </a>
+          </div>
+        </div>
       </footer>
     </div>
   );

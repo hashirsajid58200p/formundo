@@ -163,6 +163,7 @@ export interface ProfileFieldPayload {
   values: ProfileValueEntry[];
 }
 
+/** @deprecated Legacy v2 flat profile row — retained for migration/export compat. */
 export interface EncryptedProfileRecord {
   fieldKey: string;
   category: ProfileCategory;
@@ -171,7 +172,33 @@ export interface EncryptedProfileRecord {
   encrypted: EncryptedPayload;
 }
 
+export interface ProfileRecord {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  createdAt: number;
+  updatedAt: number;
+  /** Normalized email used to match learn batches to a person (plaintext index). */
+  anchorEmail?: string;
+  /** Display/full name used as a secondary identity anchor. */
+  anchorName?: string;
+}
+
+export interface EncryptedProfileEntryRecord {
+  id: string;
+  profileId: string;
+  fieldKey: string;
+  category: ProfileCategory;
+  isCustom: boolean;
+  updatedAt: number;
+  encrypted: EncryptedPayload;
+}
+
 export interface ProfileFieldEntry {
+  /** Present on rows loaded from IDB v3; optional for in-memory suggestion fixtures. */
+  id?: string;
+  /** Present on rows loaded from IDB v3; optional for in-memory suggestion fixtures. */
+  profileId?: string;
   fieldKey: string;
   category: ProfileCategory;
   isCustom: boolean;
@@ -189,4 +216,142 @@ export interface LearnProfileItem {
   tokens: string[];
   value: string;
   sourceOrigin?: string;
+  suggestedProfileId?: string;
+}
+
+export type PendingReviewStatus = 'pending' | 'accepted' | 'dismissed';
+
+export interface PendingReviewPayload {
+  label: string;
+  tokens: string[];
+  value: string;
+  sourceOrigin?: string;
+  fullUrl?: string;
+  suggestedProfileId?: string;
+}
+
+export interface EncryptedPendingReviewRecord {
+  id: string;
+  fieldKey: string;
+  category: ProfileCategory;
+  isCustom: boolean;
+  status: PendingReviewStatus;
+  createdAt: number;
+  updatedAt: number;
+  sourceOrigin?: string;
+  encrypted: EncryptedPayload;
+}
+
+export interface PendingReviewEntry {
+  id: string;
+  fieldKey: string;
+  category: ProfileCategory;
+  isCustom: boolean;
+  status: PendingReviewStatus;
+  label: string;
+  tokens: string[];
+  value: string;
+  sourceOrigin?: string;
+  fullUrl?: string;
+  suggestedProfileId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type SchemaMigrationStage =
+  | 'pending'
+  | 'safety_copied'
+  | 'default_profile_ready'
+  | 'entries_migrated'
+  | 'legacy_cleared'
+  | 'complete';
+
+export interface SchemaMigrationState {
+  key: 'schemaMigration';
+  fromVersion: number;
+  toVersion: number;
+  stage: SchemaMigrationStage;
+  safetyCopyCount: number;
+  migratedEntryCount: number;
+  defaultProfileId?: string;
+  updatedAt: number;
+  error?: string;
+}
+
+export interface MigrationSafetyRecord {
+  id: string;
+  fieldKey: string;
+  category: ProfileCategory;
+  isCustom: boolean;
+  updatedAt: number;
+  encrypted: EncryptedPayload;
+  copiedAt: number;
+}
+
+export type MetaRecord =
+  | SchemaMigrationState
+  | { key: 'activeProfileId'; value: string; updatedAt: number };
+
+export interface VaultBackupV2 {
+  app: 'FormUndo';
+  formatVersion: 2;
+  exportedAt: string;
+  encryptionMode: 'auto' | 'passphrase';
+  salt?: string;
+  iterations?: number;
+  /** Passphrase verifier blob (required to unlock after passphrase-mode import). */
+  verifier?: EncryptedPayload;
+  recordCount: number;
+  config: {
+    retentionDays: number;
+    exclusions: ExclusionRules;
+  };
+  records: EncryptedFieldRecord[];
+  /** Legacy flat profile rows. */
+  profileRecords: EncryptedProfileRecord[];
+}
+
+export interface VaultBackupV3 {
+  app: 'FormUndo';
+  formatVersion: 3;
+  exportedAt: string;
+  encryptionMode: 'auto' | 'passphrase';
+  salt?: string;
+  iterations?: number;
+  /** Passphrase verifier blob (required to unlock after passphrase-mode import). */
+  verifier?: EncryptedPayload;
+  recordCount: number;
+  profileCount: number;
+  profileEntryCount: number;
+  pendingReviewCount: number;
+  config: {
+    retentionDays: number;
+    exclusions: ExclusionRules;
+  };
+  records: EncryptedFieldRecord[];
+  profiles: ProfileRecord[];
+  profileEntries: EncryptedProfileEntryRecord[];
+  pendingReviews: EncryptedPendingReviewRecord[];
+  /** Flattened active-profile entries for tools that still expect v2 shape. */
+  profileRecords: EncryptedProfileRecord[];
+}
+
+export type VaultBackup = VaultBackupV2 | VaultBackupV3;
+
+/** Normalized import payload written into IndexedDB v3 stores. */
+export interface VaultBackupImportPayload {
+  formatVersion: 2 | 3;
+  encryptionMode: 'auto' | 'passphrase';
+  salt?: string;
+  iterations?: number;
+  verifier?: EncryptedPayload;
+  config?: {
+    retentionDays?: number;
+    exclusions?: ExclusionRules;
+  };
+  records: EncryptedFieldRecord[];
+  profiles: ProfileRecord[];
+  profileEntries: EncryptedProfileEntryRecord[];
+  pendingReviews: EncryptedPendingReviewRecord[];
+  activeProfileId: string;
 }

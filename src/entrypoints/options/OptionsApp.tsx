@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { computeWordDiff, formatBytes, formatRelativeTime } from '@/core/diff';
 import { sendBackgroundMessage, type BackgroundResponse } from '@/core/messages';
 import { CANONICAL_FIELD_DEFINITIONS, tokenizeSignal } from '@/core/semanticClassifier';
@@ -8,25 +8,31 @@ import type {
   FormSnapshot,
   ProfileCategory,
   ProfileFieldEntry,
+  ProfileRecord,
   VaultConfig,
   VaultLockState,
   VaultStats,
 } from '@/core/types';
 import {
+  BrandMark,
   ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
   CopyIcon,
+  DiscordIcon,
   DownloadIcon,
+  GitHubIcon,
   HistoryIcon,
   LockIcon,
   PlusIcon,
   SearchIcon,
   SlidersIcon,
+  SUPPORT_LINKS,
   TrashIcon,
   UnlockIcon,
+  UploadIcon,
   UserIcon,
-  VaultLogoIcon,
+  XIcon,
 } from '@/ui/Icons';
 import { ToggleSwitch } from '@/ui/ToggleSwitch';
 
@@ -96,11 +102,16 @@ export function OptionsApp(): React.ReactElement {
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
   const [disablePass, setDisablePass] = useState('');
+  const [importBusy, setImportBusy] = useState(false);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
 
   const [newDomain, setNewDomain] = useState('');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const [profileFields, setProfileFields] = useState<ProfileFieldEntry[]>([]);
+  const [profiles, setProfiles] = useState<ProfileRecord[]>([]);
+  const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
+  const [newProfileName, setNewProfileName] = useState('');
   const [editingFieldKey, setEditingFieldKey] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState('');
   const [showAddProfile, setShowAddProfile] = useState(false);
@@ -129,7 +140,7 @@ export function OptionsApp(): React.ReactElement {
       setStats(cfgRes.stats);
     }
 
-    const [listRes, profileRes] = await Promise.all([
+    const [listRes, profileRes, profilesRes] = await Promise.all([
       sendBackgroundMessage<
         Extract<
           BackgroundResponse,
@@ -139,7 +150,18 @@ export function OptionsApp(): React.ReactElement {
       sendBackgroundMessage<
         Extract<BackgroundResponse, { ok: true; locked: boolean; fields: ProfileFieldEntry[] }>
       >({ type: 'GET_PROFILE' }),
+      sendBackgroundMessage<
+        Extract<
+          BackgroundResponse,
+          { ok: true; profiles: ProfileRecord[]; activeProfileId: string | null }
+        >
+      >({ type: 'LIST_PROFILES' }),
     ]);
+
+    if (profilesRes.ok) {
+      setProfiles(profilesRes.profiles);
+      setActiveProfileId(profilesRes.activeProfileId);
+    }
 
     if (profileRes.ok && !profileRes.locked) {
       setProfileFields(profileRes.fields);
@@ -407,6 +429,52 @@ export function OptionsApp(): React.ReactElement {
     flashNotice('Backup exported');
   };
 
+  const handleImportBackupClick = () => {
+    importFileRef.current?.click();
+  };
+
+  const handleImportBackupFile = async (file: File | null) => {
+    if (!file || importBusy) return;
+    const confirmed = window.confirm(
+      'Import replaces all drafts, profiles, and pending reviews with this backup. Continue?'
+    );
+    if (!confirmed) {
+      if (importFileRef.current) importFileRef.current.value = '';
+      return;
+    }
+
+    setImportBusy(true);
+    setError('');
+    try {
+      const backupJson = await file.text();
+      const res = await sendBackgroundMessage<
+        | Extract<BackgroundResponse, { ok: true; imported: true }>
+        | Extract<BackgroundResponse, { ok: false }>
+      >({ type: 'IMPORT_BACKUP', backupJson });
+      if (!res.ok) {
+        setError(res.error || 'Import failed');
+        return;
+      }
+      setConfig(res.config);
+      setLockState(res.lockState);
+      await loadVaultOverview();
+      if (res.lockState.locked) {
+        flashNotice(
+          `Imported ${res.records} drafts + ${res.profiles} profiles — unlock with your backup passphrase`
+        );
+      } else {
+        flashNotice(
+          `Imported ${res.records} drafts, ${res.profiles} profiles, ${res.profileEntries} fields`
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not read backup file');
+    } finally {
+      setImportBusy(false);
+      if (importFileRef.current) importFileRef.current.value = '';
+    }
+  };
+
   const handlePatchConfig = async (patch: Partial<VaultConfig>) => {
     const res = await sendBackgroundMessage<
       Extract<BackgroundResponse, { ok: true; config: VaultConfig }>
@@ -590,11 +658,50 @@ export function OptionsApp(): React.ReactElement {
     flashNotice('Profile cleared');
   };
 
+  const handleSelectProfile = async (profileId: string) => {
+    await sendBackgroundMessage({ type: 'SET_ACTIVE_PROFILE', profileId });
+    setActiveProfileId(profileId);
+    await loadVaultOverview();
+  };
+
+  const handleCreateProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newProfileName.trim();
+    if (!name) return;
+    const res = await sendBackgroundMessage<BackgroundResponse>({
+      type: 'CREATE_PROFILE',
+      name,
+    });
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    const created = 'profile' in res ? res.profile : null;
+    if (!created) return;
+    setNewProfileName('');
+    await sendBackgroundMessage({ type: 'SET_ACTIVE_PROFILE', profileId: created.id });
+    await loadVaultOverview();
+    flashNotice(`Created profile “${created.name}”`);
+  };
+
+  const handleDeletePersonProfile = async (profileId: string) => {
+    const res = await sendBackgroundMessage<BackgroundResponse>({
+      type: 'DELETE_PROFILE',
+      profileId,
+    });
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    await loadVaultOverview();
+    flashNotice('Profile deleted');
+  };
+
   return (
     <div className="dv-shell">
       <header className="dv-topbar">
         <div className="dv-brand">
-          <VaultLogoIcon size={24} />
+          <BrandMark size={26} />
           <h1>FormUndo</h1>
         </div>
         <div role="status" aria-live="polite">
@@ -667,6 +774,60 @@ export function OptionsApp(): React.ReactElement {
               </span>
             </div>
           </div>
+
+          <div className="dv-rail-support" aria-label="Support and social links">
+            <a
+              href={SUPPORT_LINKS.patreon}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="dv-tip-banner-link"
+              aria-label="Tip me — Support on Patreon"
+            >
+              <img
+                src="/icons/tip-patreon-banner.png"
+                alt="Tip me — Support on Patreon"
+                width={920}
+                height={200}
+                className="dv-tip-banner-img"
+              />
+            </a>
+
+            <div className="dv-follow-row">
+              <span className="dv-follow-label">Follow for more</span>
+              <div className="dv-follow-links">
+                <a
+                  href={SUPPORT_LINKS.x}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="dv-social-link dv-social-x"
+                  aria-label="Follow on X"
+                  title="X (@hs58200p)"
+                >
+                  <XIcon size={12} />
+                </a>
+                <a
+                  href={SUPPORT_LINKS.discord}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="dv-social-link dv-social-discord"
+                  aria-label="Connect on Discord"
+                  title="Discord"
+                >
+                  <DiscordIcon size={13} />
+                </a>
+                <a
+                  href={SUPPORT_LINKS.github}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="dv-social-link dv-social-github"
+                  aria-label="Follow on GitHub"
+                  title="GitHub"
+                >
+                  <GitHubIcon size={13} />
+                </a>
+              </div>
+            </div>
+          </div>
         </aside>
 
         <main className="dv-main">
@@ -679,7 +840,19 @@ export function OptionsApp(): React.ReactElement {
           {tab === 'explorer' && (
             <>
               <div className="dv-section-head">
-                <h2>Drafts</h2>
+                <div className="dv-section-head-mascot">
+                  <img
+                    src="/icons/mascot-drafts.png"
+                    alt=""
+                    width={52}
+                    height={52}
+                    className="dv-section-mascot"
+                  />
+                  <div className="dv-section-head-copy">
+                    <h2>Drafts</h2>
+                    <p>Browse and restore encrypted form snapshots saved locally</p>
+                  </div>
+                </div>
               </div>
 
               {lockState.locked ? (
@@ -1000,7 +1173,19 @@ export function OptionsApp(): React.ReactElement {
           {tab === 'profile' && (
             <>
               <div className="dv-section-head">
-                <h2>Profile</h2>
+                <div className="dv-section-head-mascot">
+                  <img
+                    src="/icons/mascot-profile.png"
+                    alt=""
+                    width={52}
+                    height={52}
+                    className="dv-section-mascot"
+                  />
+                  <div className="dv-section-head-copy">
+                    <h2>Profile</h2>
+                    <p>Manage local autofill fields and separate people</p>
+                  </div>
+                </div>
                 {!lockState.locked ? (
                   <button
                     type="button"
@@ -1034,6 +1219,68 @@ export function OptionsApp(): React.ReactElement {
                 </form>
               ) : (
                 <>
+                  <section className="dv-panel">
+                    <div className="dv-panel-head">
+                      <h3>People</h3>
+                      <span className="dv-muted-note dv-num">{profiles.length}</span>
+                    </div>
+                    <p className="dv-panel-sub">
+                      Separate profiles keep different people on a shared browser from merging.
+                    </p>
+                    <div className="dv-people-list">
+                      {profiles.map((profile) => {
+                        const active = profile.id === activeProfileId;
+                        return (
+                          <div
+                            key={profile.id}
+                            className={`dv-people-row${active ? ' is-active' : ''}`}
+                            data-testid="dv-profile-list-item"
+                          >
+                            <button
+                              type="button"
+                              className="dv-people-select"
+                              onClick={() => void handleSelectProfile(profile.id)}
+                            >
+                              <UserIcon size={14} />
+                              <span className="dv-people-name">{profile.name}</span>
+                              {profile.isDefault ? (
+                                <span className="dv-badge">Default</span>
+                              ) : null}
+                              {active ? <span className="dv-badge">Active</span> : null}
+                            </button>
+                            {profiles.length > 1 ? (
+                              <button
+                                type="button"
+                                className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                                aria-label={`Delete ${profile.name}`}
+                                onClick={() => void handleDeletePersonProfile(profile.id)}
+                              >
+                                <TrashIcon size={13} />
+                              </button>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <form onSubmit={handleCreateProfile} className="dv-inline-form" style={{ marginTop: 12 }}>
+                      <input
+                        type="text"
+                        className="dv-input"
+                        placeholder="New profile name"
+                        value={newProfileName}
+                        onChange={(e) => setNewProfileName(e.target.value)}
+                        aria-label="New profile name"
+                      />
+                      <button
+                        type="submit"
+                        className="dv-btn dv-btn-brand"
+                        disabled={!newProfileName.trim()}
+                      >
+                        Add person
+                      </button>
+                    </form>
+                  </section>
+
                   {showAddProfile ? (
                     <form onSubmit={handleAddProfileField} className="dv-panel">
                       <div className="dv-add-form">
@@ -1084,10 +1331,10 @@ export function OptionsApp(): React.ReactElement {
 
                   {profileFields.length === 0 ? (
                     <div className="dv-panel">
-                      <h3>No profile details saved yet</h3>
+                      <h3>No fields in this profile yet</h3>
                       <p className="dv-panel-sub">
-                        Fill out any web form and FormUndo will learn your details locally, or click
-                        Add field above.
+                        Submit a form to queue suggestions for the active person, confirm them in a
+                        later review step, or click Add field above.
                       </p>
                     </div>
                   ) : (
@@ -1248,7 +1495,19 @@ export function OptionsApp(): React.ReactElement {
           {tab === 'security' && (
             <>
               <div className="dv-section-head">
-                <h2>Security</h2>
+                <div className="dv-section-head-mascot">
+                  <img
+                    src="/icons/mascot-security.png"
+                    alt=""
+                    width={52}
+                    height={52}
+                    className="dv-section-mascot"
+                  />
+                  <div className="dv-section-head-copy">
+                    <h2>Security</h2>
+                    <p>AES-256-GCM local encryption, passphrase lock, and encrypted backups</p>
+                  </div>
+                </div>
               </div>
 
               <div className="dv-settings-grid">
@@ -1358,26 +1617,47 @@ export function OptionsApp(): React.ReactElement {
                   )}
                 </section>
 
-                <section className="dv-panel">
+                <section className="dv-panel" data-testid="dv-backup-panel">
                   <div className="dv-panel-head">
                     <h3>Encrypted backup</h3>
                   </div>
                   <p className="dv-panel-sub">
-                    Export encrypted records as JSON. Data stays local with zero network requests.
+                    Export or import encrypted vault JSON locally. Import replaces current drafts and
+                    profiles. Passphrase backups require unlock after import; auto-mode backups only
+                    decrypt on this device.
                   </p>
-                  <div>
+                  <div className="dv-backup-actions">
                     <button
                       type="button"
                       className="dv-btn dv-btn-brand"
-                      onClick={handleExportBackup}
+                      onClick={() => void handleExportBackup()}
                     >
                       <DownloadIcon size={14} />
                       <span>Export JSON backup</span>
                     </button>
+                    <button
+                      type="button"
+                      className="dv-btn"
+                      data-testid="dv-import-backup"
+                      disabled={importBusy}
+                      onClick={handleImportBackupClick}
+                    >
+                      <UploadIcon size={14} />
+                      <span>{importBusy ? 'Importing…' : 'Import JSON backup'}</span>
+                    </button>
+                    <input
+                      ref={importFileRef}
+                      type="file"
+                      accept="application/json,.json"
+                      hidden
+                      data-testid="dv-import-backup-file"
+                      onChange={(e) => void handleImportBackupFile(e.target.files?.[0] ?? null)}
+                    />
                   </div>
                   <p className="dv-muted-note dv-divider-top">
                     Automatically skipped: passwords, OTP/2FA codes, payment cards, SSN/IBAN, API
-                    keys, and login or checkout pages.
+                    keys, and login or checkout pages. No downloads permission — export uses a local
+                    file save; import uses a file picker.
                   </p>
                 </section>
               </div>
@@ -1387,7 +1667,19 @@ export function OptionsApp(): React.ReactElement {
           {tab === 'rules' && config && (
             <>
               <div className="dv-section-head">
-                <h2>Settings</h2>
+                <div className="dv-section-head-mascot">
+                  <img
+                    src="/icons/mascot-settings.png"
+                    alt=""
+                    width={52}
+                    height={52}
+                    className="dv-section-mascot"
+                  />
+                  <div className="dv-section-head-copy">
+                    <h2>Settings</h2>
+                    <p>Control capture rules, autofill prompts, retention, and site exclusions</p>
+                  </div>
+                </div>
               </div>
 
               <div className="dv-settings-grid">
@@ -1403,7 +1695,7 @@ export function OptionsApp(): React.ReactElement {
                       onChange={(enabled) => void handlePatchConfig({ enabled })}
                     />
                     <ToggleSwitch
-                      label="Learn profile automatically"
+                      label="Queue profile suggestions for review"
                       checked={config.autoLearnProfile}
                       onChange={(autoLearnProfile) =>
                         void handlePatchConfig({ autoLearnProfile })
