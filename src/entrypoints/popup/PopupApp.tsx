@@ -12,6 +12,7 @@ import type {
   DraftSession,
   FieldSnapshot,
   FormSnapshot,
+  PendingReviewEntry,
   ProfileFieldEntry,
   VaultConfig,
   VaultLockState,
@@ -55,6 +56,7 @@ export function PopupApp(): React.ReactElement {
   const [stats, setStats] = useState<VaultStats | null>(null);
   const [form, setForm] = useState<FormSnapshot | null>(null);
   const [profileFields, setProfileFields] = useState<ProfileFieldEntry[]>([]);
+  const [pendingReviews, setPendingReviews] = useState<PendingReviewEntry[]>([]);
   const [sessions, setSessions] = useState<DraftSession[]>([]);
   const [expandedUrl, setExpandedUrl] = useState<string | null>(null);
   const [expandedForms, setExpandedForms] = useState<Record<string, FormSnapshot | null>>({});
@@ -88,11 +90,24 @@ export function PopupApp(): React.ReactElement {
         } catch {
           host = '';
         }
+      } else if (activeId !== null) {
+        // Without the broad "tabs" permission, activeTab.url may be absent when popup.html is opened directly.
+        try {
+          const ping = (await browser.tabs.sendMessage(activeId, {
+            type: 'PING_CONTENT',
+          })) as ContentResponse;
+          if (ping && ping.ok && 'canonicalUrl' in ping) {
+            urlKey = ping.canonicalUrl;
+            host = ping.hostname;
+          }
+        } catch {
+          // Non-injectable tab (chrome://, options, etc.)
+        }
       }
       setCanonicalUrl(urlKey);
       setHostname(host);
 
-      const [cfgRes, listRes, profileRes] = await Promise.all([
+      const [cfgRes, listRes, profileRes, pendingRes] = await Promise.all([
         sendBackgroundMessage<
           Extract<
             BackgroundResponse,
@@ -108,6 +123,9 @@ export function PopupApp(): React.ReactElement {
         sendBackgroundMessage<
           Extract<BackgroundResponse, { ok: true; locked: boolean; fields: ProfileFieldEntry[] }>
         >({ type: 'GET_PROFILE' }),
+        sendBackgroundMessage<
+          Extract<BackgroundResponse, { ok: true; locked: boolean; pending: PendingReviewEntry[] }>
+        >({ type: 'GET_PENDING_REVIEWS' }),
       ]);
 
       if (cfgRes.ok) {
@@ -128,6 +146,12 @@ export function PopupApp(): React.ReactElement {
         setProfileFields(profileRes.fields);
       } else {
         setProfileFields([]);
+      }
+
+      if (pendingRes.ok && !pendingRes.locked) {
+        setPendingReviews(pendingRes.pending);
+      } else {
+        setPendingReviews([]);
       }
 
       if (urlKey) {
@@ -326,6 +350,40 @@ export function PopupApp(): React.ReactElement {
     }
   };
 
+  const handleAcceptPending = async (ids: string[]) => {
+    if (!ids.length || busy) return;
+    setBusy(true);
+    setStatusMessage('');
+    setErrorMessage('');
+    try {
+      const res = await sendBackgroundMessage<
+        Extract<BackgroundResponse, { ok: true; accepted: number }>
+      >({ type: 'ACCEPT_PENDING_REVIEW', ids });
+      if (res.ok) {
+        setStatusMessage(
+          `Saved ${res.accepted} ${res.accepted === 1 ? 'item' : 'items'} to Profile`
+        );
+        await refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDismissPending = async (ids: string[]) => {
+    if (!ids.length || busy) return;
+    setBusy(true);
+    setStatusMessage('');
+    setErrorMessage('');
+    try {
+      await sendBackgroundMessage({ type: 'DISMISS_PENDING_REVIEW', ids });
+      setStatusMessage('Pending items discarded');
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openExplorer = async () => {
     await browser.runtime.openOptionsPage();
     window.close();
@@ -372,6 +430,68 @@ export function PopupApp(): React.ReactElement {
         <div className="dv-banner dv-banner-error" role="alert">
           {errorMessage}
         </div>
+      ) : null}
+
+      {!lockState.locked && pendingReviews.length > 0 ? (
+        <section
+          className="popup-card"
+          aria-label="Pending profile items"
+          data-testid="popup-pending-reviews"
+        >
+          <div className="popup-card-head">
+            <span className="popup-host">Save to Profile?</span>
+            <span className="dv-badge dv-badge-brand dv-num">{pendingReviews.length} pending</span>
+          </div>
+          <div className="popup-field-list">
+            {pendingReviews.map((item) => (
+              <div key={item.id} className="popup-field-row">
+                <div className="popup-field-copy">
+                  <span className="popup-field-name">{item.label || item.fieldKey}</span>
+                  <span className="popup-field-preview" title={item.value}>
+                    {item.value.length > 60 ? `${item.value.slice(0, 57)}…` : item.value}
+                  </span>
+                </div>
+                <div className="popup-field-actions">
+                  <button
+                    type="button"
+                    className="dv-btn dv-btn-sm"
+                    disabled={busy}
+                    onClick={() => void handleAcceptPending([item.id])}
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                    aria-label={`Discard ${item.label || item.fieldKey}`}
+                    disabled={busy}
+                    onClick={() => void handleDismissPending([item.id])}
+                  >
+                    <CloseIcon size={13} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="popup-cta-row">
+            <button
+              type="button"
+              className="dv-btn dv-btn-brand dv-btn-sm"
+              disabled={busy}
+              onClick={() => void handleAcceptPending(pendingReviews.map((item) => item.id))}
+            >
+              Save all ({pendingReviews.length})
+            </button>
+            <button
+              type="button"
+              className="dv-btn dv-btn-sm"
+              disabled={busy}
+              onClick={() => void handleDismissPending(pendingReviews.map((item) => item.id))}
+            >
+              Discard
+            </button>
+          </div>
+        </section>
       ) : null}
 
       <main className="popup-card">

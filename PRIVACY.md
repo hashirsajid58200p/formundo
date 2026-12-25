@@ -1,7 +1,7 @@
 # Privacy Policy — FormUndo
 
-**Effective Date:** December 17, 2026  
-**Extension:** FormUndo — Restore Lost Forms & Encrypted Drafts  
+**Effective Date:** December 25, 2026  
+**Extension:** FormUndo: Form Saver, Autofill & Form Recovery  
 **Developer:** Hashir Sajid  
 **Source Code:** https://github.com/hashirsajid58200p/formundo
 
@@ -29,6 +29,8 @@ FormUndo does **not** collect, transmit, store remotely, sell, or share any of t
 
 All data saved by FormUndo stays strictly on your device inside your browser's local IndexedDB (`formundo-db`) and `storage.local` API, encrypted at rest with **AES-256-GCM** (unique 96-bit IV per write):
 
+- **Honest Local Key Model:** Without a passphrase enabled, the auto-generated encryption key is stored alongside your local vault data in your browser (`storage.local`). Enabling **Passphrase Vault Lock** derives the key from your passphrase using PBKDF2-HMAC-SHA256 (310,000 iterations) so the key is never stored on disk.
+
 - **Page Drafts:** Non-sensitive text inputs, textareas, selects, ARIA comboboxes, and rich-text composers saved to recover accidental wipes, crashes, or reloads.
 - **Review-Before-Save Profiles:** Optional local autofill fields (such as name, email, links) that are queued for your explicit confirmation before saving — never written silently.
 - **Preferences & Exclusions:** Retention period, per-site pause/block lists, and optional PBKDF2-HMAC-SHA256 (310,000 iterations) Passphrase Vault Lock metadata.
@@ -53,12 +55,12 @@ FormUndo requests only the minimum permissions required for local form recovery 
 | :--- | :--- |
 | `storage` | Saves your local preferences, exclusion lists, and optional vault lock verifier on your device. |
 | `unlimitedStorage` | Stores AES-256-GCM encrypted form snapshots and version history locally in IndexedDB without premature eviction. |
-| `tabs` | Matches the active tab URL to its local saved drafts and updates the toolbar badge count for the current page. |
+| `activeTab` | Matches the active tab URL to its local saved drafts only when you open the popup or invoke an action (FormUndo does **not** request the broad `tabs` permission). |
 | `contextMenus` | Adds the optional right-click menu item to open FormUndo's recovery drawer on the current page. |
 | `alarms` | Runs local hourly retention cleanup to purge expired drafts automatically and triggers background cloud sync only when you opt in. |
 | `identity` *(optional)* | Requested only when you click Connect Google Drive or Connect Dropbox to authenticate with your own personal cloud account. |
-| Cloud provider hosts *(optional)* | Requested at runtime only for the specific provider you choose (`googleapis.com`, `dropboxapi.com`, or your WebDAV origin) to read/write your encrypted `formundo-vault.enc.json` file. |
-| `http://*/*` & `https://*/*` | Captures non-sensitive form drafts locally on webpages you visit and restores/autofills fields when you click Restore or Fill. |
+| Cloud API hosts *(optional)* | Narrowly scoped to `https://www.googleapis.com/*`, `https://oauth2.googleapis.com/*`, `https://api.dropboxapi.com/*`, and `https://content.dropboxapi.com/*` — requested only when you connect that provider to read/write your encrypted `formundo-vault.enc.json` file. |
+| `http://*/*` & `https://*/*` | Captures non-sensitive form drafts locally on webpages you visit and restores/autofills visible fields only after a real user click. |
 
 ---
 

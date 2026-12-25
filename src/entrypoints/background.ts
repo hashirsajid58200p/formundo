@@ -73,12 +73,22 @@ async function updateBadgeForTab(tabId: number, rawUrl?: string): Promise<void> 
 
   try {
     const { canonicalUrl } = getCanonicalUrl(rawUrl);
-    const count = await vaultDb.getSnapshotCountForUrl(canonicalUrl);
+    const [count, rawPending] = await Promise.all([
+      vaultDb.getSnapshotCountForUrl(canonicalUrl),
+      vaultDb.getRawPendingReviews(),
+    ]);
+    const pendingCount = rawPending.filter((rec) => rec.status === 'pending').length;
     await browser.action.setBadgeBackgroundColor({ tabId, color: '#F95C4B' });
     await browser.action.setBadgeTextColor?.({ tabId, color: '#FFFFFF' });
+    const badgeText =
+      count > 0
+        ? String(Math.min(count, 99))
+        : pendingCount > 0
+          ? String(Math.min(pendingCount, 99))
+          : '';
     await browser.action.setBadgeText({
       tabId,
-      text: count > 0 ? String(Math.min(count, 99)) : '',
+      text: badgeText,
     });
   } catch {
     // Tab may have closed before badge update completed
@@ -473,6 +483,9 @@ async function handleMessage(
           request.fullUrl,
           profile.id
         );
+        if (typeof senderTabId === 'number') {
+          await updateBadgeForTab(senderTabId, request.fullUrl);
+        }
         return { ok: true, queued };
       }
 
@@ -597,21 +610,6 @@ export default defineBackground(() => {
     const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
     if (typeof activeTab?.id === 'number') {
       await openOverlayOnTab(activeTab.id);
-    }
-  });
-
-  browser.tabs.onActivated.addListener(async ({ tabId }) => {
-    try {
-      const tab = await browser.tabs.get(tabId);
-      await updateBadgeForTab(tabId, tab.url);
-    } catch {
-      // Ignore closed tabs
-    }
-  });
-
-  browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-    if (changeInfo.status === 'complete' || changeInfo.url) {
-      await updateBadgeForTab(tabId, changeInfo.url ?? tab.url);
     }
   });
 

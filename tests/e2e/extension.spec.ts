@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, expect, test, type BrowserContext } from '@playwright/test';
+import { attachClosedOverlay } from './helpers/closedOverlay';
 
 const EXTENSION_PATH = resolve(process.cwd(), '.output/chrome-mv3');
 const FIXTURES_DIR = resolve(process.cwd(), 'tests/e2e/fixtures');
@@ -97,8 +98,8 @@ test('captures multi-field form + Shadow DOM across hard reload, restores all co
 
   // Wait for 1.2s debounce capture -> floating pill stays hidden by default (zero webpage clutter)
   await page.waitForTimeout(1600);
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  await expect(overlayHost.getByTestId('dv-floating-pill')).toBeHidden();
+  const overlay = await attachClosedOverlay(page);
+  await overlay.waitForTestIdHidden('dv-floating-pill');
 
   // Hard reload the page -> all inputs reset to empty & all framework IDs are newly randomized!
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -106,20 +107,17 @@ test('captures multi-field form + Shadow DOM across hard reload, restores all co
   await expect(page.getByTestId('cover-letter')).toHaveValue('');
 
   // Reload prompt appears -> open Browse (Time Machine) and verify all 4 non-sensitive fields were captured
-  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
-  await expect(reloadPrompt).toBeVisible({ timeout: 8000 });
-  await expect(reloadPrompt).toContainText('Saved form found');
-  await reloadPrompt.getByRole('button', { name: 'Browse' }).click();
+  await overlay.waitForTestId('dv-reload-prompt', 8000);
+  expect(await overlay.getTextByTestId('dv-reload-prompt')).toContain('Saved form found');
+  await overlay.clickButton('Browse', 'dv-reload-prompt');
 
-  const restoreAllBtn = overlayHost.getByRole('button', { name: /Restore Entire Form \(4\)/i });
-  await expect(restoreAllBtn).toBeVisible();
+  await overlay.clickButton(/Restore Entire Form \(4\)/i);
 
   // Verify zero sensitive fields appear in the overlay tabs
-  await expect(overlayHost).not.toContainText('TopSecretPassword!99');
-  await expect(overlayHost).not.toContainText('4111 1111 1111 1111');
-  await expect(overlayHost).not.toContainText('849201');
-
-  await restoreAllBtn.click();
+  const overlayText = await overlay.getAllText();
+  expect(overlayText).not.toContain('TopSecretPassword!99');
+  expect(overlayText).not.toContain('4111 1111 1111 1111');
+  expect(overlayText).not.toContain('849201');
 
   // Verify DOM values AND React-style controlled state mirror were all restored cleanly
   await expect(page.getByTestId('full-name')).toHaveValue('Hashir Sajid');
@@ -146,6 +144,7 @@ test('captures multi-field form + Shadow DOM across hard reload, restores all co
   await expect(page.getByTestId('otp-field')).toHaveValue('');
 
   expect(consoleErrors).toEqual([]);
+  await overlay.dispose();
   await page.close();
 });
 
@@ -168,20 +167,21 @@ test('Accidental-Wipe Shield freezes >80-char draft before Ctrl+A Backspace and 
   await expect(textarea).toHaveValue('');
 
   // Pre-Wipe Shield toast should appear with a Recover button
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  const toast = overlayHost.getByTestId('dv-toast');
-  await expect(toast).toBeVisible({ timeout: 5000 });
-  await expect(toast).toContainText(/Pre-Wipe Shield/i);
+  const overlay = await attachClosedOverlay(page);
+  await overlay.waitForTestId('dv-toast', 5000);
+  expect(await overlay.getTextByTestId('dv-toast')).toMatch(/Pre-Wipe Shield/i);
 
-  await toast.getByRole('button', { name: 'Recover' }).click();
-  await expect(overlayHost.getByTestId('dv-snapshot-preview')).toContainText(
+  await overlay.clickButton('Recover', 'dv-toast');
+  await overlay.waitForTestId('dv-snapshot-preview', 3000);
+  expect(await overlay.getTextByTestId('dv-snapshot-preview')).toContain(
     'long engineering architecture draft'
   );
 
-  await overlayHost.getByRole('button', { name: /Restore This Version/i }).click();
+  await overlay.clickButton(/Restore This Version/i);
   await expect(textarea).toHaveValue(longDraft);
 
   expect(consoleErrors).toEqual([]);
+  await overlay.dispose();
   await page.close();
 });
 
@@ -197,9 +197,8 @@ test('captures and restores contenteditable rich-text composer via synthetic Cli
   await page.keyboard.type('Drafting a rich technical post for Lexical and ProseMirror editors.');
 
   await page.waitForTimeout(1600);
-  await expect(
-    page.locator('[data-formundo-ui="true"]').locator('[data-testid="dv-floating-pill"]')
-  ).toBeHidden();
+  const overlay = await attachClosedOverlay(page);
+  await overlay.waitForTestIdHidden('dv-floating-pill');
 
   // Hard reload -> composer is empty
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -207,12 +206,7 @@ test('captures and restores contenteditable rich-text composer via synthetic Cli
 
   // Trigger Time-Machine with Alt+Shift+R keyboard shortcut
   await page.keyboard.press('Alt+Shift+R');
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  await expect(overlayHost.getByRole('button', { name: /Restore This Version/i })).toBeVisible({
-    timeout: 5000,
-  });
-
-  await overlayHost.getByRole('button', { name: /Restore This Version/i }).click();
+  await overlay.clickButton(/Restore This Version/i, undefined, 5000);
 
   await expect(composer).toContainText(
     'Drafting a rich technical post for Lexical and ProseMirror editors.'
@@ -222,6 +216,7 @@ test('captures and restores contenteditable rich-text composer via synthetic Cli
   expect(astState.lastRestoreViaPaste).toBe(true);
 
   expect(consoleErrors).toEqual([]);
+  await overlay.dispose();
   await page.close();
 });
 
@@ -237,24 +232,24 @@ test('shows post-reload recovery prompt and inline field popover for empty field
   await nameInput.fill('Amina Tariq');
   await coverInput.fill('Drafting clean browser recovery workflows.');
 
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  const overlay = await attachClosedOverlay(page);
   await page.waitForTimeout(1600);
-  await expect(overlayHost.getByTestId('dv-floating-pill')).toBeHidden();
+  await overlay.waitForTestIdHidden('dv-floating-pill');
 
   // Hard reload -> Post-Reload Recovery Prompt appears automatically
   await page.reload({ waitUntil: 'domcontentloaded' });
-  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
-  await expect(reloadPrompt).toBeVisible({ timeout: 8000 });
-  await expect(reloadPrompt).toContainText('Saved form found');
-  await expect(reloadPrompt).toContainText('2 fields ready');
+  await overlay.waitForTestId('dv-reload-prompt', 8000);
+  const promptText = await overlay.getTextByTestId('dv-reload-prompt');
+  expect(promptText).toContain('Saved form found');
+  expect(promptText).toContain('2 fields ready');
 
   // Dismiss reload prompt and verify inline field icon stays hidden by default
-  await reloadPrompt.getByRole('button', { name: 'Dismiss recovery prompt' }).click();
-  await expect(reloadPrompt).toBeHidden();
+  await overlay.clickButton('Dismiss recovery prompt', 'dv-reload-prompt');
+  await overlay.waitForTestIdHidden('dv-reload-prompt');
 
   await nameInput.click();
   await page.waitForTimeout(300);
-  await expect(overlayHost.getByTestId('dv-inline-trigger')).toBeHidden();
+  await overlay.waitForTestIdHidden('dv-inline-trigger');
 
   // Opt-in to inline field trigger in Settings and verify it still works when enabled
   const optPage = await context.newPage();
@@ -270,20 +265,19 @@ test('shows post-reload recovery prompt and inline field popover for empty field
   await optPage.close();
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(reloadPrompt).toBeVisible({ timeout: 8000 });
-  await reloadPrompt.getByRole('button', { name: 'Dismiss recovery prompt' }).click();
+  await overlay.waitForTestId('dv-reload-prompt', 8000);
+  await overlay.clickButton('Dismiss recovery prompt', 'dv-reload-prompt');
 
   await nameInput.click();
-  const inlineTrigger = overlayHost.getByTestId('dv-inline-trigger');
-  await expect(inlineTrigger).toBeVisible({ timeout: 5000 });
-  await inlineTrigger.click();
+  await overlay.waitForTestId('dv-inline-trigger', 5000);
+  await overlay.clickByTestId('dv-inline-trigger');
 
-  const inlinePopover = overlayHost.getByTestId('dv-inline-popover');
-  await expect(inlinePopover).toBeVisible();
-  await expect(inlinePopover).toContainText('Saved drafts (1)');
-  await expect(inlinePopover).toContainText('Amina Tariq');
+  await overlay.waitForTestId('dv-inline-popover', 3000);
+  const popoverText = await overlay.getTextByTestId('dv-inline-popover');
+  expect(popoverText).toContain('Saved drafts (1)');
+  expect(popoverText).toContain('Amina Tariq');
 
-  await inlinePopover.getByRole('button', { name: 'Restore', exact: true }).click();
+  await overlay.clickButton('Restore', 'dv-inline-popover');
   await expect(nameInput).toHaveValue('Amina Tariq');
 
   // Reset opt-in back to quiet default
@@ -301,8 +295,8 @@ test('shows post-reload recovery prompt and inline field popover for empty field
 
   // Reload again and verify 1-click Restore all on the recovery prompt
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(reloadPrompt).toBeVisible({ timeout: 8000 });
-  await reloadPrompt.getByRole('button', { name: /Restore all/i }).click();
+  await overlay.waitForTestId('dv-reload-prompt', 8000);
+  await overlay.clickButton(/Restore all/i, 'dv-reload-prompt');
 
   await expect(nameInput).toHaveValue('Amina Tariq');
   await expect(coverInput).toHaveValue('Drafting clean browser recovery workflows.');
@@ -311,6 +305,7 @@ test('shows post-reload recovery prompt and inline field popover for empty field
   expect(mirror.coverLetter).toBe('Drafting clean browser recovery workflows.');
 
   expect(consoleErrors).toEqual([]);
+  await overlay.dispose();
   await page.close();
 });
 
@@ -366,11 +361,12 @@ test('learns personal profile from Site A and dynamically autofills differently-
   await pageA.getByTestId('a-discord').fill('hashir#42');
   await pageA.getByTestId('a-submit').click();
   // Phase 5: confirm via in-page review popup (Save to Profile).
-  const reviewPopup = pageA.locator('[data-formundo-ui="true"]').getByTestId('dv-review-popup');
-  await expect(reviewPopup).toBeVisible({ timeout: 2500 });
-  await expect(reviewPopup).toContainText(/suggestions? ready for review/);
-  await reviewPopup.getByRole('button', { name: 'Save to Profile' }).click();
-  await expect(reviewPopup).toBeHidden({ timeout: 2500 });
+  const overlayA = await attachClosedOverlay(pageA);
+  await overlayA.waitForTestId('dv-review-popup', 2500);
+  expect(await overlayA.getTextByTestId('dv-review-popup')).toMatch(/suggestions? ready for review/);
+  await overlayA.clickButton('Save to Profile', 'dv-review-popup');
+  await overlayA.waitForTestIdHidden('dv-review-popup', 2500);
+  await overlayA.dispose();
   await pageA.close();
 
   // 2. Open brand-new Site B with completely different field names (camelCase, ISO select, custom synonym)
@@ -378,14 +374,14 @@ test('learns personal profile from Site A and dynamically autofills differently-
   pageB.on('pageerror', (err) => consoleErrors.push(err.message));
   await pageB.goto(`${baseUrl}/profile-b`);
 
-  const overlayHost = pageB.locator('[data-formundo-ui="true"]');
-  const autofillPrompt = overlayHost.getByTestId('dv-autofill-prompt');
-  await expect(autofillPrompt).toBeVisible({ timeout: 8000 });
-  await expect(autofillPrompt).toContainText('Autofill ready');
-  await expect(autofillPrompt).toContainText('5 fields matched from Profile');
+  const overlayB = await attachClosedOverlay(pageB);
+  await overlayB.waitForTestId('dv-autofill-prompt', 8000);
+  const autofillText = await overlayB.getTextByTestId('dv-autofill-prompt');
+  expect(autofillText).toContain('Autofill ready');
+  expect(autofillText).toContain('5 fields matched from Profile');
 
   // 1-click Fill -> auto-joins firstName+lastName, fuzzy-matches PK for Pakistan, matches custom Discord Username!
-  await autofillPrompt.getByRole('button', { name: /Fill 5 fields/i }).click();
+  await overlayB.clickButton(/Fill 5 fields/i, 'dv-autofill-prompt');
 
   await expect(pageB.getByTestId('b-fullname')).toHaveValue('Hashir Sajid');
   await expect(pageB.getByTestId('b-email')).toHaveValue('hashir@formundo.dev');
@@ -398,13 +394,13 @@ test('learns personal profile from Site A and dynamically autofills differently-
   await pageB.waitForTimeout(1600);
 
   await pageB.reload({ waitUntil: 'domcontentloaded' });
-  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
-  await expect(reloadPrompt).toBeVisible({ timeout: 8000 });
-  await expect(reloadPrompt).toContainText('Saved form found');
-  await reloadPrompt.getByRole('button', { name: /Restore all/i }).click();
+  await overlayB.waitForTestId('dv-reload-prompt', 8000);
+  expect(await overlayB.getTextByTestId('dv-reload-prompt')).toContain('Saved form found');
+  await overlayB.clickButton(/Restore all/i, 'dv-reload-prompt');
   await expect(pageB.getByTestId('b-email')).toHaveValue('conference-alias@formundo.dev');
 
   expect(consoleErrors).toEqual([]);
+  await overlayB.dispose();
   await pageB.close();
 });
 

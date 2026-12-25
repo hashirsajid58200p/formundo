@@ -18,6 +18,7 @@ import {
   autofillFromProfile,
   fillElementValue,
   findAutofillTargets,
+  isElementVisibleForFill,
   restoreFormSnapshots,
 } from '@/core/restoreEngine';
 import {
@@ -73,6 +74,7 @@ export default defineContentScript({
     let reloadTimer: ReturnType<typeof setTimeout> | null = null;
     const reloadPromptedUrls = new Set<string>();
     const autofillPromptedUrls = new Set<string>();
+    const reviewPromptedUrls = new Set<string>();
     const learnedThisPage = new Map<string, string>();
 
     const loadConfig = async (): Promise<VaultConfig> => {
@@ -227,14 +229,18 @@ export default defineContentScript({
 
       const drafts = cachedDrafts ?? (await loadPageDrafts());
 
-      // Priority 1: Saved Page Drafts for empty fields (crash/reload recovery).
+      // Priority 1: Saved Page Drafts for empty visible fields (crash/reload recovery).
       // Keep this independent of autofill prompts so late-mounted fields (B5) can still win.
       if (drafts && !drafts.locked && drafts.form?.fields.length) {
         const allElements = collectTrackableElements(document);
         let emptyMatches = 0;
         for (const field of drafts.form.fields) {
           const match = findMatchingElement(field, document, window.location.href, allElements);
-          if (match && extractElementValue(match).value.trim() === '') {
+          if (
+            match &&
+            isElementVisibleForFill(match) &&
+            extractElementValue(match).value.trim() === ''
+          ) {
             emptyMatches += 1;
           }
         }
@@ -249,7 +255,28 @@ export default defineContentScript({
         }
       }
 
-      // Priority 2: Cross-site Profile Autofill when >= 2 empty fields match
+      // Priority 2: Unanswered pending profile reviews from a previous form submit (e.g. after navigation)
+      if (
+        config.autoLearnProfile &&
+        !drafts?.locked &&
+        !reloadPromptedUrls.has(canonicalUrl) &&
+        !reviewPromptedUrls.has(canonicalUrl)
+      ) {
+        try {
+          const pendingRes = await sendBackgroundMessage<
+            Extract<BackgroundResponse, { ok: true; locked: boolean; pending: PendingReviewEntry[] }>
+          >({ type: 'GET_PENDING_REVIEWS' });
+          if (pendingRes.ok && !pendingRes.locked && pendingRes.pending.length > 0) {
+            reviewPromptedUrls.add(canonicalUrl);
+            controller?.showReviewPopup(pendingRes.pending);
+            return;
+          }
+        } catch {
+          // Ignore invalidated worker
+        }
+      }
+
+      // Priority 3: Cross-site Profile Autofill when >= 2 empty visible fields match
       if (
         config.enableProfileAutofill &&
         !drafts?.locked &&
@@ -439,10 +466,10 @@ export default defineContentScript({
       return res.ok && res.unlocked;
     };
 
-    // Mount isolated Shadow DOM UI host
+    // Mount isolated CLOSED Shadow DOM UI host so hostile pages cannot read suggestions or click buttons
     hostEl = document.createElement('div');
     hostEl.setAttribute('data-formundo-ui', 'true');
-    const shadow = hostEl.attachShadow({ mode: 'open' });
+    const shadow = hostEl.attachShadow({ mode: 'closed' });
 
     const styleEl = document.createElement('style');
     styleEl.textContent = `${themeCss}\n${OVERLAY_STYLES}`;
@@ -471,6 +498,22 @@ export default defineContentScript({
 
     scheduleReloadPromptCheck();
 
+    const refreshTabBadge = () => {
+      void sendBackgroundMessage({
+        type: 'REFRESH_BADGE',
+        canonicalUrl: window.location.href,
+      }).catch(() => {
+        // Ignore invalidated worker
+      });
+    };
+    refreshTabBadge();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshTabBadge();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     // Inline field recovery & profile suggestions on empty field focus (pierces open Shadow DOM)
     const onFocusIn = (ev: Event) => {
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
@@ -489,6 +532,7 @@ export default defineContentScript({
         el instanceof HTMLSelectElement ||
         !config.showInlineTrigger ||
         !canCaptureCurrentPage() ||
+        !isElementVisibleForFill(el) ||
         checkSensitiveField(el, config.exclusions).blocked ||
         extractElementValue(el).value.trim() !== ''
       ) {
@@ -578,7 +622,7 @@ export default defineContentScript({
     window.addEventListener('focusout', onLearnFieldEvent, true);
     window.addEventListener('change', onLearnFieldEvent, true);
 
-    // Passive profile batch learning on form submit → pending review queue + Phase 5 popup
+    // Passive profile batch learning on form submit → immediate IPC dispatch so navigating submits never drop items
     const onSubmit = (ev: Event) => {
       if (suppressProfileLearn > 0 || !config.autoLearnProfile || !canCaptureCurrentPage()) return;
       const target = ev.target;
@@ -591,13 +635,24 @@ export default defineContentScript({
       const items: LearnProfileItem[] = [];
       for (const el of elements) {
         const item = buildLearnItem(el, true);
-        if (item) items.push(item);
-      }
-      void (async () => {
-        if (items.length > 0) {
-          await sendLearnItems(items);
+        if (item) {
+          learnedThisPage.set(item.fieldKey, item.value);
+          items.push(item);
         }
-        // Show popup whenever anything is pending (blur may have queued already; submit queues 0).
+      }
+
+      // Dispatch immediately without awaiting prior chains so normal navigating submits reach the SW before unload.
+      const submitQueuePromise =
+        items.length > 0
+          ? sendBackgroundMessage({
+              type: 'QUEUE_PENDING_REVIEW',
+              fullUrl: window.location.href,
+              items,
+            }).catch(() => undefined)
+          : Promise.resolve();
+
+      void (async () => {
+        await submitQueuePromise;
         await showPendingReviewPopup();
       })();
     };
@@ -615,8 +670,9 @@ export default defineContentScript({
     };
     window.addEventListener('input', onInlineInput, true);
 
-    // Keyboard shortcut fallback (Alt+Shift+R)
+    // Keyboard shortcut fallback (Alt+Shift+R) — ignore untrusted synthetic keyboard events from page scripts
     const onKeyDown = (ev: KeyboardEvent) => {
+      if (!ev.isTrusted) return;
       if (ev.altKey && ev.shiftKey && ev.key.toLowerCase() === 'r') {
         ev.preventDefault();
         controller?.open();
@@ -635,6 +691,7 @@ export default defineContentScript({
         learnedThisPage.clear();
         reloadPromptedUrls.clear();
         autofillPromptedUrls.clear();
+        reviewPromptedUrls.clear();
         syncTrackerActive();
         controller?.reloadDrafts();
         scheduleReloadPromptCheck(150);
@@ -797,6 +854,7 @@ export default defineContentScript({
     ctx.onInvalidated(() => {
       if (reloadTimer) clearTimeout(reloadTimer);
       mutationObserver.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       historyObj.pushState = originalPushState;
       historyObj.replaceState = originalReplaceState;
       tracker.destroy();

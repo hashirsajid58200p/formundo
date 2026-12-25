@@ -2,10 +2,10 @@
   <img src="./public/icons/icon-128.png" width="84" height="84" alt="FormUndo logo" />
 </p>
 
-<h1 align="center">FormUndo — Restore Lost Forms &amp; Encrypted Drafts</h1>
+<h1 align="center">FormUndo: Form Saver, Autofill &amp; Form Recovery</h1>
 
 <p align="center">
-  Local-first Manifest V3 browser extension (Chrome &amp; Firefox) that continuously snapshots web forms and rich-text drafts with <strong>AES-256-GCM encryption</strong>, <strong>accidental-wipe protection</strong>, <strong>Shadow DOM &amp; React/Lexical recovery</strong>, and <strong>optional end-to-end encrypted personal cloud sync</strong> (Google Drive, Dropbox, WebDAV).
+  Never retype a form again. Recover lost answers and fill your saved links in one click. Stored in your own space — local-first Manifest V3 extension (Chrome &amp; Firefox) with <strong>AES-256-GCM encryption</strong>, <strong>accidental-wipe protection</strong>, <strong>Shadow DOM &amp; React/Lexical recovery</strong>, and <strong>optional end-to-end encrypted personal cloud sync</strong>.
 </p>
 
 <p align="center">
@@ -87,10 +87,11 @@ Vault schema and migration notes: [docs/data-model.md](./docs/data-model.md). Ph
 
 ## Security &amp; Privacy Architecture
 
-- **Zero Network Access:** Enforced by Manifest V3 CSP (`connect-src 'none'`). Zero telemetry, zero cloud sync, zero external requests.
+- **No FormUndo Servers or Telemetry:** Zero analytics, zero crash reporting, and no FormUndo backend servers. Zero network requests are made unless you explicitly enable optional Personal Cloud Sync — and then requests go **only** to the personal storage provider you chose (Google Drive `drive.appdata`, Dropbox `/Apps/FormUndo`, or your WebDAV server).
 - **Encrypted at Rest (IndexedDB v3):** Snapshots, profile entries, and pending reviews are AES-256-GCM encrypted with a unique 96-bit IV per write.
-- **Optional Passphrase Vault Lock:** PBKDF2-HMAC-SHA256 (310,000 iterations), random 128-bit salt, verifier blob; session key only in ephemeral `storage.session`.
-- **Review-before-save Profile:** Capture never silently writes the profile; users confirm via `dv-review-popup` or dismiss.
+- **Honest Local Key Model:** Without a passphrase, the local auto-generated encryption key is stored alongside your local vault data in your browser (`storage.local`). That protects against casual inspection of IndexedDB files, **not** against someone with full access to your browser profile. Enable **Passphrase Vault Lock** (PBKDF2-HMAC-SHA256, 310,000 iterations, random 128-bit salt) to remove the key from disk so it exists only in ephemeral `storage.session` while unlocked.
+- **Hostile-Page Hardening:** In-page UI runs inside a **closed Shadow DOM** (`mode: 'closed'`), ignores untrusted synthetic clicks (`isTrusted === false`), and refuses to fill hidden, offscreen, or zero-opacity fields.
+- **Review-before-save Profile:** Capture never silently writes the profile; pending items persist across page navigation and appear on the next page, in the toolbar popup, and in Settings until you save or discard them.
 - **Local backups:** Export/import encrypted JSON (`formatVersion` 3, with v2 import compat). Passphrase backups include salt/iterations/verifier; auto-mode ciphertext only decrypts on the same device.
 - **Hard Sensitive-Field Exclusions:** Never captures passwords, OTP/2FA, payment cards (Luhn), SSN/IBAN, private keys, API tokens, or search boxes.
 
@@ -102,10 +103,12 @@ See [SECURITY.md](./SECURITY.md) for the full threat model and [PRIVACY.md](./PR
 | :--- | :--- |
 | `storage` | Saves local preferences, per-site exclusions, and optional passphrase lock verifier. |
 | `unlimitedStorage` | Stores AES-256-GCM encrypted drafts and version history locally in IndexedDB. |
-| `tabs` | Matches the active tab URL to local drafts and updates the toolbar badge count. |
+| `activeTab` | Reads the active tab's URL only when you open the toolbar popup or trigger an action (no broad `tabs` browsing-history permission). |
 | `contextMenus` | Adds the right-click menu item to open FormUndo's recovery drawer on the current page. |
-| `alarms` | Runs hourly local retention cleanup to purge expired drafts automatically. |
-| `http://*/*` &amp; `https://*/*` | Captures non-sensitive drafts locally and restores/autofills fields when triggered. |
+| `alarms` | Runs local retention cleanup to purge expired drafts automatically and schedules optional background cloud sync. |
+| `identity` *(optional)* | Requested only when you connect Google Drive or Dropbox for personal E2EE cloud sync. |
+| Cloud API hosts *(optional)* | Narrowly scoped to `googleapis.com` and `dropboxapi.com`, requested only when you connect that provider. |
+| `http://*/*` &amp; `https://*/*` | Captures non-sensitive drafts locally and restores/autofills visible fields only after a real user click. |
 
 ---
 

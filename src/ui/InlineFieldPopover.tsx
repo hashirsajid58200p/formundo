@@ -306,7 +306,13 @@ export function InlineFieldPopover({
     ? { top: coords.bottom + 6, left: popoverLeft }
     : { bottom: window.innerHeight - coords.top + 6, left: popoverLeft };
 
-  const handleCopyValue = async (key: string, value: string) => {
+  const isTrustedEvent = (e: React.SyntheticEvent | Event): boolean => {
+    const native = 'nativeEvent' in e && e.nativeEvent ? e.nativeEvent : e;
+    return native.isTrusted === true;
+  };
+
+  const handleCopyValue = async (e: React.MouseEvent, key: string, value: string) => {
+    if (!isTrustedEvent(e)) return;
     try {
       await navigator.clipboard.writeText(value);
       setCopiedKey(key);
@@ -315,7 +321,8 @@ export function InlineFieldPopover({
     }
   };
 
-  const handleRestoreClick = async (snap: FieldSnapshot) => {
+  const handleRestoreClick = async (e: React.MouseEvent, snap: FieldSnapshot) => {
+    if (!isTrustedEvent(e)) return;
     if (busyKey) return;
     setBusyKey(snap.id);
     try {
@@ -326,7 +333,12 @@ export function InlineFieldPopover({
     }
   };
 
-  const handleFillProfileClick = async (key: string, suggestion: ProfileSuggestion) => {
+  const handleFillProfileClick = async (
+    e: React.MouseEvent,
+    key: string,
+    suggestion: ProfileSuggestion
+  ) => {
+    if (!isTrustedEvent(e)) return;
     if (busyKey) return;
     setBusyKey(key);
     try {
@@ -354,6 +366,7 @@ export function InlineFieldPopover({
         style={{ top: coords.top, left: coords.left }}
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
+          if (!isTrustedEvent(e)) return;
           e.preventDefault();
           e.stopPropagation();
           setPopoverOpen((prev) => !prev);
@@ -403,7 +416,7 @@ export function InlineFieldPopover({
                     className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
                     aria-label="Copy draft"
                     title="Copy"
-                    onClick={() => void handleCopyValue(snap.id, snap.payload.value)}
+                    onClick={(e) => void handleCopyValue(e, snap.id, snap.payload.value)}
                   >
                     {copiedKey === snap.id ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
                   </button>
@@ -411,7 +424,7 @@ export function InlineFieldPopover({
                     type="button"
                     className="dv-btn dv-btn-brand dv-btn-sm"
                     disabled={busyKey !== null}
-                    onClick={() => void handleRestoreClick(snap)}
+                    onClick={(e) => void handleRestoreClick(e, snap)}
                   >
                     {busyKey === snap.id ? 'Restoring…' : 'Restore'}
                   </button>
@@ -434,7 +447,7 @@ export function InlineFieldPopover({
                       className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
                       aria-label="Copy value"
                       title="Copy"
-                      onClick={() => void handleCopyValue(key, suggestion.value)}
+                      onClick={(e) => void handleCopyValue(e, key, suggestion.value)}
                     >
                       {copiedKey === key ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
                     </button>
@@ -442,7 +455,7 @@ export function InlineFieldPopover({
                       type="button"
                       className="dv-btn dv-btn-brand dv-btn-sm"
                       disabled={busyKey !== null}
-                      onClick={() => void handleFillProfileClick(key, suggestion)}
+                      onClick={(e) => void handleFillProfileClick(e, key, suggestion)}
                     >
                       {busyKey === key ? 'Filling…' : 'Fill'}
                     </button>
@@ -460,7 +473,8 @@ export function InlineFieldPopover({
               <button
                 type="button"
                 className="dv-inline-link"
-                onClick={() => {
+                onClick={(e) => {
+                  if (!isTrustedEvent(e)) return;
                   setPopoverOpen(false);
                   onOpenTimeline(target.fieldKey!);
                 }}

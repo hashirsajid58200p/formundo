@@ -237,10 +237,19 @@ export async function prepareWebDavConnection(
     throw new Error('Enter your WebDAV username and app password');
   }
 
+  // WebDAV uses user-hosted servers; avoid requesting blanket https://*/* host permissions.
+  // If the origin is covered by optional_host_permissions we request it; otherwise standard CORS fetch is used.
   const originPattern = `${parsed.origin}/*`;
-  const granted = await requestOptionalPermissions([], [originPattern]);
-  if (!granted) {
-    throw new Error(`Permission for ${parsed.origin} was declined.`);
+  try {
+    const granted = await requestOptionalPermissions([], [originPattern]);
+    if (!granted) {
+      throw new Error(`Permission for ${parsed.origin} was declined.`);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (!/optional_host_permissions|not specified in|cannot request|must be declared/i.test(msg)) {
+      throw err;
+    }
   }
 
   return {

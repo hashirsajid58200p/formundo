@@ -17,6 +17,11 @@ import {
   type InlineFieldTarget,
 } from './InlineFieldPopover';
 
+function isTrustedClick(e: React.SyntheticEvent | Event): boolean {
+  const native = 'nativeEvent' in e && e.nativeEvent ? e.nativeEvent : e;
+  return native.isTrusted === true;
+}
+
 export interface TimeMachineOverlayProps {
   open: boolean;
   locked: boolean;
@@ -392,7 +397,8 @@ export function TimeMachineOverlay({
     return computeWordDiff(prevSnap.payload.value, currentSnap.payload.value);
   }, [currentSnap, prevSnap, showDiff]);
 
-  const handleRestoreEntireForm = async () => {
+  const handleRestoreEntireForm = async (e: React.MouseEvent) => {
+    if (!isTrustedClick(e)) return;
     if (!fields.length || busy) return;
     setBusy(true);
     try {
@@ -403,7 +409,8 @@ export function TimeMachineOverlay({
     }
   };
 
-  const handleRestoreSelected = async () => {
+  const handleRestoreSelected = async (e: React.MouseEvent) => {
+    if (!isTrustedClick(e)) return;
     if (!currentSnap || busy) return;
     setBusy(true);
     try {
@@ -414,7 +421,8 @@ export function TimeMachineOverlay({
     }
   };
 
-  const handleCopy = async () => {
+  const handleCopy = async (e: React.MouseEvent) => {
+    if (!isTrustedClick(e)) return;
     if (!currentSnap) return;
     try {
       await navigator.clipboard.writeText(currentSnap.payload.value);
@@ -794,7 +802,8 @@ export function ContentOverlayHost({
     triggerToastRef.current(msg);
   };
 
-  const handleReloadRestoreAll = async () => {
+  const handleReloadRestoreAll = async (e: React.MouseEvent) => {
+    if (!isTrustedClick(e)) return;
     if (reloadBusy) return;
     setReloadBusy(true);
     try {
@@ -822,7 +831,8 @@ export function ContentOverlayHost({
     }
   };
 
-  const handleAutofillAll = async () => {
+  const handleAutofillAll = async (e: React.MouseEvent) => {
+    if (!isTrustedClick(e)) return;
     if (reloadBusy) return;
     setReloadBusy(true);
     try {
@@ -835,7 +845,8 @@ export function ContentOverlayHost({
     }
   };
 
-  const handleAcceptReviews = async () => {
+  const handleAcceptReviews = async (e: React.MouseEvent) => {
+    if (!isTrustedClick(e)) return;
     if (reloadBusy || !reviewItems?.length) return;
     setReloadBusy(true);
     try {
@@ -848,7 +859,8 @@ export function ContentOverlayHost({
     }
   };
 
-  const handleDismissReviews = async (discard: boolean) => {
+  const handleDismissReviews = async (e: React.MouseEvent, discard: boolean) => {
+    if (!isTrustedClick(e)) return;
     if (!reviewItems?.length) {
       setReviewItems(null);
       return;
@@ -896,7 +908,7 @@ export function ContentOverlayHost({
               type="button"
               className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
               aria-label="Dismiss review popup"
-              onClick={() => void handleDismissReviews(false)}
+              onClick={(e) => void handleDismissReviews(e, false)}
             >
               <CloseIcon size={14} />
             </button>
@@ -921,7 +933,7 @@ export function ContentOverlayHost({
               type="button"
               className="dv-btn dv-btn-brand dv-btn-sm"
               disabled={reloadBusy}
-              onClick={() => void handleAcceptReviews()}
+              onClick={(e) => void handleAcceptReviews(e)}
             >
               <span>{reloadBusy ? 'Saving…' : 'Save to Profile'}</span>
             </button>
@@ -929,7 +941,7 @@ export function ContentOverlayHost({
               type="button"
               className="dv-btn dv-btn-sm"
               disabled={reloadBusy}
-              onClick={() => void handleDismissReviews(true)}
+              onClick={(e) => void handleDismissReviews(e, true)}
             >
               Discard
             </button>
@@ -968,7 +980,7 @@ export function ContentOverlayHost({
                 type="button"
                 className="dv-btn dv-btn-brand dv-btn-sm"
                 disabled={reloadBusy}
-                onClick={() => void handleReloadRestoreAll()}
+                onClick={(e) => void handleReloadRestoreAll(e)}
               >
                 <RestoreIcon size={14} />
                 <span>
@@ -978,7 +990,8 @@ export function ContentOverlayHost({
               <button
                 type="button"
                 className="dv-btn dv-btn-sm"
-                onClick={() => {
+                onClick={(e) => {
+                  if (!isTrustedClick(e)) return;
                   setOpen(true);
                   setPromptBanner(null);
                   setFocusedField(null);
@@ -1019,7 +1032,7 @@ export function ContentOverlayHost({
                 type="button"
                 className="dv-btn dv-btn-brand dv-btn-sm"
                 disabled={reloadBusy}
-                onClick={() => void handleAutofillAll()}
+                onClick={(e) => void handleAutofillAll(e)}
               >
                 <RestoreIcon size={14} />
                 <span>
@@ -1031,7 +1044,10 @@ export function ContentOverlayHost({
               <button
                 type="button"
                 className="dv-btn dv-btn-sm"
-                onClick={() => setPromptBanner(null)}
+                onClick={(e) => {
+                  if (!isTrustedClick(e)) return;
+                  setPromptBanner(null);
+                }}
               >
                 Dismiss
               </button>
@@ -1048,7 +1064,8 @@ export function ContentOverlayHost({
             <button
               type="button"
               className="dv-btn dv-btn-brand dv-btn-sm"
-              onClick={() => {
+              onClick={(e) => {
+                if (!isTrustedClick(e)) return;
                 setFocusFieldKey(toast.fieldKey);
                 setOpen(true);
                 setToast(null);
@@ -1066,7 +1083,8 @@ export function ContentOverlayHost({
           type="button"
           className="dv-pill"
           data-testid="dv-floating-pill"
-          onClick={() => {
+          onClick={(e) => {
+            if (!isTrustedClick(e)) return;
             setOpen(true);
             void refresh();
           }}

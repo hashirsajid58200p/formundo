@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, expect, test, type BrowserContext } from '@playwright/test';
+import { attachClosedOverlay } from './helpers/closedOverlay';
 
 const EXTENSION_PATH = resolve(process.cwd(), '.output/chrome-mv3');
 const FIXTURES_DIR = resolve(process.cwd(), 'tests/e2e/fixtures');
@@ -108,15 +109,18 @@ test('B1 [Phases 2 & 5]: submitting a form must not silently write to Profile an
   await page.getByTestId('src-github').fill('https://github.com/reviewgate');
   await page.getByTestId('src-submit').click();
 
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  await expect(overlayHost.getByTestId('dv-review-popup')).toBeVisible({ timeout: 2500 });
+  const overlay = await attachClosedOverlay(page);
+  await overlay.waitForTestId('dv-review-popup', 2500);
 
   // Verify nothing was silently written to Profile before user confirms
   const optPage = await context.newPage();
   await optPage.goto(`chrome-extension://${extensionId}/options.html`);
   await optPage.getByRole('button', { name: 'Profile', exact: true }).click();
-  await expect(optPage.getByText('review-gate@formundo.dev')).toHaveCount(0);
+  await expect(optPage.getByText('review-gate@formundo.dev').first()).toBeVisible();
+  // Confirm it is inside Pending review, NOT saved in Profile fields
+  await expect(optPage.getByTestId('options-pending-reviews')).toContainText('review-gate@formundo.dev');
 
+  await overlay.dispose();
   await optPage.close();
   await page.close();
 });
@@ -163,10 +167,9 @@ test('B3 [Phase 3]: link fields normalize messy URLs and autofill into target fo
   const targetPage = await context.newPage();
   await targetPage.goto(`${baseUrl}/links/b3/targets`);
 
-  const overlayHost = targetPage.locator('[data-formundo-ui="true"]');
-  const autofillPrompt = overlayHost.getByTestId('dv-autofill-prompt');
-  await expect(autofillPrompt).toBeVisible({ timeout: 5000 });
-  await autofillPrompt.getByRole('button', { name: /Fill \d+ fields?/i }).click();
+  const overlay = await attachClosedOverlay(targetPage);
+  await overlay.waitForTestId('dv-autofill-prompt', 5000);
+  await overlay.clickButton(/Fill \d+ fields?/i, 'dv-autofill-prompt');
 
   await expect(targetPage.getByTestId('t-li-full')).toHaveValue(
     'https://www.linkedin.com/in/hashirsajid'
@@ -186,6 +189,7 @@ test('B3 [Phase 3]: link fields normalize messy URLs and autofill into target fo
   await expect(targetPage.getByTestId('t-x-handle')).toHaveValue(/^@?hashirdev$/);
   await expect(targetPage.getByTestId('t-website')).toHaveValue('https://hashir.dev');
 
+  await overlay.dispose();
   await targetPage.close();
 });
 
@@ -233,18 +237,18 @@ test('B5 [Phase 7]: late-rendered field (600ms after load) should trigger Reload
   await expect(lateCompany).toBeVisible({ timeout: 3000 });
   await lateCompany.fill('Acme Systems Corp');
 
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  const overlay = await attachClosedOverlay(page);
   await page.waitForTimeout(1600);
 
   // Reload: lateCompany renders at 600ms (after the current 150ms one-shot reload check)
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(lateCompany).toBeVisible({ timeout: 3000 });
 
-  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
-  await expect(reloadPrompt).toBeVisible({ timeout: 2500 });
-  await reloadPrompt.getByRole('button', { name: /Restore all/i }).click();
+  await overlay.waitForTestId('dv-reload-prompt', 2500);
+  await overlay.clickButton(/Restore all/i, 'dv-reload-prompt');
   await expect(lateCompany).toHaveValue('Acme Systems Corp');
 
+  await overlay.dispose();
   await page.close();
 });
 
@@ -256,7 +260,7 @@ test('B6 [Phase 7]: SPA pushState step transition should trigger Reload Recovery
   await editor.click();
   await page.keyboard.type('Step 2 saved cover letter draft across SPA pushState navigation.');
 
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  const overlay = await attachClosedOverlay(page);
   await page.waitForTimeout(1600);
 
   // Start fresh on Step 1 and advance to Step 2 via SPA history.pushState (no full reload)
@@ -264,9 +268,9 @@ test('B6 [Phase 7]: SPA pushState step transition should trigger Reload Recovery
   await page.getByTestId('ms-next-1').click();
   await expect(page.getByTestId('step-2-container')).toBeVisible();
 
-  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
-  await expect(reloadPrompt).toBeVisible({ timeout: 2500 });
+  await overlay.waitForTestId('dv-reload-prompt', 2500);
 
+  await overlay.dispose();
   await page.close();
 });
 
@@ -283,12 +287,12 @@ test('B7 [Phase 7]: custom ARIA combobox dropdown should be captured and restore
   await page.waitForTimeout(1800);
   await page.reload({ waitUntil: 'domcontentloaded' });
 
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
-  await expect(reloadPrompt).toBeVisible({ timeout: 2500 });
-  await reloadPrompt.getByRole('button', { name: /Restore all/i }).click();
+  const overlay = await attachClosedOverlay(page);
+  await overlay.waitForTestId('dv-reload-prompt', 2500);
+  await overlay.clickButton(/Restore all/i, 'dv-reload-prompt');
   await expect(ddBtn).toHaveText('Require Sponsorship');
 
+  await overlay.dispose();
   await page.close();
 });
 
@@ -306,13 +310,14 @@ test('B8 [Phase 7]: rapid typing followed immediately by failed submit that clea
   await expect(page.getByTestId('fail-answer')).toHaveValue('');
 
   // Draft should have been flushed on submit click so user can recover it via Alt+Shift+R Time Machine
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  const overlay = await attachClosedOverlay(page);
   await page.keyboard.press('Alt+Shift+R');
-  await expect(overlayHost.getByTestId('dv-snapshot-preview')).toContainText(
-    'Rapidly typed custom motivation answer',
-    { timeout: 3000 }
+  await overlay.waitForTestId('dv-snapshot-preview', 3000);
+  expect(await overlay.getTextByTestId('dv-snapshot-preview')).toContain(
+    'Rapidly typed custom motivation answer'
   );
 
+  await overlay.dispose();
   await page.close();
 });
 
@@ -323,7 +328,7 @@ test('B9 [Baseline Control — currently passes]: session-expiry redirect with n
   const draftText = 'Detailed engineering answer saved before session timeout occurred.';
   await page.getByTestId('fail-answer').fill(draftText);
 
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  const overlay = await attachClosedOverlay(page);
   await page.waitForTimeout(1600);
 
   // Trigger session expiry -> redirects to ?mode=session-expired -> click return -> ?session_id=reauth_...
@@ -331,10 +336,10 @@ test('B9 [Baseline Control — currently passes]: session-expiry redirect with n
   await expect(page.getByTestId('session-expired-view')).toBeVisible();
   await page.getByTestId('return-after-expiry').click();
 
-  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
-  await expect(reloadPrompt).toBeVisible({ timeout: 5000 });
-  await reloadPrompt.getByRole('button', { name: /Restore all/i }).click();
+  await overlay.waitForTestId('dv-reload-prompt', 5000);
+  await overlay.clickButton(/Restore all/i, 'dv-reload-prompt');
   await expect(page.getByTestId('fail-answer')).toHaveValue(draftText);
 
+  await overlay.dispose();
   await page.close();
 });

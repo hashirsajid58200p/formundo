@@ -4,14 +4,14 @@ export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-react'],
   manifest: ({ browser }) => ({
-    name: 'FormUndo — Restore Lost Forms & Encrypted Drafts',
+    name: 'FormUndo: Form Saver, Autofill & Form Recovery',
     short_name: 'FormUndo',
     description:
-      'Back up web forms and rich-text drafts locally with AES-256-GCM encryption, accidental-wipe protection, and 1-click restore.',
+      'Never retype a form again. Recover lost answers and fill your saved links in one click. Stored in your own space.',
     permissions: [
       'storage',
       'unlimitedStorage',
-      'tabs',
+      'activeTab',
       'contextMenus',
       'alarms',
     ],
@@ -21,8 +21,6 @@ export default defineConfig({
       'https://oauth2.googleapis.com/*',
       'https://api.dropboxapi.com/*',
       'https://content.dropboxapi.com/*',
-      'https://*/*',
-      'http://127.0.0.1/*',
     ],
     icons: {
       16: 'icons/icon-16.png',
@@ -42,7 +40,8 @@ export default defineConfig({
       },
     },
     content_security_policy: {
-      extension_pages: "script-src 'self'; object-src 'self'; connect-src 'self' https: http://127.0.0.1:*",
+      extension_pages:
+        "script-src 'self'; object-src 'self'; connect-src 'self' https: http://127.0.0.1:*",
     },
     commands: {
       'open-time-machine': {

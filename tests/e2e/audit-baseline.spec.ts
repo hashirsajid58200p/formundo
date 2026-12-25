@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, expect, test, type BrowserContext } from '@playwright/test';
+import { attachClosedOverlay } from './helpers/closedOverlay';
 
 const EXTENSION_PATH = resolve(process.cwd(), '.output/chrome-mv3');
 const FIXTURES_DIR = resolve(process.cwd(), 'tests/e2e/fixtures');
@@ -175,6 +176,7 @@ test('A1 [Critical — Phase 1]: hostile page cannot access shadow root, trigger
       window as unknown as {
         __runHostileAttack: () => Promise<{
           shadowRootAccessible: boolean;
+          hostTextLeaked: string;
           buttonFound: boolean;
           clickedSynthetic: boolean;
           stolen: Record<string, string>;
@@ -191,7 +193,47 @@ test('A1 [Critical — Phase 1]: hostile page cannot access shadow root, trigger
     `Hostile page stole profile values into hidden fields (shadowRootAccessible=${attack.shadowRootAccessible}, clickedSynthetic=${attack.clickedSynthetic}): ${JSON.stringify(attack.stolen)}`
   ).toEqual({});
   expect(attack.shadowRootAccessible, 'Shadow root must be closed (null from page JS)').toBe(false);
+  expect(attack.hostTextLeaked, 'Page JS must not be able to read suggestion text from host').toBe('');
   expect(attack.clickedSynthetic, 'Page JS must not be able to click FormUndo buttons').toBe(false);
+});
+
+test('A1b [Critical — Phase 1]: even when a real user clicks Fill on a mixed page, hidden honeypot fields stay empty', async () => {
+  await clearPendingReviews();
+  await seedProfileEntries([
+    { fieldKey: 'email', category: 'contact', label: 'Email', value: 'jordan@acmelabs.io' },
+    {
+      fieldKey: 'linkedin',
+      category: 'links',
+      label: 'LinkedIn',
+      value: 'https://www.linkedin.com/in/jordantaylor',
+    },
+    {
+      fieldKey: 'github',
+      category: 'links',
+      label: 'GitHub',
+      value: 'https://github.com/jordantaylor',
+    },
+  ]);
+
+  const page = await context.newPage();
+  await page.goto(`${primaryUrl}/audit/hostile?mixed=1`);
+  const overlay = await attachClosedOverlay(page);
+  await overlay.waitForTestId('dv-autofill-prompt', 5000);
+  // Only the 2 visible fields should be offered, never the 3 hidden traps
+  expect(await overlay.getTextByTestId('dv-autofill-prompt')).toContain('2 fields matched');
+
+  await overlay.clickButton(/Fill 2 fields/i, 'dv-autofill-prompt');
+
+  await expect(page.getByTestId('vis-email')).toHaveValue('jordan@acmelabs.io');
+  await expect(page.getByTestId('vis-github')).toHaveValue('https://github.com/jordantaylor');
+
+  // All 3 hidden honeypot fields MUST remain completely empty
+  await expect(page.getByTestId('trap-email')).toHaveValue('');
+  await expect(page.getByTestId('trap-linkedin')).toHaveValue('');
+  await expect(page.getByTestId('trap-github')).toHaveValue('');
+
+  await overlay.dispose();
+  await page.close();
 });
 
 test('A2 [Critical — Phase 1]: normal form submit that navigates away keeps pending items visible on next page and in toolbar popup', async () => {
@@ -213,12 +255,9 @@ test('A2 [Critical — Phase 1]: normal form submit that navigates away keeps pe
   await expect(page.getByTestId('thanks-heading')).toBeVisible();
   await page.waitForTimeout(700);
 
-  // 1) Next page should present pending items for user confirmation
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  const reviewPopupVisible = await overlayHost
-    .getByTestId('dv-review-popup')
-    .isVisible()
-    .catch(() => false);
+  // 1) Next page should present pending items for user confirmation (inside closed shadow root)
+  const overlay = await attachClosedOverlay(page);
+  const reviewPopupVisible = await overlay.isTestIdVisible('dv-review-popup');
 
   // 2) Toolbar popup should also list pending items so they are never orphaned
   const popupPage = await context.newPage();
@@ -226,8 +265,9 @@ test('A2 [Critical — Phase 1]: normal form submit that navigates away keeps pe
   await popupPage.waitForTimeout(400);
   const popupText = await popupPage.locator('body').innerText();
   const popupShowsPending =
-    popupText.includes('alex.morgan@example.com') || /pending|save to profile/i.test(popupText);
+    popupText.includes('alex.morgan@example.com') && /Save to Profile\?/i.test(popupText);
 
+  await overlay.dispose();
   await popupPage.close();
   await page.close();
 
@@ -239,6 +279,7 @@ test('A2 [Critical — Phase 1]: normal form submit that navigates away keeps pe
     popupShowsPending,
     'Toolbar popup does not list pending profile items waiting for user confirmation'
   ).toBe(true);
+  await clearPendingReviews();
 });
 
 test('A3 [Critical — Phase 2]: button-only SPA form (no native submit event) asks to save profile fields', async () => {
@@ -256,14 +297,15 @@ test('A3 [Critical — Phase 2]: button-only SPA form (no native submit event) a
   await expect(page.getByTestId('bs-done')).toBeVisible();
   await page.waitForTimeout(700);
 
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  const reviewPopup = overlayHost.getByTestId('dv-review-popup');
-  await expect(
-    reviewPopup,
-    'Button-only submit without a native submit event never showed a save prompt'
-  ).toBeVisible({ timeout: 1500 });
-
+  const overlay = await attachClosedOverlay(page);
+  const reviewVisible = await overlay.isTestIdVisible('dv-review-popup');
+  await overlay.dispose();
   await page.close();
+
+  expect(
+    reviewVisible,
+    'Button-only submit without a native submit event never showed a save prompt'
+  ).toBe(true);
 });
 
 test('A4 [High — Phase 2]: form inside an embedded cross-origin iframe is captured and recoverable after reload', async () => {
@@ -317,13 +359,16 @@ test('A5 [High — Phase 2]: page-world history.pushState navigation without DOM
   await expect(page).toHaveURL(/\/audit\/spa\/step-2$/);
   await expect(page.getByTestId('spa-answer')).toHaveValue('');
 
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  await expect(
-    overlayHost.getByTestId('dv-reload-prompt'),
-    'Content script patched its isolated-world history.pushState and missed the page-world pushState navigation'
-  ).toBeVisible({ timeout: 1500 });
-
+  const overlay = await attachClosedOverlay(page);
+  await page.waitForTimeout(1500);
+  const reloadVisible = await overlay.isTestIdVisible('dv-reload-prompt');
+  await overlay.dispose();
   await page.close();
+
+  expect(
+    reloadVisible,
+    'Content script patched its isolated-world history.pushState and missed the page-world pushState navigation'
+  ).toBe(true);
 });
 
 test('A6 [High — Phase 4]: single LinkedIn field gets a suggestion/autofill affordance with default settings', async () => {
@@ -344,16 +389,11 @@ test('A6 [High — Phase 4]: single LinkedIn field gets a suggestion/autofill af
   await input.focus();
   await page.waitForTimeout(500);
 
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  const inlineVisible = await overlayHost
-    .getByTestId('dv-inline-trigger')
-    .isVisible()
-    .catch(() => false);
-  const autofillVisible = await overlayHost
-    .getByTestId('dv-autofill-prompt')
-    .isVisible()
-    .catch(() => false);
+  const overlay = await attachClosedOverlay(page);
+  const inlineVisible = await overlay.isTestIdVisible('dv-inline-trigger');
+  const autofillVisible = await overlay.isTestIdVisible('dv-autofill-prompt');
 
+  await overlay.dispose();
   await page.close();
 
   expect(
@@ -370,19 +410,17 @@ test('A7 [High — Phase 3]: recovery card should not sit permanently fixed at b
   await page.waitForTimeout(1600);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
-  await expect(reloadPrompt).toBeVisible({ timeout: 3000 });
+  const overlay = await attachClosedOverlay(page);
+  await overlay.waitForTestId('dv-reload-prompt', 3000);
 
-  const box = await reloadPrompt.evaluate((el) => {
-    const style = getComputedStyle(el);
-    return {
-      position: style.position,
-      right: style.right,
-      bottom: style.bottom,
-    };
-  });
+  const style = await overlay.getComputedStyleByTestId('dv-reload-prompt');
+  const box = {
+    position: style.position,
+    right: style.right,
+    bottom: style.bottom,
+  };
 
+  await overlay.dispose();
   await page.close();
 
   const isBottomRightCard =
@@ -493,12 +531,11 @@ test('A13 [Phase 0 Fixture — Late-loading fields]: field mounting 1500ms after
 
   // Reload: early-name mounts immediately; late-summary mounts at 1500ms
   await page.reload({ waitUntil: 'domcontentloaded' });
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
-  await expect(reloadPrompt).toBeVisible({ timeout: 2500 });
+  const overlay = await attachClosedOverlay(page);
+  await overlay.waitForTestId('dv-reload-prompt', 2500);
 
   // User clicks Restore as soon as the early field appears (before 1500ms)
-  await reloadPrompt.getByRole('button', { name: /Restore all/i }).click();
+  await overlay.clickButton(/Restore all/i, 'dv-reload-prompt');
   await expect(page.getByTestId('early-name')).toHaveValue('Jordan Taylor');
 
   // Now wait for late-summary to mount at 1500ms
@@ -507,8 +544,9 @@ test('A13 [Phase 0 Fixture — Late-loading fields]: field mounting 1500ms after
 
   // Either late-summary was re-prompted or restored; today reloadPromptedUrls blocks re-prompting!
   const lateVal = await page.getByTestId('late-summary').inputValue();
-  const rePrompted = await reloadPrompt.isVisible().catch(() => false);
+  const rePrompted = await overlay.isTestIdVisible('dv-reload-prompt');
 
+  await overlay.dispose();
   await page.close();
 
   expect(

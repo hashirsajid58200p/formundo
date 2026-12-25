@@ -260,6 +260,113 @@ function restoreContentEditable(
   return 'direct-text';
 }
 
+export function isElementVisibleForFill(element: Element): boolean {
+  if (!element.isConnected) return false;
+
+  if (element instanceof HTMLInputElement) {
+    const type = (element.getAttribute('type') || element.type || 'text').toLowerCase();
+    if (type === 'hidden' || element.disabled || element.readOnly) return false;
+  } else if (element instanceof HTMLTextAreaElement) {
+    if (element.disabled || element.readOnly) return false;
+  } else if (element instanceof HTMLSelectElement) {
+    if (element.disabled) return false;
+  }
+
+  const doc = element.ownerDocument;
+  const win = doc?.defaultView;
+
+  let isFixed = false;
+  let current: Element | null = element;
+  while (current) {
+    if (
+      current.hasAttribute('hidden') ||
+      current.hasAttribute('inert') ||
+      current.getAttribute('aria-hidden') === 'true'
+    ) {
+      return false;
+    }
+
+    if (win && typeof win.getComputedStyle === 'function') {
+      const style = win.getComputedStyle(current);
+      if (
+        style.display === 'none' ||
+        style.visibility === 'hidden' ||
+        style.visibility === 'collapse'
+      ) {
+        return false;
+      }
+      const opacity = Number.parseFloat(style.opacity);
+      if (!Number.isNaN(opacity) && opacity <= 0.01) {
+        return false;
+      }
+      if (current === element && style.pointerEvents === 'none') {
+        return false;
+      }
+      if (style.position === 'fixed') {
+        isFixed = true;
+      }
+      if (style.clip === 'rect(0px, 0px, 0px, 0px)' || style.clipPath === 'inset(50%)') {
+        return false;
+      }
+    }
+
+    if (current.parentElement) {
+      current = current.parentElement;
+    } else {
+      const root = current.getRootNode();
+      current = root instanceof ShadowRoot ? root.host : null;
+    }
+  }
+
+  // Layout-based checks run only in environments with a real layout engine
+  // (e.g. Chromium/Firefox). Unit test DOMs like happy-dom report 0x0 for documentElement.
+  const docRect = doc?.documentElement?.getBoundingClientRect?.();
+  const hasLayout = Boolean(docRect && (docRect.width > 0 || docRect.height > 0));
+  if (hasLayout && win && typeof element.getBoundingClientRect === 'function') {
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 4 || rect.height < 4) {
+      return false;
+    }
+
+    if (isFixed) {
+      if (
+        rect.right <= 0 ||
+        rect.bottom <= 0 ||
+        rect.left >= win.innerWidth ||
+        rect.top >= win.innerHeight
+      ) {
+        return false;
+      }
+    } else {
+      const absRight = rect.right + (win.scrollX || 0);
+      const absBottom = rect.bottom + (win.scrollY || 0);
+      if (absRight <= 0 || absBottom <= 0) {
+        return false;
+      }
+    }
+
+    // Check ancestor overflow-hidden/clip containers with collapsed dimensions (sr-only / 1px traps)
+    let parent: Element | null = element.parentElement;
+    while (parent && parent !== doc.body && parent !== doc.documentElement) {
+      const pStyle = win.getComputedStyle(parent);
+      if (
+        pStyle.overflow === 'hidden' ||
+        pStyle.overflow === 'clip' ||
+        pStyle.overflowX === 'hidden' ||
+        pStyle.overflowY === 'hidden'
+      ) {
+        const pRect = parent.getBoundingClientRect();
+        if (pRect.width < 4 || pRect.height < 4) {
+          return false;
+        }
+      }
+      parent = parent.parentElement;
+    }
+  }
+
+  return true;
+}
+
 export function restoreElementSnapshot(
   element: Element,
   snapshot: FieldSnapshot,
@@ -267,6 +374,15 @@ export function restoreElementSnapshot(
   options?: { highlight?: boolean }
 ): RestoreFieldResult {
   const label = snapshot.payload.label || snapshot.payload.name || snapshot.fieldKey;
+  if (!isElementVisibleForFill(element)) {
+    return {
+      fieldKey: snapshot.fieldKey,
+      label,
+      restored: false,
+      method: 'skipped',
+      reason: 'element-not-visible',
+    };
+  }
   const guard = checkSensitiveField(element, rules, snapshot.payload.value);
   if (guard.blocked) {
     return {
@@ -397,6 +513,9 @@ export function fillElementValue(
   rules?: Partial<ExclusionRules>,
   options?: { highlight?: boolean }
 ): { filled: boolean; method: RestoreMethod; reason?: string } {
+  if (!isElementVisibleForFill(element)) {
+    return { filled: false, method: 'skipped', reason: 'element-not-visible' };
+  }
   const guard = checkSensitiveField(element, rules, value);
   if (guard.blocked) {
     return { filled: false, method: 'skipped', reason: guard.reason };
@@ -452,6 +571,7 @@ export function findAutofillTargets(
   const targets: Array<{ element: Element; value: string; fieldKey: string; label: string }> = [];
 
   for (const el of elements) {
+    if (!isElementVisibleForFill(el)) continue;
     const resolved = resolveProfileSuggestionsForElement(el, profileFields, rules);
     if (!resolved || resolved.suggestions.length === 0) continue;
     const primary = resolved.suggestions[0]!;

@@ -6,6 +6,7 @@ import type {
   DraftSession,
   FieldSnapshot,
   FormSnapshot,
+  PendingReviewEntry,
   ProfileCategory,
   ProfileFieldEntry,
   ProfileRecord,
@@ -110,6 +111,7 @@ export function OptionsApp(): React.ReactElement {
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const [profileFields, setProfileFields] = useState<ProfileFieldEntry[]>([]);
+  const [pendingReviews, setPendingReviews] = useState<PendingReviewEntry[]>([]);
   const [profiles, setProfiles] = useState<ProfileRecord[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [newProfileName, setNewProfileName] = useState('');
@@ -141,7 +143,7 @@ export function OptionsApp(): React.ReactElement {
       setStats(cfgRes.stats);
     }
 
-    const [listRes, profileRes, profilesRes] = await Promise.all([
+    const [listRes, profileRes, profilesRes, pendingRes] = await Promise.all([
       sendBackgroundMessage<
         Extract<
           BackgroundResponse,
@@ -157,6 +159,9 @@ export function OptionsApp(): React.ReactElement {
           { ok: true; profiles: ProfileRecord[]; activeProfileId: string | null }
         >
       >({ type: 'LIST_PROFILES' }),
+      sendBackgroundMessage<
+        Extract<BackgroundResponse, { ok: true; locked: boolean; pending: PendingReviewEntry[] }>
+      >({ type: 'GET_PENDING_REVIEWS' }),
     ]);
 
     if (profilesRes.ok) {
@@ -168,6 +173,12 @@ export function OptionsApp(): React.ReactElement {
       setProfileFields(profileRes.fields);
     } else {
       setProfileFields([]);
+    }
+
+    if (pendingRes.ok && !pendingRes.locked) {
+      setPendingReviews(pendingRes.pending);
+    } else {
+      setPendingReviews([]);
     }
 
     if (listRes.ok) {
@@ -327,6 +338,24 @@ export function OptionsApp(): React.ReactElement {
     await loadVaultOverview();
     if (selectedUrl) await loadSelectedPage(selectedUrl);
     flashNotice('Version deleted');
+  };
+
+  const handleAcceptPendingReviews = async (ids: string[]) => {
+    if (!ids.length) return;
+    const res = await sendBackgroundMessage<
+      Extract<BackgroundResponse, { ok: true; accepted: number }>
+    >({ type: 'ACCEPT_PENDING_REVIEW', ids });
+    if (res.ok) {
+      await loadVaultOverview();
+      flashNotice(`Saved ${res.accepted} ${res.accepted === 1 ? 'item' : 'items'} to Profile`);
+    }
+  };
+
+  const handleDismissPendingReviews = async (ids: string[]) => {
+    if (!ids.length) return;
+    await sendBackgroundMessage({ type: 'DISMISS_PENDING_REVIEW', ids });
+    await loadVaultOverview();
+    flashNotice('Pending items discarded');
   };
 
   const handleDeleteSite = async (url: string) => {
@@ -1220,6 +1249,70 @@ export function OptionsApp(): React.ReactElement {
                 </form>
               ) : (
                 <>
+                  {pendingReviews.length > 0 ? (
+                    <section className="dv-panel" data-testid="options-pending-reviews">
+                      <div className="dv-panel-head">
+                        <h3>Pending review</h3>
+                        <span className="dv-badge dv-badge-brand dv-num">
+                          {pendingReviews.length} waiting
+                        </span>
+                      </div>
+                      <p className="dv-panel-sub">
+                        Items captured from submitted forms wait here until you save or discard them.
+                      </p>
+                      <div className="dv-people-list">
+                        {pendingReviews.map((item) => (
+                          <div key={item.id} className="dv-people-row">
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
+                              <span style={{ fontSize: 12, fontWeight: 600 }}>
+                                {item.label || item.fieldKey}
+                              </span>
+                              <span className="dv-muted-note" style={{ wordBreak: 'break-word' }}>
+                                {item.value}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                className="dv-btn dv-btn-brand dv-btn-sm"
+                                onClick={() => void handleAcceptPendingReviews([item.id])}
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                className="dv-btn dv-btn-sm"
+                                onClick={() => void handleDismissPendingReviews([item.id])}
+                              >
+                                Discard
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="dv-backup-actions" style={{ marginTop: 10 }}>
+                        <button
+                          type="button"
+                          className="dv-btn dv-btn-brand dv-btn-sm"
+                          onClick={() =>
+                            void handleAcceptPendingReviews(pendingReviews.map((item) => item.id))
+                          }
+                        >
+                          Save all ({pendingReviews.length})
+                        </button>
+                        <button
+                          type="button"
+                          className="dv-btn dv-btn-sm"
+                          onClick={() =>
+                            void handleDismissPendingReviews(pendingReviews.map((item) => item.id))
+                          }
+                        >
+                          Discard all
+                        </button>
+                      </div>
+                    </section>
+                  ) : null}
+
                   <section className="dv-panel">
                     <div className="dv-panel-head">
                       <h3>People</h3>
@@ -1536,10 +1629,17 @@ export function OptionsApp(): React.ReactElement {
                   </p>
 
                   {lockState.mode === 'auto' ? (
-                    <form
-                      onSubmit={handleEnablePassphrase}
-                      style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
-                    >
+                    <>
+                      <p className="dv-muted-note" data-testid="dv-autokey-disclosure" style={{ marginBottom: 10 }}>
+                        Without a passphrase, your local encryption key is stored alongside your
+                        browser data on this device (<code className="dv-mono">storage.local</code>).
+                        Set a passphrase below to remove the key from disk so someone with access to
+                        this browser profile cannot read your vault.
+                      </p>
+                      <form
+                        onSubmit={handleEnablePassphrase}
+                        style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+                      >
                       <input
                         type="password"
                         className="dv-input"
@@ -1554,11 +1654,12 @@ export function OptionsApp(): React.ReactElement {
                         value={confirmPass}
                         onChange={(e) => setConfirmPass(e.target.value)}
                       />
-                      <button type="submit" className="dv-btn dv-btn-primary">
-                        <LockIcon size={14} />
-                        <span>Enable Passphrase Lock</span>
-                      </button>
-                    </form>
+                        <button type="submit" className="dv-btn dv-btn-primary">
+                          <LockIcon size={14} />
+                          <span>Enable Passphrase Lock</span>
+                        </button>
+                      </form>
+                    </>
                   ) : lockState.locked ? (
                     <form
                       onSubmit={handleUnlock}

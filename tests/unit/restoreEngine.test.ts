@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fingerprintElement } from '@/core/fingerprint';
-import { restoreElementSnapshot, restoreFormSnapshots } from '@/core/restoreEngine';
-import type { FieldSnapshot } from '@/core/types';
+import {
+  fillElementValue,
+  findAutofillTargets,
+  isElementVisibleForFill,
+  restoreElementSnapshot,
+  restoreFormSnapshots,
+} from '@/core/restoreEngine';
+import type { FieldSnapshot, ProfileFieldEntry } from '@/core/types';
 
 function buildSnapshot(el: Element, url: string, value: string, htmlValue?: string): FieldSnapshot {
   const fp = fingerprintElement(el, document, url);
@@ -180,5 +186,99 @@ describe('restoreEngine', () => {
     expect(res.restored).toBe(false);
     expect(res.method).toBe('skipped');
     expect(pwd.value).toBe('');
+  });
+
+  it('refuses to fill or autofill hidden, opacity-zero, aria-hidden, disabled, or pointer-events-none fields', () => {
+    const visible = document.createElement('input');
+    visible.type = 'email';
+    visible.name = 'email';
+
+    const displayNone = document.createElement('input');
+    displayNone.type = 'email';
+    displayNone.name = 'email';
+    displayNone.style.display = 'none';
+
+    const opacityZero = document.createElement('input');
+    opacityZero.type = 'url';
+    opacityZero.name = 'linkedin';
+    opacityZero.style.opacity = '0';
+
+    const ariaHiddenWrap = document.createElement('div');
+    ariaHiddenWrap.setAttribute('aria-hidden', 'true');
+    const ariaHiddenInput = document.createElement('input');
+    ariaHiddenInput.type = 'url';
+    ariaHiddenInput.name = 'github';
+    ariaHiddenWrap.appendChild(ariaHiddenInput);
+
+    const hiddenAttr = document.createElement('input');
+    hiddenAttr.type = 'text';
+    hiddenAttr.name = 'fullName';
+    hiddenAttr.hidden = true;
+
+    const pointerNone = document.createElement('input');
+    pointerNone.type = 'url';
+    pointerNone.name = 'website';
+    pointerNone.style.pointerEvents = 'none';
+
+    const readOnlyInput = document.createElement('input');
+    readOnlyInput.type = 'email';
+    readOnlyInput.name = 'email';
+    readOnlyInput.readOnly = true;
+
+    document.body.append(
+      visible,
+      displayNone,
+      opacityZero,
+      ariaHiddenWrap,
+      hiddenAttr,
+      pointerNone,
+      readOnlyInput
+    );
+
+    expect(isElementVisibleForFill(visible)).toBe(true);
+    expect(isElementVisibleForFill(displayNone)).toBe(false);
+    expect(isElementVisibleForFill(opacityZero)).toBe(false);
+    expect(isElementVisibleForFill(ariaHiddenInput)).toBe(false);
+    expect(isElementVisibleForFill(hiddenAttr)).toBe(false);
+    expect(isElementVisibleForFill(pointerNone)).toBe(false);
+    expect(isElementVisibleForFill(readOnlyInput)).toBe(false);
+
+    expect(fillElementValue(displayNone, 'a@b.com').filled).toBe(false);
+    expect(displayNone.value).toBe('');
+    expect(fillElementValue(opacityZero, 'https://linkedin.com/in/x').filled).toBe(false);
+    expect(opacityZero.value).toBe('');
+
+    const profile: ProfileFieldEntry[] = [
+      {
+        fieldKey: 'email',
+        category: 'contact',
+        isCustom: false,
+        label: 'Email',
+        tokens: ['email'],
+        values: [{ value: 'jordan@acmelabs.io', updatedAt: Date.now(), useCount: 1 }],
+        updatedAt: Date.now(),
+      },
+      {
+        fieldKey: 'linkedin',
+        category: 'links',
+        isCustom: false,
+        label: 'LinkedIn',
+        tokens: ['linkedin'],
+        values: [{ value: 'https://www.linkedin.com/in/jordantaylor', updatedAt: Date.now(), useCount: 1 }],
+        updatedAt: Date.now(),
+      },
+      {
+        fieldKey: 'github',
+        category: 'links',
+        isCustom: false,
+        label: 'GitHub',
+        tokens: ['github'],
+        values: [{ value: 'https://github.com/jordantaylor', updatedAt: Date.now(), useCount: 1 }],
+        updatedAt: Date.now(),
+      },
+    ];
+
+    const targets = findAutofillTargets(profile, document);
+    expect(targets.map((t) => t.element)).toEqual([visible]);
   });
 });
