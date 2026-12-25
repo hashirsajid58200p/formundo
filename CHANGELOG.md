@@ -1,67 +1,40 @@
 # Changelog
 
-All notable changes to FormUndo are documented in this file.
+All notable changes to **FormUndo** are documented here.
 
-## Unreleased
+## [1.0.0] — 2026-12-25
 
-### Phase 8 — Docs & Release Polish
-- README/SECURITY: replace legacy `Rock-Paper-Scissors` links with `formundo`.
-- Document IndexedDB v3, review-before-save profile, multi-person profiles, backup import, SPA/late-DOM capture.
-- Align test counts (61 unit / 15 E2E) and project structure with the current tree.
+### Security & Privacy Hardening
+- **Closed Shadow DOM & trusted clicks:** In-page UI runs inside a `mode: 'closed'` Shadow DOM and ignores untrusted synthetic clicks (`event.isTrusted === false`), preventing hostile pages from reading saved suggestions or triggering autofill.
+- **Visible-field-only fill:** Refuses to fill hidden, off-screen, or `opacity: 0` honeypot fields.
+- **Minimal permissions:** Replaced `tabs` with `activeTab` and narrowed `optional_host_permissions` to Google Drive and Dropbox API origins only (no broad `https://*/*` wildcards).
+- **Honest local-key disclosure:** Clearly explains when the local auto-key is stored in `storage.local` versus derived into ephemeral memory via PBKDF2-HMAC-SHA256 Passphrase Lock.
+- **Sensitive field hard-exclusions:** Never captures passwords, OTP/2FA codes, payment cards (with Luhn check), CVV, SSN/IBAN, API keys, or login/checkout pages.
 
-### Phase 7 — SPA / Late DOM Capture
-- MutationObserver re-checks reload/autofill prompts when late fields mount (B5).
-- `history.pushState` / `replaceState` + `hashchange` trigger draft recovery (B6).
-- ARIA `role="combobox"` tracked, snapshotted, and restored (B7).
-- Pre-submit flush on submit / submit-button click; ~2s max-wait save while typing (B8).
-- Baseline **B5–B8** expected to pass.
+### Capture & Recovery
+- **All-frame capture:** Runs across cross-origin iframes (common on job boards) while strictly scoping drafts to each frame's origin.
+- **Submit detection everywhere:** Captures profile suggestions from native submits, button-only SPA submits, URL changes (via native `window.navigation` with Firefox fallback), and form disappearances; pending items persist across page reloads and wait safely in the toolbar popup.
+- **Staggered & crash recovery:** Flushes drafts on tab close/reload/freeze and recovers late-rendering fields cleanly.
 
-### Phase 6 — Backup Import
-- Options Security: Import JSON backup (file picker) beside Export; confirm replaces vault data.
-- `IMPORT_BACKUP` parses `formatVersion` 2 or 3; v2 flat profiles become a default person profile.
-- Passphrase exports now include `verifier` so imported passphrase vaults can unlock.
-- No `downloads` permission — local blob save + file input only.
-- Fix: serialize learn queues so submit review popup waits for in-flight blur/change queues (last-field race).
+### Quiet Interface & Performance
+- **Zero bottom-right floating cards:** Replaced floating cards with a 1-line inline recovery bar anchored beside the first recoverable field (`Restore` / `Dismiss` / `Never on this site`).
+- **Focused-field icon:** Small icon appears inside a focused empty field only when FormUndo has a matching link or draft, and hides immediately on blur or typing.
+- **12-second post-submit save sheet:** Auto-closes after 12 seconds (pauses on hover/focus) while keeping unanswered items in the toolbar popup.
+- **Zero-DOM idle footprint:** Lazily mounts the overlay only when there is something to show; ignores non-form DOM churn and avoids interval polling on Chrome/Edge.
 
-### Phase 5 — Review Popup
-- In-page `dv-review-popup` lists pending learn candidates after form submit.
-- Save to Profile → `ACCEPT_PENDING_REVIEW`; Discard → `DISMISS_PENDING_REVIEW`; close hides without dismissing.
-- Submit always fetches pending (blur may have already queued; submit can queue 0).
-- Baseline **B1** expected to pass; cross-site E2E confirms via the popup.
+### Profile, Suggestions & Temporary Drafts
+- **Full link & social support:** Recognizes LinkedIn, GitHub, Portfolio, Instagram, Facebook, X/Twitter, email, phone, and custom links; strips tracking parameters and adapts URLs/usernames to target fields (`100/100` on the 100-field benchmark, `0.0%` wrong matches).
+- **Tick-to-save & multi-person management:** Save only checked items across all review UIs; rename, merge, or wipe profiles cleanly.
+- **Temporary drafts with expiry:** Defaults to 3 days (`1`, `2`, `3`, `7`, `30` days, custom `1–365`, plus per-site overrides), displays expiry per draft, auto-deletes expired drafts, and enforces sensible size limits (`100k` chars/field, `5,000` snapshots, `20 MB` draft cap) while Profile entries never expire.
 
-### Phase 4 — Multi-Profile People
-- Learn queue resolves/creates person profiles from email/name identity anchors.
-- Options Profile tab lists people (`dv-profile-list-item`) with switch / add / delete.
-- Pending accept writes into each item’s `suggestedProfileId`.
-- Baseline **B4** expected to pass.
+### Optional Personal Cloud Sync (E2EE)
+- **Fixed extension IDs** for Chromium and Firefox; Chrome uses `identity.getAuthToken`, Edge and Firefox use `launchWebAuthFlow` with silent token renewal.
+- **One-time Recovery Key** (`FU-XXXX-…`) for recovering encrypted cloud backups if the Sync Passphrase is forgotten.
+- **Deletion-safe two-device merge:** Timestamped encrypted tombstones prevent deleted items from resurrecting across devices, syncing ~1 minute after changes.
+- **Quiet reconnect:** Expired cloud sessions prompt only inside the toolbar popup; Dropbox and WebDAV live under Advanced.
 
-### Phase 3 — Link Normalization
-- Profile upserts/accepts run `normalizeProfileValue` (canonical links, email, phone).
-- Autofill formats links per target field via `formatLinkForTarget` (URL / path / @handle / maxlength).
-- Classifier: `Linked_In` brand-token collapse + placeholder-host boosts for GitHub/LinkedIn/X.
-- Baseline **B3** expected to pass.
-
-### Phase 2 — Pending Review Queue
-- Capture learn path now queues `pendingReviews` via `QUEUE_PENDING_REVIEW` instead of silently writing the profile.
-- Long `bio` values (>200 chars) stay draft-only and are rejected by `isValidProfileValue`.
-- Restore/autofill paths suppress profile learning so synthetic events cannot enqueue reviews.
-- Pending queue dedupes identical fieldKey+value candidates.
-- E2E profile autofill test accepts pending reviews via the service-worker API until Phase 5 UI lands.
-- Baseline **B2** expected to pass; **B1** remains blocked on review popup (Phase 5).
-
-### Phase 1 — Data Model Migration
-- Bumped IndexedDB schema to v3 with resumable migration and encrypted legacy safety copy (`docs/data-model.md`).
-- Added multi-profile stores (`profiles`, `profileEntries`) while keeping silent learn APIs on the active profile for compatibility.
-- Added encrypted `pendingReviews` queue APIs for Phase 2/5 review-before-save (not wired into capture yet).
-- Added pure `src/core/normalizer.ts` for link/email/phone normalization (wired in Phase 3).
-- Extended background message protocol + export backup `formatVersion: 3`.
-- Added unit coverage in `tests/unit/migration.test.ts` and `tests/unit/normalizer.test.ts`.
-
-### Phase 0 — Audit, Fixtures & Baseline
-- Added full codebase architecture audit and baseline report in `docs/phases/PHASE_0.md`.
-- Added offline E2E test fixtures simulating real job-platform behaviors:
-  - `tests/e2e/fixtures/job-multistep.html` (Workday/Greenhouse/Lever/Ashby-style SPA multi-step form with `pushState`/hash routing, volatile session IDs, late-rendered fields, React `_valueTracker` inputs, rich-text cover letter editor, and custom ARIA combobox).
-  - `tests/e2e/fixtures/job-failure-modes.html` (slow submit, HTTP 500 failed submit clearing form, reload-on-submit, and session-expiry redirect).
-  - `tests/e2e/fixtures/link-variants.html` (messy link inputs and target fields expecting full URL, `in/handle` path, `@handle`, and `maxlength`-constrained formats across label variants).
-  - `tests/e2e/fixtures/two-people.html` (two different people submitting on the same shared browser session).
-- Added baseline E2E suite in `tests/e2e/baseline.spec.ts` verifying 8 known baseline gaps (`test.fail`) and 1 passing control case alongside all 6 existing E2E tests.
+### Transparency, Onboarding & Polish
+- **Draft search with grouped version history & one-click copy** and a dedicated **"What is saved about me"** screen.
+- **3-step first-run onboarding** (interactive demo form, draft retention picker, optional Google Drive sync).
+- **Accessibility & i18n:** `:focus-visible` rings, `prefers-reduced-motion`, ARIA live announcements, and 6-language `_locales` (`en`, `es`, `fr`, `de`, `pt_BR`, `ur`).
+- **30-site public compatibility report** (`docs/COMPATIBILITY.md`) and updated website (`Privacy`, `Permissions`, `Support`).
