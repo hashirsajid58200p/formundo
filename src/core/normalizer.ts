@@ -3,7 +3,14 @@
  * Phase 1 ships the module; Phase 3 wires it into learn + restore paths.
  */
 
-export type LinkNetwork = 'linkedin' | 'github' | 'twitter' | 'website' | 'unknown';
+export type LinkNetwork =
+  | 'linkedin'
+  | 'github'
+  | 'twitter'
+  | 'instagram'
+  | 'facebook'
+  | 'website'
+  | 'unknown';
 
 export type LinkOutputFormat = 'canonicalUrl' | 'pathForm' | 'handle' | 'handleWithAt' | 'bareDomain';
 
@@ -48,6 +55,9 @@ const TRACKING_PARAMS = new Set([
   'si',
   's',
   'source',
+  'igshid',
+  'igsh',
+  'mibextid',
 ]);
 
 function trimValue(value: string): string {
@@ -123,8 +133,38 @@ function twitterHandle(pathname: string): string {
   return seg;
 }
 
+function instagramHandle(pathname: string): string {
+  const seg = firstPathSegment(pathname).replace(/^@/, '');
+  if (
+    !seg ||
+    ['p', 'reel', 'reels', 'stories', 'explore', 'accounts', 'direct', 'tv', 'about', 'legal'].includes(
+      seg.toLowerCase()
+    )
+  ) {
+    return '';
+  }
+  return seg;
+}
+
+function facebookHandle(url: URL): string {
+  const seg = firstPathSegment(url.pathname).replace(/^@/, '');
+  if (!seg) return '';
+  if (seg.toLowerCase() === 'profile.php') {
+    const id = url.searchParams.get('id')?.trim();
+    return id ? `profile.php?id=${id}` : '';
+  }
+  if (
+    ['sharer', 'share', 'share.php', 'login', 'login.php', 'groups', 'events', 'watch', 'marketplace', 'help', 'policies'].includes(
+      seg.toLowerCase()
+    )
+  ) {
+    return '';
+  }
+  return seg;
+}
+
 function hostWithoutWww(hostname: string): string {
-  return hostname.replace(/^www\./i, '').toLowerCase();
+  return hostname.replace(/^(www|m|mobile)\./i, '').toLowerCase();
 }
 
 function detectNetworkFromFieldKey(fieldKey: string): LinkNetwork | null {
@@ -132,6 +172,8 @@ function detectNetworkFromFieldKey(fieldKey: string): LinkNetwork | null {
   if (key === 'linkedin' || key.includes('linkedin')) return 'linkedin';
   if (key === 'github' || key.includes('github')) return 'github';
   if (key === 'twitter' || key === 'x' || key.includes('twitter')) return 'twitter';
+  if (key === 'instagram' || key.includes('instagram')) return 'instagram';
+  if (key === 'facebook' || key.includes('facebook')) return 'facebook';
   if (key === 'website' || key.includes('website') || key.includes('portfolio')) return 'website';
   return null;
 }
@@ -147,6 +189,20 @@ function detectNetworkFromHost(hostname: string): LinkNetwork {
     host.endsWith('.x.com')
   ) {
     return 'twitter';
+  }
+  if (
+    host === 'instagram.com' ||
+    host === 'instagr.am' ||
+    host.endsWith('.instagram.com')
+  ) {
+    return 'instagram';
+  }
+  if (
+    host === 'facebook.com' ||
+    host === 'fb.com' ||
+    host.endsWith('.facebook.com')
+  ) {
+    return 'facebook';
   }
   return 'website';
 }
@@ -215,6 +271,26 @@ export function normalizeLink(fieldKey: string, value: string): NormalizedLink |
         'x.com'
       );
     }
+    if (hinted === 'instagram') {
+      return buildNormalized(
+        'instagram',
+        raw,
+        handle,
+        `https://www.instagram.com/${handle}`,
+        handle,
+        'instagram.com'
+      );
+    }
+    if (hinted === 'facebook') {
+      return buildNormalized(
+        'facebook',
+        raw,
+        handle,
+        `https://www.facebook.com/${handle}`,
+        handle,
+        'facebook.com'
+      );
+    }
     return null;
   }
 
@@ -262,6 +338,35 @@ export function normalizeLink(fieldKey: string, value: string): NormalizedLink |
     );
   }
 
+  if (network === 'instagram') {
+    const handle = instagramHandle(asUrl.pathname) || raw.replace(/^@/, '');
+    if (!handle) return null;
+    return buildNormalized(
+      'instagram',
+      raw,
+      handle,
+      `https://www.instagram.com/${handle}`,
+      handle,
+      'instagram.com'
+    );
+  }
+
+  if (network === 'facebook') {
+    const handle = facebookHandle(asUrl) || raw.replace(/^@/, '');
+    if (!handle) return null;
+    const canonical = handle.startsWith('profile.php?')
+      ? `https://www.facebook.com/${handle}`
+      : `https://www.facebook.com/${handle}`;
+    return buildNormalized(
+      'facebook',
+      raw,
+      handle,
+      canonical,
+      handle,
+      'facebook.com'
+    );
+  }
+
   // Generic website: https, strip tracking, prefer no trailing slash
   asUrl.protocol = 'https:';
   if (asUrl.pathname !== '/' && asUrl.pathname.endsWith('/')) {
@@ -293,7 +398,9 @@ function inferOutputFormat(hints: LinkTargetHints, network: LinkNetwork): LinkOu
   }
 
   if (blob.includes('@') || blob.includes('handle') || blob.includes('username')) {
-    if (network === 'twitter') return 'handleWithAt';
+    if (network === 'twitter' || (network === 'instagram' && blob.includes('@'))) {
+      return 'handleWithAt';
+    }
     return 'handle';
   }
 
@@ -381,10 +488,14 @@ export function normalizeProfileValue(fieldKey: string, value: string): string {
     key === 'linkedin' ||
     key === 'github' ||
     key === 'twitter' ||
+    key === 'instagram' ||
+    key === 'facebook' ||
     key === 'website' ||
     key.includes('linkedin') ||
     key.includes('github') ||
     key.includes('twitter') ||
+    key.includes('instagram') ||
+    key.includes('facebook') ||
     key.includes('website') ||
     key.includes('portfolio')
   ) {

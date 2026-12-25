@@ -13,10 +13,14 @@ function isLinkProfileField(fieldKey: string): boolean {
     key === 'linkedin' ||
     key === 'github' ||
     key === 'twitter' ||
+    key === 'instagram' ||
+    key === 'facebook' ||
     key === 'website' ||
     key.includes('linkedin') ||
     key.includes('github') ||
     key.includes('twitter') ||
+    key.includes('instagram') ||
+    key.includes('facebook') ||
     key.includes('website') ||
     key.includes('portfolio')
   );

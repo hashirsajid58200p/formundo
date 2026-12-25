@@ -57,6 +57,7 @@ export function PopupApp(): React.ReactElement {
   const [form, setForm] = useState<FormSnapshot | null>(null);
   const [profileFields, setProfileFields] = useState<ProfileFieldEntry[]>([]);
   const [pendingReviews, setPendingReviews] = useState<PendingReviewEntry[]>([]);
+  const [selectedPendingIds, setSelectedPendingIds] = useState<Set<string>>(new Set());
   const [sessions, setSessions] = useState<DraftSession[]>([]);
   const [expandedUrl, setExpandedUrl] = useState<string | null>(null);
   const [expandedForms, setExpandedForms] = useState<Record<string, FormSnapshot | null>>({});
@@ -150,8 +151,10 @@ export function PopupApp(): React.ReactElement {
 
       if (pendingRes.ok && !pendingRes.locked) {
         setPendingReviews(pendingRes.pending);
+        setSelectedPendingIds(new Set(pendingRes.pending.map((p) => p.id)));
       } else {
         setPendingReviews([]);
+        setSelectedPendingIds(new Set());
       }
 
       if (urlKey) {
@@ -369,6 +372,35 @@ export function PopupApp(): React.ReactElement {
     }
   };
 
+  const handleSaveSelectedPending = async () => {
+    const checkedIds = pendingReviews
+      .filter((item) => selectedPendingIds.has(item.id))
+      .map((item) => item.id);
+    const uncheckedIds = pendingReviews
+      .filter((item) => !selectedPendingIds.has(item.id))
+      .map((item) => item.id);
+    if (!checkedIds.length || busy) return;
+    setBusy(true);
+    setStatusMessage('');
+    setErrorMessage('');
+    try {
+      const res = await sendBackgroundMessage<
+        Extract<BackgroundResponse, { ok: true; accepted: number }>
+      >({ type: 'ACCEPT_PENDING_REVIEW', ids: checkedIds });
+      if (uncheckedIds.length > 0) {
+        await sendBackgroundMessage({ type: 'DISMISS_PENDING_REVIEW', ids: uncheckedIds });
+      }
+      if (res.ok) {
+        setStatusMessage(
+          `Saved ${res.accepted} ${res.accepted === 1 ? 'item' : 'items'} to Profile`
+        );
+        await refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleAcceptPending = async (ids: string[]) => {
     if (!ids.length || busy) return;
     setBusy(true);
@@ -464,6 +496,20 @@ export function PopupApp(): React.ReactElement {
           <div className="popup-field-list">
             {pendingReviews.map((item) => (
               <div key={item.id} className="popup-field-row">
+                <input
+                  type="checkbox"
+                  checked={selectedPendingIds.has(item.id)}
+                  aria-label={`Select ${item.label || item.fieldKey}`}
+                  onChange={(e) => {
+                    setSelectedPendingIds((prev) => {
+                      const next = new Set(prev);
+                      if (e.target.checked) next.add(item.id);
+                      else next.delete(item.id);
+                      return next;
+                    });
+                  }}
+                  style={{ flexShrink: 0, width: 14, height: 14, cursor: 'pointer' }}
+                />
                 <div className="popup-field-copy">
                   <span className="popup-field-name">{item.label || item.fieldKey}</span>
                   <span className="popup-field-preview" title={item.value}>
@@ -496,10 +542,12 @@ export function PopupApp(): React.ReactElement {
             <button
               type="button"
               className="dv-btn dv-btn-brand dv-btn-sm"
-              disabled={busy}
-              onClick={() => void handleAcceptPending(pendingReviews.map((item) => item.id))}
+              disabled={busy || selectedPendingIds.size === 0}
+              onClick={() => void handleSaveSelectedPending()}
             >
-              Save all ({pendingReviews.length})
+              {selectedPendingIds.size === pendingReviews.length
+                ? `Save all (${pendingReviews.length})`
+                : `Save selected (${selectedPendingIds.size})`}
             </button>
             <button
               type="button"

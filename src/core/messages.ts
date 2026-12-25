@@ -60,6 +60,8 @@ export type BackgroundRequest =
   | { type: 'CREATE_PROFILE'; name: string }
   | { type: 'RENAME_PROFILE'; profileId: string; name: string }
   | { type: 'DELETE_PROFILE'; profileId: string }
+  | { type: 'MERGE_PROFILES'; sourceProfileId: string; targetProfileId: string }
+  | { type: 'DELETE_EVERYTHING' }
   | { type: 'SET_ACTIVE_PROFILE'; profileId: string }
   | { type: 'GET_ACTIVE_PROFILE' }
   // Pending review queue (Phase 1 storage + API; Phase 2/5 UX)
@@ -116,6 +118,7 @@ export type BackgroundResponse =
       activeProfileId: string | null;
     }
   | { ok: true; profile: ProfileRecord; activeProfileId?: string }
+  | { ok: true; mergedFields: number }
   | { ok: true; activeProfileId: string | null; profile: ProfileRecord | null }
   | { ok: true; locked: boolean; pending: PendingReviewEntry[] }
   | { ok: true; queued: number; locked?: boolean }

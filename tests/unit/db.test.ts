@@ -212,4 +212,85 @@ describe('VaultDatabase + encrypted storage lifecycle', () => {
     await db.deleteProfileField('email');
     expect(await db.getAllProfileFields(passKey)).toHaveLength(0);
   });
+
+  it('merges two people profiles cleanly and deleteEverything wipes all drafts, profiles, and pending reviews', async () => {
+    const key = (await getActiveVaultKey())!;
+    const p1 = await db.createProfile('Work');
+    const p2 = await db.createProfile('Freelance');
+
+    await db.upsertProfileValues(
+      [
+        {
+          fieldKey: 'email',
+          category: 'contact',
+          isCustom: false,
+          label: 'Email',
+          tokens: ['email'],
+          value: 'work@acmelabs.io',
+        },
+      ],
+      key,
+      p1.id
+    );
+    await db.upsertProfileValues(
+      [
+        {
+          fieldKey: 'instagram',
+          category: 'links',
+          isCustom: false,
+          label: 'Instagram',
+          tokens: ['instagram'],
+          value: 'https://www.instagram.com/jordandesign',
+        },
+        {
+          fieldKey: 'email',
+          category: 'contact',
+          isCustom: false,
+          label: 'Email',
+          tokens: ['email'],
+          value: 'freelance@acmelabs.io',
+        },
+      ],
+      key,
+      p2.id
+    );
+
+    const merged = await db.mergeProfiles(p2.id, p1.id, key);
+    expect(merged.mergedFields).toBe(2);
+
+    const remainingProfiles = await db.listProfiles();
+    expect(remainingProfiles.some((p) => p.id === p2.id)).toBe(false);
+
+    const p1Fields = await db.getAllProfileFields(key, p1.id);
+    expect(p1Fields.find((f) => f.fieldKey === 'instagram')?.values[0]?.value).toBe(
+      'https://www.instagram.com/jordandesign'
+    );
+    const emails = p1Fields.find((f) => f.fieldKey === 'email')?.values.map((v) => v.value) ?? [];
+    expect(emails).toContain('work@acmelabs.io');
+    expect(emails).toContain('freelance@acmelabs.io');
+
+    await db.queuePendingReviews(
+      [
+        {
+          fieldKey: 'facebook',
+          category: 'links',
+          isCustom: false,
+          label: 'Facebook',
+          tokens: ['facebook'],
+          value: 'https://www.facebook.com/jordandesign',
+        },
+      ],
+      key,
+      'https://example.com/form',
+      p1.id
+    );
+
+    await db.deleteEverything();
+    const profilesAfter = await db.listProfiles();
+    expect(profilesAfter).toHaveLength(1);
+    expect(profilesAfter[0]!.name).toBe('Personal');
+    expect(await db.getAllProfileFields(key)).toHaveLength(0);
+    expect(await db.getPendingReviews(key, 'pending')).toHaveLength(0);
+    expect((await db.getVaultStats()).totalSnapshots).toBe(0);
+  });
 });

@@ -117,7 +117,7 @@ test('Cloud Sync E2EE survives full browser wipe & reinstall and auto-restores p
     await expect(opt1.getByRole('button', { name: /Work/i }).first()).toBeVisible({ timeout: 5000 });
 
     await opt1.getByRole('button', { name: /Add field/i }).click();
-    await opt1.locator('select').first().selectOption('email');
+    await opt1.getByLabel('Field type').selectOption('email');
     await opt1.locator('input:not([placeholder*="profile name" i])').last().fill('jordan@acmelabs.io');
     await opt1.getByRole('button', { name: /^Save$|^Add$/i }).last().click();
 

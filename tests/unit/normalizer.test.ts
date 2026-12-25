@@ -78,4 +78,27 @@ describe('normalizer', () => {
     );
     expect(formatLinkForTarget(li, { maxLength: 8, label: 'LinkedIn' })).toBe('hashirsa');
   });
+
+  it('normalizes Instagram and Facebook links and adapts to URL vs username/handle fields', () => {
+    const ig = normalizeLink('instagram', 'instagram.com/jordan.design/?igshid=abc123');
+    expect(ig?.network).toBe('instagram');
+    expect(ig?.canonicalUrl).toBe('https://www.instagram.com/jordan.design');
+    expect(ig?.handle).toBe('jordan.design');
+    expect(formatLinkForTarget(ig!, { inputType: 'url', label: 'Instagram URL' })).toBe(
+      'https://www.instagram.com/jordan.design'
+    );
+    expect(formatLinkForTarget(ig!, { label: 'Instagram Username' })).toBe('jordan.design');
+    expect(formatLinkForTarget(ig!, { label: 'Instagram Handle', placeholder: '@yourhandle' })).toBe(
+      '@jordan.design'
+    );
+
+    const fb = normalizeLink('facebook', 'm.facebook.com/jordan.taylor/?mibextid=xyz');
+    expect(fb?.network).toBe('facebook');
+    expect(fb?.canonicalUrl).toBe('https://www.facebook.com/jordan.taylor');
+    expect(fb?.handle).toBe('jordan.taylor');
+    expect(formatLinkForTarget(fb!, { label: 'Facebook Profile URL', inputType: 'url' })).toBe(
+      'https://www.facebook.com/jordan.taylor'
+    );
+    expect(formatLinkForTarget(fb!, { label: 'Facebook Username' })).toBe('jordan.taylor');
+  });
 });

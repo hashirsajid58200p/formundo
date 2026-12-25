@@ -336,12 +336,28 @@ dialog.dv-dialog::backdrop {
 }
 .dv-review-row {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  align-items: flex-start;
+  gap: 8px;
   padding: 6px 9px;
   border: 1px solid var(--dv-border);
   border-radius: var(--dv-radius-md);
   background: var(--dv-bg);
+  cursor: pointer;
+}
+.dv-review-row input[type='checkbox'] {
+  margin-top: 3px;
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  accent-color: var(--dv-brand);
+  cursor: pointer;
+}
+.dv-review-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
 }
 .dv-review-label {
   font-size: 10.5px;
@@ -804,6 +820,7 @@ export function ContentOverlayHost({
   const [anchorPos, setAnchorPos] = useState<{ top: number; left: number } | null>(null);
   const inlineBarRef = useRef<HTMLDivElement | null>(null);
   const [reviewItems, setReviewItems] = useState<PendingReviewEntry[] | null>(null);
+  const [selectedReviewIds, setSelectedReviewIds] = useState<Set<string>>(new Set());
   const [reviewPaused, setReviewPaused] = useState(false);
   const [reloadBusy, setReloadBusy] = useState(false);
   const [announcement, setAnnouncement] = useState('');
@@ -873,6 +890,7 @@ export function ContentOverlayHost({
         if (items.length > 0) {
           setReviewPaused(false);
           setReviewItems(items);
+          setSelectedReviewIds(new Set(items.map((item) => item.id)));
           setPromptBanner(null);
           setFocusedField(null);
           announce(
@@ -1088,11 +1106,21 @@ export function ContentOverlayHost({
   const handleAcceptReviews = async (e: React.MouseEvent) => {
     if (!isTrustedClick(e)) return;
     if (reloadBusy || !reviewItems?.length) return;
+    const checkedIds = reviewItems
+      .filter((item) => selectedReviewIds.has(item.id))
+      .map((item) => item.id);
+    const uncheckedIds = reviewItems
+      .filter((item) => !selectedReviewIds.has(item.id))
+      .map((item) => item.id);
+    if (checkedIds.length === 0) return;
     setReloadBusy(true);
     try {
-      const ids = reviewItems.map((item) => item.id);
-      const msg = await onAcceptPendingReviews(ids);
+      const msg = await onAcceptPendingReviews(checkedIds);
+      if (uncheckedIds.length > 0) {
+        await onDismissPendingReviews(uncheckedIds);
+      }
       setReviewItems(null);
+      setSelectedReviewIds(new Set());
       triggerToastRef.current(msg);
     } finally {
       setReloadBusy(false);
@@ -1182,23 +1210,49 @@ export function ContentOverlayHost({
             toolbar if closed.
           </div>
           <div className="dv-review-list">
-            {reviewItems.map((item) => (
-              <div key={item.id} className="dv-review-row">
-                <span className="dv-review-label">{item.label || item.fieldKey}</span>
-                <span className="dv-review-value">
-                  {item.value.length > 100 ? `${item.value.slice(0, 97)}…` : item.value}
-                </span>
-              </div>
-            ))}
+            {reviewItems.map((item) => {
+              const checked = selectedReviewIds.has(item.id);
+              return (
+                <label key={item.id} className="dv-review-row">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    aria-label={`Select ${item.label || item.fieldKey}`}
+                    onChange={(e) => {
+                      if (!isTrustedClick(e)) return;
+                      setSelectedReviewIds((prev) => {
+                        const next = new Set(prev);
+                        if (e.target.checked) next.add(item.id);
+                        else next.delete(item.id);
+                        return next;
+                      });
+                    }}
+                  />
+                  <span className="dv-review-row-body">
+                    <span className="dv-review-label">{item.label || item.fieldKey}</span>
+                    <span className="dv-review-value">
+                      {item.value.length > 100 ? `${item.value.slice(0, 97)}…` : item.value}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
           </div>
           <div className="dv-reload-actions">
             <button
               type="button"
               className="dv-btn dv-btn-brand dv-btn-sm"
-              disabled={reloadBusy}
+              aria-label="Save to Profile"
+              disabled={reloadBusy || selectedReviewIds.size === 0}
               onClick={(e) => void handleAcceptReviews(e)}
             >
-              <span>{reloadBusy ? 'Saving…' : 'Save to Profile'}</span>
+              <span>
+                {reloadBusy
+                  ? 'Saving…'
+                  : selectedReviewIds.size === reviewItems.length
+                    ? 'Save to Profile'
+                    : `Save selected (${selectedReviewIds.size})`}
+              </span>
             </button>
             <button
               type="button"

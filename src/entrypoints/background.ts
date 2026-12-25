@@ -49,6 +49,8 @@ const CLOUD_MUTATING_TYPES = new Set<BackgroundRequest['type']>([
   'CREATE_PROFILE',
   'RENAME_PROFILE',
   'DELETE_PROFILE',
+  'MERGE_PROFILES',
+  'DELETE_EVERYTHING',
   'SET_ACTIVE_PROFILE',
   'ACCEPT_PENDING_REVIEW',
 ]);
@@ -431,6 +433,24 @@ async function handleMessage(
 
       case 'DELETE_PROFILE': {
         await vaultDb.deleteProfile(request.profileId);
+        return { ok: true };
+      }
+
+      case 'MERGE_PROFILES': {
+        const key = await getActiveVaultKey();
+        if (!key) {
+          return { ok: false, error: 'Vault is locked' };
+        }
+        const { mergedFields } = await vaultDb.mergeProfiles(
+          request.sourceProfileId,
+          request.targetProfileId,
+          key
+        );
+        return { ok: true, mergedFields };
+      }
+
+      case 'DELETE_EVERYTHING': {
+        await vaultDb.deleteEverything();
         return { ok: true };
       }
 

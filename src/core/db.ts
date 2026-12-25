@@ -1318,6 +1318,133 @@ export class VaultDatabase {
     await transactionDone(tx);
   }
 
+  /**
+   * Merge all encrypted entries from sourceProfileId into targetProfileId, then delete sourceProfileId.
+   * Deduplicates values per fieldKey, preserving recency & combined useCount.
+   */
+  async mergeProfiles(
+    sourceProfileId: string,
+    targetProfileId: string,
+    key: CryptoKey
+  ): Promise<{ mergedFields: number }> {
+    if (sourceProfileId === targetProfileId) {
+      throw new Error('Choose two different profiles to merge');
+    }
+    const profiles = await this.listProfiles();
+    const source = profiles.find((p) => p.id === sourceProfileId);
+    const target = profiles.find((p) => p.id === targetProfileId);
+    if (!source || !target) {
+      throw new Error('Profile not found');
+    }
+
+    const [sourceFields, targetFields] = await Promise.all([
+      this.getAllProfileFields(key, sourceProfileId),
+      this.getAllProfileFields(key, targetProfileId),
+    ]);
+
+    const targetByKey = new Map(targetFields.map((f) => [f.fieldKey, f]));
+    let mergedFields = 0;
+
+    for (const sf of sourceFields) {
+      const existing = targetByKey.get(sf.fieldKey);
+      if (!existing) {
+        await this.saveProfileField(
+          sf.fieldKey,
+          sf.category,
+          sf.isCustom,
+          {
+            label: sf.label,
+            tokens: [...sf.tokens],
+            values: sf.values.map((v) => ({ ...v })),
+          },
+          key,
+          targetProfileId
+        );
+        mergedFields += 1;
+        continue;
+      }
+
+      const byNorm = new Map<string, ProfileValueEntry>();
+      for (const v of existing.values) {
+        byNorm.set(v.value.trim().toLowerCase(), { ...v });
+      }
+      for (const v of sf.values) {
+        const norm = v.value.trim().toLowerCase();
+        const prev = byNorm.get(norm);
+        if (prev) {
+          prev.useCount += v.useCount;
+          prev.updatedAt = Math.max(prev.updatedAt, v.updatedAt);
+          if (!prev.sourceOrigin && v.sourceOrigin) prev.sourceOrigin = v.sourceOrigin;
+        } else {
+          byNorm.set(norm, { ...v });
+        }
+      }
+      const combined = Array.from(byNorm.values())
+        .sort((a, b) => (b.useCount !== a.useCount ? b.useCount - a.useCount : b.updatedAt - a.updatedAt))
+        .slice(0, MAX_PROFILE_VALUES_PER_FIELD);
+
+      await this.saveProfileField(
+        existing.fieldKey,
+        existing.category,
+        existing.isCustom,
+        {
+          label: existing.label || sf.label,
+          tokens: Array.from(new Set([...existing.tokens, ...sf.tokens])),
+          values: combined,
+        },
+        key,
+        targetProfileId
+      );
+      mergedFields += 1;
+    }
+
+    // Preserve anchor metadata on target if missing
+    if ((!target.anchorEmail && source.anchorEmail) || (!target.anchorName && source.anchorName)) {
+      const db = await this.open();
+      const tx = db.transaction(STORE_PROFILES, 'readwrite');
+      tx.objectStore(STORE_PROFILES).put({
+        ...target,
+        anchorEmail: target.anchorEmail ?? source.anchorEmail,
+        anchorName: target.anchorName ?? source.anchorName,
+        updatedAt: Date.now(),
+      } satisfies ProfileRecord);
+      await transactionDone(tx);
+    }
+
+    await this.setActiveProfile(targetProfileId);
+    await this.deleteProfile(sourceProfileId);
+    return { mergedFields };
+  }
+
+  /**
+   * Permanently delete all drafts, all people profiles, all profile fields, and all pending reviews,
+   * leaving a single fresh empty default Personal profile.
+   */
+  async deleteEverything(): Promise<void> {
+    const db = await this.open();
+    const storeNames = [
+      STORE_SNAPSHOTS,
+      STORE_PROFILES,
+      STORE_PROFILE_ENTRIES,
+      STORE_PENDING,
+      STORE_META,
+    ];
+    if (db.objectStoreNames.contains(STORE_PROFILE_LEGACY)) {
+      storeNames.push(STORE_PROFILE_LEGACY);
+    }
+    const tx = db.transaction(storeNames, 'readwrite');
+    tx.objectStore(STORE_SNAPSHOTS).clear();
+    tx.objectStore(STORE_PROFILES).clear();
+    tx.objectStore(STORE_PROFILE_ENTRIES).clear();
+    tx.objectStore(STORE_PENDING).clear();
+    if (db.objectStoreNames.contains(STORE_PROFILE_LEGACY)) {
+      tx.objectStore(STORE_PROFILE_LEGACY).clear();
+    }
+    tx.objectStore(STORE_META).delete(META_ACTIVE_PROFILE_KEY);
+    await transactionDone(tx);
+    await this.ensureDefaultProfile(db);
+  }
+
   async getRawProfileEntryRecords(): Promise<EncryptedProfileEntryRecord[]> {
     const db = await this.open();
     return this.getAllFromStore<EncryptedProfileEntryRecord>(db, STORE_PROFILE_ENTRIES);

@@ -749,3 +749,70 @@ test('A15 [Phase 3 Exit Check]: quiet interface shows nothing when idle, field i
   await neverOverlay.dispose();
   await neverPage.close();
 });
+
+test('A16 [Phase 4 Exit Check]: save only ticked items, merge profiles, and delete everything cleanly', async () => {
+  await sendRuntimeMessage({ type: 'DELETE_EVERYTHING' });
+
+  // 1) Submit form -> untick GitHub in toolbar popup -> ONLY ticked Email enters Profile!
+  const submitPage = await context.newPage();
+  await submitPage.goto(`${primaryUrl}/audit/button-submit?inplace=1`);
+  await submitPage.getByTestId('bs-email').fill('tick-only@acmelabs.io');
+  await submitPage.getByTestId('bs-github').fill('https://github.com/should-not-save');
+  await submitPage.getByTestId('bs-submit').click();
+  await submitPage.waitForTimeout(400);
+  await submitPage.close();
+
+  const popupPage = await context.newPage();
+  await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
+  await expect(popupPage.getByTestId('popup-pending-reviews')).toBeVisible({ timeout: 3000 });
+  // Untick GitHub checkbox
+  await popupPage.getByLabel('Select GitHub').uncheck();
+  await popupPage.getByRole('button', { name: /Save selected \(1\)/i }).click();
+  await expect(popupPage.getByTestId('popup-pending-reviews')).toBeHidden({ timeout: 3000 });
+  await popupPage.close();
+
+  // Verify Email was saved and unticked GitHub was NOT saved
+  const optPage = await context.newPage();
+  await optPage.goto(`chrome-extension://${extensionId}/options.html`);
+  await optPage.getByRole('button', { name: 'Profile', exact: true }).click();
+  await expect(optPage.getByText('tick-only@acmelabs.io').first()).toBeVisible({ timeout: 3000 });
+  await expect(optPage.getByText('should-not-save')).toHaveCount(0);
+
+  // 2) Create a second person profile with an Instagram URL, then merge it into Personal
+  await optPage.getByPlaceholder('New profile name').fill('Creator');
+  await optPage.getByRole('button', { name: 'Add person' }).click();
+  await expect(optPage.getByRole('button', { name: /Creator/i }).first()).toBeVisible({ timeout: 3000 });
+
+  await optPage.getByRole('button', { name: /Add field/i }).click();
+  await optPage.getByLabel('Field type').selectOption('instagram');
+  await optPage.getByPlaceholder('Enter value').fill('instagram.com/jordan.art/?igshid=99');
+  await optPage.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(optPage.getByText('https://www.instagram.com/jordan.art').first()).toBeVisible({
+    timeout: 3000,
+  });
+
+  // Merge Creator into Personal
+  await expect(optPage.getByTestId('dv-merge-profiles-form')).toBeVisible();
+  const creatorOptVal = await optPage
+    .getByTestId('dv-merge-source')
+    .locator('option', { hasText: 'Creator' })
+    .getAttribute('value');
+  const personalOptVal = await optPage
+    .getByTestId('dv-merge-target')
+    .locator('option', { hasText: 'Personal' })
+    .getAttribute('value');
+  await optPage.getByTestId('dv-merge-source').selectOption(creatorOptVal!);
+  await optPage.getByTestId('dv-merge-target').selectOption(personalOptVal!);
+  await optPage.getByTestId('dv-merge-submit').click();
+
+  await expect(optPage.getByText('https://www.instagram.com/jordan.art').first()).toBeVisible({
+    timeout: 3000,
+  });
+  await expect(optPage.getByText('tick-only@acmelabs.io').first()).toBeVisible();
+
+  // 3) Delete everything wipes profiles, fields, drafts, and pending reviews cleanly
+  await optPage.getByTestId('dv-delete-everything-btn').click();
+  await optPage.getByTestId('dv-delete-everything-confirm').click();
+  await expect(optPage.getByText('No fields in this profile yet')).toBeVisible({ timeout: 3000 });
+  await optPage.close();
+});

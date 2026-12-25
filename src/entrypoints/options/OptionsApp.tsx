@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { computeWordDiff, formatBytes, formatRelativeTime } from '@/core/diff';
 import { sendBackgroundMessage, type BackgroundResponse } from '@/core/messages';
+import { normalizeProfileValue } from '@/core/normalizer';
 import { CANONICAL_FIELD_DEFINITIONS, tokenizeSignal } from '@/core/semanticClassifier';
 import type {
   DraftSession,
@@ -112,9 +113,15 @@ export function OptionsApp(): React.ReactElement {
 
   const [profileFields, setProfileFields] = useState<ProfileFieldEntry[]>([]);
   const [pendingReviews, setPendingReviews] = useState<PendingReviewEntry[]>([]);
+  const [selectedPendingIds, setSelectedPendingIds] = useState<Set<string>>(new Set());
   const [profiles, setProfiles] = useState<ProfileRecord[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [newProfileName, setNewProfileName] = useState('');
+  const [renamingProfileId, setRenamingProfileId] = useState<string | null>(null);
+  const [renamingProfileName, setRenamingProfileName] = useState('');
+  const [mergeSourceId, setMergeSourceId] = useState('');
+  const [mergeTargetId, setMergeTargetId] = useState('');
+  const [confirmDeleteEverything, setConfirmDeleteEverything] = useState(false);
   const [editingFieldKey, setEditingFieldKey] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState('');
   const [showAddProfile, setShowAddProfile] = useState(false);
@@ -167,6 +174,14 @@ export function OptionsApp(): React.ReactElement {
     if (profilesRes.ok) {
       setProfiles(profilesRes.profiles);
       setActiveProfileId(profilesRes.activeProfileId);
+      if (profilesRes.profiles.length >= 2) {
+        setMergeSourceId((prev) =>
+          profilesRes.profiles.some((p) => p.id === prev) ? prev : profilesRes.profiles[1]!.id
+        );
+        setMergeTargetId((prev) =>
+          profilesRes.profiles.some((p) => p.id === prev) ? prev : profilesRes.profiles[0]!.id
+        );
+      }
     }
 
     if (profileRes.ok && !profileRes.locked) {
@@ -177,8 +192,10 @@ export function OptionsApp(): React.ReactElement {
 
     if (pendingRes.ok && !pendingRes.locked) {
       setPendingReviews(pendingRes.pending);
+      setSelectedPendingIds(new Set(pendingRes.pending.map((p) => p.id)));
     } else {
       setPendingReviews([]);
+      setSelectedPendingIds(new Set());
     }
 
     if (listRes.ok) {
@@ -338,6 +355,76 @@ export function OptionsApp(): React.ReactElement {
     await loadVaultOverview();
     if (selectedUrl) await loadSelectedPage(selectedUrl);
     flashNotice('Version deleted');
+  };
+
+  const handleSaveSelectedPendingReviews = async () => {
+    const checkedIds = pendingReviews
+      .filter((item) => selectedPendingIds.has(item.id))
+      .map((item) => item.id);
+    const uncheckedIds = pendingReviews
+      .filter((item) => !selectedPendingIds.has(item.id))
+      .map((item) => item.id);
+    if (!checkedIds.length) return;
+    const res = await sendBackgroundMessage<
+      Extract<BackgroundResponse, { ok: true; accepted: number }>
+    >({ type: 'ACCEPT_PENDING_REVIEW', ids: checkedIds });
+    if (uncheckedIds.length > 0) {
+      await sendBackgroundMessage({ type: 'DISMISS_PENDING_REVIEW', ids: uncheckedIds });
+    }
+    if (res.ok) {
+      await loadVaultOverview();
+      flashNotice(`Saved ${res.accepted} ${res.accepted === 1 ? 'item' : 'items'} to Profile`);
+    }
+  };
+
+  const handleRenameProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renamingProfileId || !renamingProfileName.trim()) return;
+    const res = await sendBackgroundMessage<BackgroundResponse>({
+      type: 'RENAME_PROFILE',
+      profileId: renamingProfileId,
+      name: renamingProfileName.trim(),
+    });
+    if (res.ok) {
+      setRenamingProfileId(null);
+      setRenamingProfileName('');
+      await loadVaultOverview();
+      flashNotice('Profile renamed');
+    } else {
+      setError(res.error);
+    }
+  };
+
+  const handleMergeProfiles = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mergeSourceId || !mergeTargetId || mergeSourceId === mergeTargetId) {
+      setError('Choose two different profiles to merge');
+      return;
+    }
+    const res = await sendBackgroundMessage<
+      Extract<BackgroundResponse, { ok: true; mergedFields: number }> | { ok: false; error: string }
+    >({
+      type: 'MERGE_PROFILES',
+      sourceProfileId: mergeSourceId,
+      targetProfileId: mergeTargetId,
+    });
+    if (res.ok) {
+      await loadVaultOverview();
+      flashNotice(`Merged ${res.mergedFields} ${res.mergedFields === 1 ? 'field' : 'fields'}`);
+    } else {
+      setError(res.error);
+    }
+  };
+
+  const handleDeleteEverything = async () => {
+    const res = await sendBackgroundMessage<BackgroundResponse>({ type: 'DELETE_EVERYTHING' });
+    if (res.ok) {
+      setConfirmDeleteEverything(false);
+      await loadVaultOverview();
+      flashNotice('Deleted all drafts, profiles, and pending items');
+    } else {
+      setError(res.error);
+    }
   };
 
   const handleAcceptPendingReviews = async (ids: string[]) => {
@@ -620,8 +707,8 @@ export function OptionsApp(): React.ReactElement {
 
   const handleAddProfileField = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanVal = addValue.trim();
-    if (!cleanVal) return;
+    const rawVal = addValue.trim();
+    if (!rawVal) return;
 
     let fieldKey: string;
     let label: string;
@@ -645,6 +732,8 @@ export function OptionsApp(): React.ReactElement {
       category = def.category;
       tokens = tokenizeSignal(def.label);
     }
+
+    const cleanVal = normalizeProfileValue(fieldKey, rawVal) || rawVal;
 
     const existing = profileFields.find((f) => f.fieldKey === fieldKey);
     const existingRest = (existing?.values ?? []).filter(
@@ -1263,6 +1352,20 @@ export function OptionsApp(): React.ReactElement {
                       <div className="dv-people-list">
                         {pendingReviews.map((item) => (
                           <div key={item.id} className="dv-people-row">
+                            <input
+                              type="checkbox"
+                              checked={selectedPendingIds.has(item.id)}
+                              aria-label={`Select ${item.label || item.fieldKey}`}
+                              onChange={(e) => {
+                                setSelectedPendingIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (e.target.checked) next.add(item.id);
+                                  else next.delete(item.id);
+                                  return next;
+                                });
+                              }}
+                              style={{ flexShrink: 0, width: 15, height: 15, cursor: 'pointer' }}
+                            />
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
                               <span style={{ fontSize: 12, fontWeight: 600 }}>
                                 {item.label || item.fieldKey}
@@ -1294,11 +1397,12 @@ export function OptionsApp(): React.ReactElement {
                         <button
                           type="button"
                           className="dv-btn dv-btn-brand dv-btn-sm"
-                          onClick={() =>
-                            void handleAcceptPendingReviews(pendingReviews.map((item) => item.id))
-                          }
+                          disabled={selectedPendingIds.size === 0}
+                          onClick={() => void handleSaveSelectedPendingReviews()}
                         >
-                          Save all ({pendingReviews.length})
+                          {selectedPendingIds.size === pendingReviews.length
+                            ? `Save all (${pendingReviews.length})`
+                            : `Save selected (${selectedPendingIds.size})`}
                         </button>
                         <button
                           type="button"
@@ -1342,6 +1446,17 @@ export function OptionsApp(): React.ReactElement {
                               ) : null}
                               {active ? <span className="dv-badge">Active</span> : null}
                             </button>
+                            <button
+                              type="button"
+                              className="dv-btn dv-btn-ghost dv-btn-sm"
+                              aria-label={`Rename ${profile.name}`}
+                              onClick={() => {
+                                setRenamingProfileId(profile.id);
+                                setRenamingProfileName(profile.name);
+                              }}
+                            >
+                              Rename
+                            </button>
                             {profiles.length > 1 ? (
                               <button
                                 type="button"
@@ -1356,6 +1471,27 @@ export function OptionsApp(): React.ReactElement {
                         );
                       })}
                     </div>
+                    {renamingProfileId ? (
+                      <form onSubmit={handleRenameProfile} className="dv-inline-form" style={{ marginTop: 10 }}>
+                        <input
+                          type="text"
+                          className="dv-input"
+                          value={renamingProfileName}
+                          onChange={(e) => setRenamingProfileName(e.target.value)}
+                          aria-label="Updated profile name"
+                        />
+                        <button type="submit" className="dv-btn dv-btn-primary dv-btn-sm">
+                          Save name
+                        </button>
+                        <button
+                          type="button"
+                          className="dv-btn dv-btn-sm"
+                          onClick={() => setRenamingProfileId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    ) : null}
                     <form onSubmit={handleCreateProfile} className="dv-inline-form" style={{ marginTop: 12 }}>
                       <input
                         type="text"
@@ -1373,6 +1509,52 @@ export function OptionsApp(): React.ReactElement {
                         Add person
                       </button>
                     </form>
+                    {profiles.length >= 2 ? (
+                      <form
+                        onSubmit={handleMergeProfiles}
+                        className="dv-inline-form dv-divider-top"
+                        data-testid="dv-merge-profiles-form"
+                        style={{ marginTop: 12, paddingTop: 12, flexWrap: 'wrap' }}
+                      >
+                        <select
+                          className="dv-input"
+                          aria-label="Source profile to merge"
+                          data-testid="dv-merge-source"
+                          value={mergeSourceId}
+                          onChange={(e) => setMergeSourceId(e.target.value)}
+                          style={{ flex: 1, minWidth: 130 }}
+                        >
+                          {profiles.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="dv-muted-note">into</span>
+                        <select
+                          className="dv-input"
+                          aria-label="Target profile to keep"
+                          data-testid="dv-merge-target"
+                          value={mergeTargetId}
+                          onChange={(e) => setMergeTargetId(e.target.value)}
+                          style={{ flex: 1, minWidth: 130 }}
+                        >
+                          {profiles.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="submit"
+                          className="dv-btn dv-btn-sm"
+                          data-testid="dv-merge-submit"
+                          disabled={!mergeSourceId || !mergeTargetId || mergeSourceId === mergeTargetId}
+                        >
+                          Merge profiles
+                        </button>
+                      </form>
+                    ) : null}
                   </section>
 
                   {showAddProfile ? (
@@ -1581,6 +1763,48 @@ export function OptionsApp(): React.ReactElement {
                       </div>
                     </>
                   )}
+
+                  <section className="dv-panel" style={{ marginTop: 12 }}>
+                    <div className="dv-panel-head">
+                      <h3>Delete everything</h3>
+                    </div>
+                    <p className="dv-panel-sub">
+                      Permanently erase all saved drafts, all people profiles, and all pending items
+                      from this browser.
+                    </p>
+                    {!confirmDeleteEverything ? (
+                      <button
+                        type="button"
+                        className="dv-btn dv-btn-danger dv-btn-sm"
+                        data-testid="dv-delete-everything-btn"
+                        onClick={() => setConfirmDeleteEverything(true)}
+                      >
+                        <TrashIcon size={14} />
+                        <span>Delete everything</span>
+                      </button>
+                    ) : (
+                      <div className="dv-row" style={{ justifyContent: 'flex-start' }}>
+                        <span style={{ color: 'var(--dv-danger)', fontSize: 12.5 }}>
+                          Erase all drafts, profiles, and pending reviews?
+                        </span>
+                        <button
+                          type="button"
+                          className="dv-btn dv-btn-sm"
+                          onClick={() => setConfirmDeleteEverything(false)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="dv-btn dv-btn-danger dv-btn-sm"
+                          data-testid="dv-delete-everything-confirm"
+                          onClick={() => void handleDeleteEverything()}
+                        >
+                          Confirm delete everything
+                        </button>
+                      </div>
+                    )}
+                  </section>
                 </>
               )}
             </>

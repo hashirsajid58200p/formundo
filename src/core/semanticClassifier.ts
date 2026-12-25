@@ -1,4 +1,5 @@
 import { extractLabelText, isLikelyDynamicId } from './fingerprint';
+import { formatLinkForTarget, normalizeLink } from './normalizer';
 import { checkSensitiveField, isSensitiveValue } from './sensitiveGuard';
 import type { ExclusionRules, ProfileCategory, ProfileFieldEntry } from './types';
 
@@ -29,6 +30,8 @@ export type CanonicalFieldKey =
   | 'github'
   | 'linkedin'
   | 'twitter'
+  | 'instagram'
+  | 'facebook'
   | 'website';
 
 export interface FieldClassification {
@@ -96,7 +99,9 @@ const STOP_WORDS = new Set([
 
 const GENERIC_NON_CUSTOM_TOKENS = new Set([
   'answer',
+  'billing',
   'body',
+  'bug',
   'captcha',
   'code',
   'comment',
@@ -104,28 +109,38 @@ const GENERIC_NON_CUSTOM_TOKENS = new Set([
   'confirm',
   'confirmation',
   'content',
+  'coupon',
   'cover',
   'date',
   'description',
   'details',
   'feedback',
+  'id',
   'letter',
   'message',
   'msg',
   'name',
+  'newsletter',
   'note',
   'notes',
+  'number',
+  'order',
   'other',
   'post',
+  'promo',
   'query',
   'question',
   'reason',
+  'referral',
   'reply',
   'search',
   'subject',
   'summary',
+  'support',
+  'ticket',
   'time',
   'title',
+  'tracking',
   'verification',
 ]);
 
@@ -223,6 +238,12 @@ const CANONICAL_RULES: CanonicalRule[] = [
       'street',
       'city',
       'country',
+      'referral',
+      'referrer',
+      'emergency',
+      'reference',
+      'manager',
+      'supervisor',
     ],
   },
   {
@@ -236,14 +257,35 @@ const CANONICAL_RULES: CanonicalRule[] = [
       ['display', 'name'],
     ],
     singleTokens: ['username', 'nickname'],
-    negativeTokens: ['discord', 'twitter', 'github', 'linkedin', 'instagram', 'slack', 'telegram'],
+    negativeTokens: [
+      'discord',
+      'twitter',
+      'x',
+      'github',
+      'linkedin',
+      'instagram',
+      'insta',
+      'ig',
+      'facebook',
+      'fb',
+      'slack',
+      'telegram',
+    ],
   },
   {
     key: 'email',
     label: 'Email',
     category: 'contact',
     autocomplete: ['email'],
-    exactPhrases: ['email', 'e mail', 'email address', 'contact email', 'work email', 'personal email'],
+    exactPhrases: [
+      'email',
+      'e mail',
+      'email address',
+      'mail address',
+      'contact email',
+      'work email',
+      'personal email',
+    ],
     tokenSets: [
       ['email', 'address'],
       ['e', 'mail'],
@@ -267,7 +309,7 @@ const CANONICAL_RULES: CanonicalRule[] = [
     ],
     singleTokens: ['phone', 'mobile', 'telephone', 'cellphone', 'whatsapp'],
     inputTypes: ['tel'],
-    negativeTokens: ['country', 'extension', 'ext', 'pin', 'otp', 'verification'],
+    negativeTokens: ['country', 'extension', 'ext', 'pin', 'otp', 'verification', 'emergency', 'reference', 'company', 'office'],
   },
   {
     key: 'addressLine1',
@@ -283,7 +325,7 @@ const CANONICAL_RULES: CanonicalRule[] = [
       ['mailing', 'address'],
     ],
     singleTokens: ['street'],
-    negativeTokens: ['email', 'ip', 'mac', 'wallet', 'line2', '2', 'apt', 'suite', 'web', 'url'],
+    negativeTokens: ['email', 'mail', 'ip', 'mac', 'wallet', 'line2', '2', 'apt', 'suite', 'web', 'url'],
     allowTextarea: true,
   },
   {
@@ -367,7 +409,23 @@ const CANONICAL_RULES: CanonicalRule[] = [
       ['organization', 'name'],
     ],
     singleTokens: ['company', 'organization', 'organisation', 'employer', 'workplace'],
-    negativeTokens: ['email', 'phone', 'url', 'website', 'size', 'address', 'country'],
+    negativeTokens: [
+      'email',
+      'phone',
+      'url',
+      'website',
+      'size',
+      'address',
+      'country',
+      'linkedin',
+      'github',
+      'twitter',
+      'instagram',
+      'facebook',
+      'profile',
+      'handle',
+      'link',
+    ],
   },
   {
     key: 'jobTitle',
@@ -540,6 +598,7 @@ const CANONICAL_RULES: CanonicalRule[] = [
       ['git', 'profile'],
     ],
     singleTokens: ['github'],
+    negativeTokens: ['company', 'org', 'organization', 'repo', 'repository', 'issue', 'pr'],
   },
   {
     key: 'linkedin',
@@ -563,21 +622,105 @@ const CANONICAL_RULES: CanonicalRule[] = [
       ['linkedin', 'short'],
     ],
     singleTokens: ['linkedin'],
+    negativeTokens: ['company', 'employer', 'organization'],
   },
   {
     key: 'twitter',
     label: 'X / Twitter',
     category: 'links',
     autocomplete: [],
-    exactPhrases: ['twitter', 'twitter handle', 'twitter url', 'x handle', 'x profile', 'x username'],
+    exactPhrases: [
+      'twitter',
+      'twitter handle',
+      'twitter url',
+      'twitter profile',
+      'twitter username',
+      'x handle',
+      'x profile',
+      'x username',
+      'x url',
+      'x link',
+    ],
     tokenSets: [
       ['twitter', 'handle'],
       ['twitter', 'url'],
+      ['twitter', 'profile'],
+      ['twitter', 'username'],
       ['x', 'handle'],
       ['x', 'profile'],
       ['x', 'username'],
+      ['x', 'url'],
+      ['x', 'link'],
     ],
     singleTokens: ['twitter'],
+    negativeTokens: ['company', 'brand'],
+  },
+  {
+    key: 'instagram',
+    label: 'Instagram',
+    category: 'links',
+    autocomplete: [],
+    exactPhrases: [
+      'instagram',
+      'instagram url',
+      'instagram profile',
+      'instagram handle',
+      'instagram username',
+      'instagram link',
+      'ig handle',
+      'ig username',
+      'ig url',
+      'ig profile',
+      'insta handle',
+      'insta username',
+    ],
+    tokenSets: [
+      ['instagram', 'url'],
+      ['instagram', 'profile'],
+      ['instagram', 'link'],
+      ['instagram', 'handle'],
+      ['instagram', 'username'],
+      ['ig', 'handle'],
+      ['ig', 'username'],
+      ['ig', 'url'],
+      ['ig', 'profile'],
+      ['insta', 'handle'],
+      ['insta', 'username'],
+      ['insta', 'url'],
+    ],
+    singleTokens: ['instagram', 'insta'],
+    negativeTokens: ['company', 'brand', 'business'],
+  },
+  {
+    key: 'facebook',
+    label: 'Facebook',
+    category: 'links',
+    autocomplete: [],
+    exactPhrases: [
+      'facebook',
+      'facebook url',
+      'facebook profile',
+      'facebook page',
+      'facebook handle',
+      'facebook username',
+      'facebook link',
+      'fb url',
+      'fb profile',
+      'fb link',
+    ],
+    tokenSets: [
+      ['facebook', 'url'],
+      ['facebook', 'profile'],
+      ['facebook', 'link'],
+      ['facebook', 'page'],
+      ['facebook', 'handle'],
+      ['facebook', 'username'],
+      ['fb', 'url'],
+      ['fb', 'profile'],
+      ['fb', 'link'],
+    ],
+    singleTokens: ['facebook'],
+    negativeTokens: ['company', 'brand', 'business', 'ad', 'pixel'],
   },
   {
     key: 'website',
@@ -588,20 +731,43 @@ const CANONICAL_RULES: CanonicalRule[] = [
       'website',
       'portfolio',
       'portfolio url',
+      'portfolio link',
       'personal website',
+      'personal site',
+      'personal url',
       'homepage',
       'blog url',
     ],
     tokenSets: [
       ['portfolio', 'url'],
+      ['portfolio', 'link'],
+      ['portfolio', 'site'],
       ['personal', 'website'],
       ['website', 'url'],
       ['personal', 'site'],
+      ['personal', 'url'],
       ['web', 'site'],
     ],
     singleTokens: ['website', 'portfolio', 'homepage'],
     inputTypes: ['url'],
-    negativeTokens: ['github', 'linkedin', 'twitter', 'company', 'employer', 'referral'],
+    negativeTokens: [
+      'github',
+      'linkedin',
+      'twitter',
+      'instagram',
+      'insta',
+      'ig',
+      'facebook',
+      'fb',
+      'company',
+      'employer',
+      'organization',
+      'business',
+      'referral',
+      'webhook',
+      'callback',
+      'redirect',
+    ],
   },
 ];
 
@@ -649,6 +815,8 @@ function collapseBrandTokens(text: string): string {
   return text
     .replace(/\blinked[\s_-]*ins?\b/gi, 'linkedin')
     .replace(/\bgit[\s_-]*hubs?\b/gi, 'github')
+    .replace(/\binsta[\s_-]*grams?\b/gi, 'instagram')
+    .replace(/\bface[\s_-]*books?\b/gi, 'facebook')
     .replace(/\byou[\s_-]*tubes?\b/gi, 'youtube')
     .replace(/\bweb[\s_-]*sites?\b/gi, 'website');
 }
@@ -828,10 +996,25 @@ export function classifyElement(
     if (rule.key === 'github' && placeholderHost.includes('github.com')) score += 1.2;
     if (rule.key === 'linkedin' && placeholderHost.includes('linkedin.com')) score += 1.2;
     if (
+      rule.key === 'instagram' &&
+      (placeholderHost.includes('instagram.com') || placeholderHost.includes('instagr.am'))
+    ) {
+      score += 1.2;
+    }
+    if (
+      rule.key === 'facebook' &&
+      (placeholderHost.includes('facebook.com') || placeholderHost.includes('fb.com'))
+    ) {
+      score += 1.2;
+    }
+    if (
       rule.key === 'twitter' &&
       (placeholderHost.includes('twitter.com') ||
         placeholderHost.includes('x.com') ||
-        placeholder.includes('@'))
+        (placeholder.includes('@') &&
+          !placeholderHost.includes('instagram') &&
+          !placeholderHost.includes('discord') &&
+          !placeholderHost.includes('.')))
     ) {
       score += 0.8;
     }
@@ -841,7 +1024,9 @@ export function classifyElement(
       !placeholderHost.includes('github.com') &&
       !placeholderHost.includes('linkedin.com') &&
       !placeholderHost.includes('twitter.com') &&
-      !placeholderHost.includes('x.com')
+      !placeholderHost.includes('x.com') &&
+      !placeholderHost.includes('instagram.com') &&
+      !placeholderHost.includes('facebook.com')
     ) {
       score += 0.6;
     }
@@ -932,6 +1117,9 @@ export function isValidProfileValue(
     case 'graduationYear':
       return /^(19[5-9]\d|20[0-4]\d)$/.test(value);
     case 'github':
+    case 'twitter':
+    case 'instagram':
+    case 'facebook':
       return value.length >= 2 && value.length <= 160 && !/\s/.test(value);
     case 'linkedin':
       return value.length >= 3 && value.length <= 200 && !/\s/.test(value);
@@ -1105,6 +1293,36 @@ export function resolveProfileSuggestionsForElement(
   if (!classification) return null;
 
   let suggestions = resolveProfileSuggestionsForClassification(classification, profileFields);
+
+  // Adapt link suggestions to what the target element asks for (full URL, path, username/handle, maxlength)
+  const LINK_KEYS = new Set(['linkedin', 'github', 'twitter', 'instagram', 'facebook', 'website']);
+  if (suggestions.length > 0) {
+    const inputType =
+      element instanceof HTMLInputElement
+        ? (element.getAttribute('type') || element.type || 'text').toLowerCase()
+        : element.tagName.toLowerCase();
+    const maxLength =
+      element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
+        ? element.maxLength > 0
+          ? element.maxLength
+          : undefined
+        : undefined;
+    const hints = {
+      inputType,
+      name: (element.getAttribute('name') || '').trim(),
+      label: extractLabelText(element),
+      placeholder: (element.getAttribute('placeholder') || '').trim(),
+      maxLength,
+    };
+    suggestions = suggestions.map((s) => {
+      if (!LINK_KEYS.has(s.fieldKey) && !s.fieldKey.includes('url') && !s.fieldKey.includes('link')) {
+        return s;
+      }
+      const norm = normalizeLink(s.fieldKey, s.value);
+      if (!norm) return s;
+      return { ...s, value: formatLinkForTarget(norm, hints) };
+    });
+  }
 
   // If element is a <select>, filter suggestions to ones that match a real <option>
   if (element instanceof HTMLSelectElement && suggestions.length > 0) {
