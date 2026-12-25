@@ -81,11 +81,20 @@ export function PopupApp(): React.ReactElement {
 
       let urlKey = '';
       let host = '';
+      const isRestrictedScheme =
+        rawUrl.startsWith('chrome://') ||
+        rawUrl.startsWith('chrome-extension://') ||
+        rawUrl.startsWith('edge://') ||
+        rawUrl.startsWith('about:') ||
+        rawUrl.startsWith('moz-extension://') ||
+        rawUrl.startsWith('https://chromewebstore.google.com/');
+
       if (
         rawUrl &&
         (rawUrl.startsWith('http://') ||
           rawUrl.startsWith('https://') ||
-          rawUrl.startsWith('file://'))
+          rawUrl.startsWith('file://')) &&
+        !isRestrictedScheme
       ) {
         const parsed = getCanonicalUrl(rawUrl);
         urlKey = parsed.canonicalUrl;
@@ -94,7 +103,7 @@ export function PopupApp(): React.ReactElement {
         } catch {
           host = '';
         }
-      } else if (activeId !== null) {
+      } else if (activeId !== null && !isRestrictedScheme) {
         // Without the broad "tabs" permission, activeTab.url may be absent when popup.html is opened directly.
         try {
           const ping = (await browser.tabs.sendMessage(activeId, {
@@ -789,7 +798,7 @@ export function PopupApp(): React.ReactElement {
                 disabled={busy}
               >
                 <UserIcon size={14} />
-                <span>Autofill from Profile</span>
+                <span>Fill my details</span>
               </button>
             ) : null}
           </>

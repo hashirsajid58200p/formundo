@@ -875,7 +875,7 @@ export function ContentOverlayHost({
       setFocusedField: (target) => setFocusedField(target),
       showReloadPrompt: (count, updatedAt, anchorElement) => {
         if (count > 0 && anchorElement.isConnected) {
-          setToast(null);
+          setToast((prev) => (prev?.amber ? prev : null));
           setPromptBanner({ mode: 'draft', count, updatedAt, anchorElement });
           announce(`Saved draft ready for ${count} ${count === 1 ? 'field' : 'fields'}`);
         }

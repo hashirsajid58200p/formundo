@@ -317,7 +317,7 @@ export function CloudSyncCard({
     <section className="dv-panel dv-cloud-panel" data-testid="dv-cloud-sync-panel">
       <div className="dv-panel-head">
         <div>
-          <h3>Google Drive Backup &amp; Sync</h3>
+          <h3>Back up to Google Drive</h3>
         </div>
         {status?.ready ? (
           <span className="dv-badge dv-badge-success" data-testid="dv-cloud-badge">
@@ -328,21 +328,19 @@ export function CloudSyncCard({
             {status.pendingRemote ? 'Backup found' : 'Finish setup'}
           </span>
         ) : (
-          <span className="dv-badge">Off · Local only</span>
+          <span className="dv-badge">Off · This device only</span>
         )}
       </div>
 
-      <div className="dv-muted-note" data-testid="dv-cloud-storage-explainer" style={{ marginBottom: 12, lineHeight: 1.5 }}>
+      <div className="dv-muted-note" data-testid="dv-cloud-storage-explainer" style={{ marginBottom: 12, lineHeight: 1.55 }}>
         <p style={{ margin: '0 0 6px' }}>
-          <strong>Where your backup lives:</strong> One locked file inside{' '}
-          <strong>your own</strong> hidden Google Drive app folder (<code className="dv-mono">drive.appdata</code>).
-          FormUndo has no servers and cannot see any of your other Drive files.
+          Saves one private backup file in <strong>your own Google Drive</strong> (hidden{' '}
+          <span className="dv-mono">drive.appdata</span> folder). FormUndo has no servers and cannot
+          see your other Drive files.
         </p>
         <p style={{ margin: 0 }}>
-          <strong>What removes it:</strong> Uninstalling FormUndo or your browser does{' '}
-          <strong>not</strong> delete this backup — sign in again to bring everything back. Deleting
-          FormUndo&apos;s app data inside Google Drive settings deletes the cloud copy. Changes sync
-          automatically about a minute after edits.
+          Uninstalling FormUndo or your browser does <strong>not</strong> delete your backup — sign
+          in again to get everything back.
         </p>
       </div>
 

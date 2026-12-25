@@ -152,5 +152,19 @@ export type ContentResponse =
 export async function sendBackgroundMessage<T extends BackgroundResponse>(
   message: BackgroundRequest
 ): Promise<T> {
-  return (await browser.runtime.sendMessage(message)) as T;
+  if (typeof browser === 'undefined' || !browser?.runtime?.id) {
+    return { ok: false, error: 'Extension context unavailable' } as T;
+  }
+  try {
+    const res = (await browser.runtime.sendMessage(message)) as T | undefined;
+    if (!res || typeof res !== 'object') {
+      return { ok: false, error: 'No response from background worker' } as T;
+    }
+    return res;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Extension message failed',
+    } as T;
+  }
 }

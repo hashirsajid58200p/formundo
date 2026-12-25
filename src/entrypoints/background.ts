@@ -95,12 +95,17 @@ async function scheduleCloudAutoSync(): Promise<void> {
 }
 
 async function updateBadgeForTab(tabId: number, rawUrl?: string): Promise<void> {
-  if (!rawUrl || (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://') && !rawUrl.startsWith('file://'))) {
-    await browser.action.setBadgeText({ tabId, text: '' });
-    return;
-  }
-
   try {
+    if (
+      !rawUrl ||
+      (!rawUrl.startsWith('http://') &&
+        !rawUrl.startsWith('https://') &&
+        !rawUrl.startsWith('file://'))
+    ) {
+      await browser.action.setBadgeText({ tabId, text: '' });
+      return;
+    }
+
     const { canonicalUrl } = getCanonicalUrl(rawUrl);
     const [count, rawPending] = await Promise.all([
       vaultDb.getSnapshotCountForUrl(canonicalUrl),
@@ -120,7 +125,7 @@ async function updateBadgeForTab(tabId: number, rawUrl?: string): Promise<void> 
       text: badgeText,
     });
   } catch {
-    // Tab may have closed before badge update completed
+    // Tab may have closed, navigated, or been discarded before badge update completed
   }
 }
 
@@ -687,53 +692,85 @@ async function handleMessage(
 }
 
 export default defineBackground(() => {
-  browser.runtime.onInstalled.addListener(async () => {
-    try {
-      await browser.contextMenus.removeAll();
-      browser.contextMenus.create({
-        id: CONTEXT_MENU_ID,
-        title: 'Restore lost form with FormUndo',
-        contexts: ['editable', 'page'],
-      });
-    } catch {
-      // Ignore context menu race on rapid reloads
-    }
+  browser.runtime.onInstalled.addListener(() => {
+    void (async () => {
+      try {
+        await browser.contextMenus.removeAll();
+        await new Promise<void>((resolve) => {
+          try {
+            browser.contextMenus.create(
+              {
+                id: CONTEXT_MENU_ID,
+                title: 'Restore lost form with FormUndo',
+                contexts: ['editable', 'page'],
+              },
+              () => {
+                // Consume chrome.runtime.lastError so rapid reloads never log duplicate-id errors
+                const rt = (globalThis as unknown as { chrome?: { runtime?: { lastError?: unknown } } }).chrome?.runtime;
+                void rt?.lastError;
+                resolve();
+              }
+            );
+          } catch {
+            resolve();
+          }
+        });
+      } catch {
+        // Ignore context menu race on rapid reloads
+      }
 
-    await browser.alarms.create(RETENTION_ALARM, {
-      delayInMinutes: 1,
-      periodInMinutes: 60,
-    });
-    await browser.alarms.create(CLOUD_SYNC_ALARM, {
-      delayInMinutes: 5,
-      periodInMinutes: 15,
-    });
+      try {
+        await browser.alarms.create(RETENTION_ALARM, {
+          delayInMinutes: 1,
+          periodInMinutes: 60,
+        });
+        await browser.alarms.create(CLOUD_SYNC_ALARM, {
+          delayInMinutes: 5,
+          periodInMinutes: 15,
+        });
+      } catch {
+        // Ignore alarm scheduling errors on browser shutdown
+      }
+    })();
   });
 
   browser.runtime.onStartup?.addListener(() => {
-    void pruneExpiredDrafts(true);
+    void pruneExpiredDrafts(true).catch(() => undefined);
   });
 
-  browser.alarms.onAlarm.addListener(async (alarm) => {
-    if (alarm.name === RETENTION_ALARM) {
-      await pruneExpiredDrafts(true);
-      return;
-    }
-    if (alarm.name === CLOUD_SYNC_ALARM || alarm.name === CLOUD_SYNC_DEBOUNCE_ALARM) {
-      await syncIfDirty(vaultDb);
-    }
+  browser.alarms.onAlarm.addListener((alarm) => {
+    void (async () => {
+      try {
+        if (alarm.name === RETENTION_ALARM) {
+          await pruneExpiredDrafts(true);
+          return;
+        }
+        if (alarm.name === CLOUD_SYNC_ALARM || alarm.name === CLOUD_SYNC_DEBOUNCE_ALARM) {
+          await syncIfDirty(vaultDb);
+        }
+      } catch {
+        // Never surface transient alarm/network errors as uncaught extension errors
+      }
+    })();
   });
 
-  browser.contextMenus.onClicked.addListener(async (info, tab) => {
+  browser.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId !== CONTEXT_MENU_ID || typeof tab?.id !== 'number') return;
-    await openOverlayOnTab(tab.id, 'Opened FormUndo recovery drawer');
+    void openOverlayOnTab(tab.id, 'Opened FormUndo recovery drawer').catch(() => undefined);
   });
 
-  browser.commands.onCommand.addListener(async (command) => {
+  browser.commands.onCommand.addListener((command) => {
     if (command !== 'open-time-machine') return;
-    const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
-    if (typeof activeTab?.id === 'number') {
-      await openOverlayOnTab(activeTab.id);
-    }
+    void (async () => {
+      try {
+        const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
+        if (typeof activeTab?.id === 'number') {
+          await openOverlayOnTab(activeTab.id);
+        }
+      } catch {
+        // Ignore restricted/closed tab
+      }
+    })();
   });
 
   browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -742,13 +779,24 @@ export default defineBackground(() => {
     }
 
     void (async () => {
-      const req = message as BackgroundRequest;
-      const isTopFrame = sender.frameId === undefined || sender.frameId === 0;
-      const response = await handleMessage(req, sender.tab?.id, isTopFrame);
-      if (response.ok && CLOUD_MUTATING_TYPES.has(req.type)) {
-        void scheduleCloudAutoSync();
+      try {
+        const req = message as BackgroundRequest;
+        const isTopFrame = sender.frameId === undefined || sender.frameId === 0;
+        const response = await handleMessage(req, sender.tab?.id, isTopFrame);
+        if (response.ok && CLOUD_MUTATING_TYPES.has(req.type)) {
+          void scheduleCloudAutoSync();
+        }
+        sendResponse(response);
+      } catch (err) {
+        try {
+          sendResponse({
+            ok: false,
+            error: err instanceof Error ? err.message : 'Unexpected vault error',
+          });
+        } catch {
+          // Sender channel already closed
+        }
       }
-      sendResponse(response);
     })();
     return true;
   });

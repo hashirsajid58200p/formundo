@@ -171,8 +171,6 @@ export default defineContentScript({
       return config;
     };
 
-    await loadConfig();
-
     const canCaptureCurrentPage = () => {
       if (!shouldCaptureHost(window.location.hostname, config) || isSensitiveUrl(window.location.href)) {
         return false;
@@ -190,6 +188,8 @@ export default defineContentScript({
       }
       return true;
     };
+
+    const configReadyPromise = loadConfig();
 
     const loadPageDrafts = async (): Promise<LoadedPageDrafts | null> => {
       const { canonicalUrl } = getCanonicalUrl(window.location.href);
@@ -482,6 +482,14 @@ export default defineContentScript({
     };
 
     syncTrackerActive();
+    void configReadyPromise.then(() => {
+      if (ctx.isInvalid) return;
+      syncTrackerActive();
+      if (config.showIndicator) {
+        void ensureOverlayMounted();
+      }
+      scheduleReloadPromptCheck();
+    });
 
     let suppressProfileLearn = 0;
 
@@ -676,10 +684,8 @@ export default defineContentScript({
       void ensureOverlayMounted();
     }
 
-    scheduleReloadPromptCheck();
-
     const refreshTabBadge = () => {
-      if (!isTopFrame) return;
+      if (!isTopFrame || ctx.isInvalid) return;
       void sendBackgroundMessage({
         type: 'REFRESH_BADGE',
         canonicalUrl: window.location.href,
@@ -1108,6 +1114,7 @@ export default defineContentScript({
 
     // React to config updates
     const onStorageChange = () => {
+      if (ctx.isInvalid) return;
       void (async () => {
         cachedProfile = null;
         await loadConfig();
@@ -1122,6 +1129,7 @@ export default defineContentScript({
       _sender: unknown,
       sendResponse: (res: ContentResponse) => void
     ) => {
+      if (ctx.isInvalid) return false;
       if (!message || typeof message !== 'object' || !('type' in message)) return false;
       const req = message as ContentRequest;
       if (req.type === 'PING_CONTENT' && !isTopFrame) return false;

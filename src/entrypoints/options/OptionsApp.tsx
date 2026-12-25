@@ -1454,9 +1454,10 @@ export function OptionsApp(): React.ReactElement {
                                         <div className="dv-session-meta">
                                           <span>
                                             {session.fieldCount}{' '}
-                                            {session.fieldCount === 1 ? 'field' : 'fields'} ·{' '}
-                                            {session.snapshotCount}{' '}
-                                            {session.snapshotCount === 1 ? 'version' : 'versions'}
+                                            {session.fieldCount === 1 ? 'field' : 'fields'}
+                                            {session.snapshotCount > session.fieldCount
+                                              ? ` · ${session.snapshotCount} versions`
+                                              : ''}
                                           </span>
                                           {session.hasPreWipe ? (
                                             <span className="dv-badge dv-badge-warn">Saved before clear</span>
@@ -1565,19 +1566,23 @@ export function OptionsApp(): React.ReactElement {
                                       flexWrap: 'wrap',
                                     }}
                                   >
-                                    <span className="dv-badge dv-badge-brand dv-num">
-                                      v{versionIndex + 1} / {fieldVersions.length}
-                                    </span>
+                                    {fieldVersions.length > 1 ? (
+                                      <span className="dv-badge dv-badge-brand dv-num">
+                                        v{versionIndex + 1} / {fieldVersions.length}
+                                      </span>
+                                    ) : null}
                                     <span className="dv-muted-note dv-num">
-                                      {new Date(currentSnap.createdAt).toLocaleString()}
+                                      Saved {new Date(currentSnap.createdAt).toLocaleString()}
                                     </span>
                                     {currentSnap.reason === 'pre-wipe' ? (
                                       <span className="dv-badge dv-badge-warn">Saved before clear</span>
                                     ) : null}
                                   </div>
-                                  <span className="dv-muted-note dv-num">
-                                    {currentSnap.wordCount}w · {currentSnap.charCount}c
-                                  </span>
+                                  {fieldVersions.length > 1 ? (
+                                    <span className="dv-muted-note dv-num">
+                                      {currentSnap.wordCount} words
+                                    </span>
+                                  ) : null}
                                 </div>
 
                                 {fieldVersions.length > 1 ? (
@@ -1784,146 +1789,6 @@ export function OptionsApp(): React.ReactElement {
                       </div>
                     </section>
                   ) : null}
-
-                  <section className="dv-panel">
-                    <div className="dv-panel-head">
-                      <h3>People</h3>
-                      <span className="dv-muted-note dv-num">{profiles.length}</span>
-                    </div>
-                    <p className="dv-panel-sub">
-                      Keep details separate when more than one person uses this browser.
-                    </p>
-                    <div className="dv-people-list">
-                      {profiles.map((profile) => {
-                        const active = profile.id === activeProfileId;
-                        return (
-                          <div
-                            key={profile.id}
-                            className={`dv-people-row${active ? ' is-active' : ''}`}
-                            data-testid="dv-profile-list-item"
-                          >
-                            <button
-                              type="button"
-                              className="dv-people-select"
-                              onClick={() => void handleSelectProfile(profile.id)}
-                            >
-                              <UserIcon size={14} />
-                              <span className="dv-people-name">{profile.name}</span>
-                              {profile.isDefault ? (
-                                <span className="dv-badge">Default</span>
-                              ) : null}
-                              {active ? <span className="dv-badge">Active</span> : null}
-                            </button>
-                            <button
-                              type="button"
-                              className="dv-btn dv-btn-ghost dv-btn-sm"
-                              aria-label={`Rename ${profile.name}`}
-                              onClick={() => {
-                                setRenamingProfileId(profile.id);
-                                setRenamingProfileName(profile.name);
-                              }}
-                            >
-                              Rename
-                            </button>
-                            {profiles.length > 1 ? (
-                              <button
-                                type="button"
-                                className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
-                                aria-label={`Delete ${profile.name}`}
-                                onClick={() => void handleDeletePersonProfile(profile.id)}
-                              >
-                                <TrashIcon size={13} />
-                              </button>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {renamingProfileId ? (
-                      <form onSubmit={handleRenameProfile} className="dv-inline-form" style={{ marginTop: 10 }}>
-                        <input
-                          type="text"
-                          className="dv-input"
-                          value={renamingProfileName}
-                          onChange={(e) => setRenamingProfileName(e.target.value)}
-                          aria-label="Updated profile name"
-                        />
-                        <button type="submit" className="dv-btn dv-btn-primary dv-btn-sm">
-                          Save name
-                        </button>
-                        <button
-                          type="button"
-                          className="dv-btn dv-btn-sm"
-                          onClick={() => setRenamingProfileId(null)}
-                        >
-                          Cancel
-                        </button>
-                      </form>
-                    ) : null}
-                    <form onSubmit={handleCreateProfile} className="dv-inline-form" style={{ marginTop: 12 }}>
-                      <input
-                        type="text"
-                        className="dv-input"
-                        placeholder="New profile name"
-                        value={newProfileName}
-                        onChange={(e) => setNewProfileName(e.target.value)}
-                        aria-label="New profile name"
-                      />
-                      <button
-                        type="submit"
-                        className="dv-btn dv-btn-brand"
-                        disabled={!newProfileName.trim()}
-                      >
-                        Add person
-                      </button>
-                    </form>
-                    {profiles.length >= 2 ? (
-                      <form
-                        onSubmit={handleMergeProfiles}
-                        className="dv-inline-form dv-divider-top"
-                        data-testid="dv-merge-profiles-form"
-                        style={{ marginTop: 12, paddingTop: 12, flexWrap: 'wrap' }}
-                      >
-                        <select
-                          className="dv-input"
-                          aria-label="Source profile to merge"
-                          data-testid="dv-merge-source"
-                          value={mergeSourceId}
-                          onChange={(e) => setMergeSourceId(e.target.value)}
-                          style={{ flex: 1, minWidth: 130 }}
-                        >
-                          {profiles.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                        <span className="dv-muted-note">into</span>
-                        <select
-                          className="dv-input"
-                          aria-label="Target profile to keep"
-                          data-testid="dv-merge-target"
-                          value={mergeTargetId}
-                          onChange={(e) => setMergeTargetId(e.target.value)}
-                          style={{ flex: 1, minWidth: 130 }}
-                        >
-                          {profiles.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="submit"
-                          className="dv-btn dv-btn-sm"
-                          data-testid="dv-merge-submit"
-                          disabled={!mergeSourceId || !mergeTargetId || mergeSourceId === mergeTargetId}
-                        >
-                          Merge profiles
-                        </button>
-                      </form>
-                    ) : null}
-                  </section>
 
                   {showAddProfile ? (
                     <form onSubmit={handleAddProfileField} className="dv-panel">
@@ -2134,6 +1999,146 @@ export function OptionsApp(): React.ReactElement {
                       </div>
                     </>
                   )}
+
+                  <section className="dv-panel" style={{ marginTop: 12 }}>
+                    <div className="dv-panel-head">
+                      <h3>People</h3>
+                      <span className="dv-muted-note dv-num">{profiles.length}</span>
+                    </div>
+                    <p className="dv-panel-sub">
+                      Optional: keep details separate if more than one person uses this browser.
+                    </p>
+                    <div className="dv-people-list">
+                      {profiles.map((profile) => {
+                        const active = profile.id === activeProfileId;
+                        return (
+                          <div
+                            key={profile.id}
+                            className={`dv-people-row${active ? ' is-active' : ''}`}
+                            data-testid="dv-profile-list-item"
+                          >
+                            <button
+                              type="button"
+                              className="dv-people-select"
+                              onClick={() => void handleSelectProfile(profile.id)}
+                            >
+                              <UserIcon size={14} />
+                              <span className="dv-people-name">{profile.name}</span>
+                              {profile.isDefault ? (
+                                <span className="dv-badge">Default</span>
+                              ) : null}
+                              {active ? <span className="dv-badge">Active</span> : null}
+                            </button>
+                            <button
+                              type="button"
+                              className="dv-btn dv-btn-ghost dv-btn-sm"
+                              aria-label={`Rename ${profile.name}`}
+                              onClick={() => {
+                                setRenamingProfileId(profile.id);
+                                setRenamingProfileName(profile.name);
+                              }}
+                            >
+                              Rename
+                            </button>
+                            {profiles.length > 1 ? (
+                              <button
+                                type="button"
+                                className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
+                                aria-label={`Delete ${profile.name}`}
+                                onClick={() => void handleDeletePersonProfile(profile.id)}
+                              >
+                                <TrashIcon size={13} />
+                              </button>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {renamingProfileId ? (
+                      <form onSubmit={handleRenameProfile} className="dv-inline-form" style={{ marginTop: 10 }}>
+                        <input
+                          type="text"
+                          className="dv-input"
+                          value={renamingProfileName}
+                          onChange={(e) => setRenamingProfileName(e.target.value)}
+                          aria-label="Updated profile name"
+                        />
+                        <button type="submit" className="dv-btn dv-btn-primary dv-btn-sm">
+                          Save name
+                        </button>
+                        <button
+                          type="button"
+                          className="dv-btn dv-btn-sm"
+                          onClick={() => setRenamingProfileId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    ) : null}
+                    <form onSubmit={handleCreateProfile} className="dv-inline-form" style={{ marginTop: 12 }}>
+                      <input
+                        type="text"
+                        className="dv-input"
+                        placeholder="New profile name"
+                        value={newProfileName}
+                        onChange={(e) => setNewProfileName(e.target.value)}
+                        aria-label="New profile name"
+                      />
+                      <button
+                        type="submit"
+                        className="dv-btn dv-btn-brand"
+                        disabled={!newProfileName.trim()}
+                      >
+                        Add person
+                      </button>
+                    </form>
+                    {profiles.length >= 2 ? (
+                      <form
+                        onSubmit={handleMergeProfiles}
+                        className="dv-inline-form dv-divider-top"
+                        data-testid="dv-merge-profiles-form"
+                        style={{ marginTop: 12, paddingTop: 12, flexWrap: 'wrap' }}
+                      >
+                        <select
+                          className="dv-input"
+                          aria-label="Source profile to merge"
+                          data-testid="dv-merge-source"
+                          value={mergeSourceId}
+                          onChange={(e) => setMergeSourceId(e.target.value)}
+                          style={{ flex: 1, minWidth: 130 }}
+                        >
+                          {profiles.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="dv-muted-note">into</span>
+                        <select
+                          className="dv-input"
+                          aria-label="Target profile to keep"
+                          data-testid="dv-merge-target"
+                          value={mergeTargetId}
+                          onChange={(e) => setMergeTargetId(e.target.value)}
+                          style={{ flex: 1, minWidth: 130 }}
+                        >
+                          {profiles.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="submit"
+                          className="dv-btn dv-btn-sm"
+                          data-testid="dv-merge-submit"
+                          disabled={!mergeSourceId || !mergeTargetId || mergeSourceId === mergeTargetId}
+                        >
+                          Merge profiles
+                        </button>
+                      </form>
+                    ) : null}
+                  </section>
 
                   <section className="dv-panel" style={{ marginTop: 12 }}>
                     <div className="dv-panel-head">
