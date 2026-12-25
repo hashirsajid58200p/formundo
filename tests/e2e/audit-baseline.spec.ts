@@ -862,3 +862,41 @@ test('A17 [Phase 5]: custom draft retention, per-site override, and draft expiry
     .selectOption('3');
   await optPage.close();
 });
+
+test('A18 [Phase 7]: draft search shows grouped version history + one-click copy, and "What is saved about me" screen lists all stored data', async () => {
+  // Capture 2 versions of a draft on primaryUrl
+  const formPage = await context.newPage();
+  await formPage.goto(`${primaryUrl}/audit/button-submit?inplace=1`);
+  await formPage.getByTestId('bs-email').fill('phase7-v1@acmelabs.io');
+  await formPage.waitForTimeout(1400);
+  await formPage.getByTestId('bs-email').fill('phase7-v2@acmelabs.io');
+  await formPage.waitForTimeout(1400);
+  await formPage.close();
+
+  const optPage = await context.newPage();
+  await optPage.goto(`chrome-extension://${extensionId}/options.html`);
+
+  // 1) Draft search shows grouped result with version history toggle & one-click copy
+  await optPage.getByPlaceholder('Search drafts').fill('phase7-v');
+  await expect(optPage.getByTestId('dv-search-history-toggle').first()).toBeVisible({
+    timeout: 4000,
+  });
+  await expect(optPage.getByTestId('dv-search-copy').first()).toBeVisible();
+  await optPage.getByTestId('dv-search-history-toggle').first().click();
+  await expect(optPage.getByTestId('dv-search-history-list').first()).toContainText(
+    'phase7-v1@acmelabs.io',
+    { timeout: 3000 }
+  );
+  await expect(optPage.getByTestId('dv-search-history-list').first()).toContainText(
+    'phase7-v2@acmelabs.io'
+  );
+
+  // 2) "What is saved about me" screen renders complete transparency ledger
+  await optPage.getByTestId('dv-nav-mydata').click();
+  await expect(optPage.getByTestId('dv-what-is-saved')).toBeVisible({ timeout: 3000 });
+  await expect(optPage.getByTestId('dv-what-is-saved')).toContainText(/What is saved about me/i);
+  await expect(optPage.getByTestId('dv-what-is-saved')).toContainText(/Zero FormUndo servers/i);
+  await expect(optPage.getByTestId('dv-what-is-saved')).toContainText(/Temporary drafts/i);
+  await expect(optPage.getByTestId('dv-what-is-saved')).toContainText(/Permanent profile/i);
+  await optPage.close();
+});

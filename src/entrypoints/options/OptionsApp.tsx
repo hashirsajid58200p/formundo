@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CloudSyncPublicStatus } from '@/core/cloudSyncTypes';
 import { computeWordDiff, formatBytes, formatRelativeTime } from '@/core/diff';
 import { sendBackgroundMessage, type BackgroundResponse } from '@/core/messages';
 import { normalizeProfileValue } from '@/core/normalizer';
@@ -38,6 +39,7 @@ import {
   LockIcon,
   PlusIcon,
   SearchIcon,
+  ShieldIcon,
   SlidersIcon,
   SUPPORT_LINKS,
   TrashIcon,
@@ -49,7 +51,7 @@ import {
 import { ToggleSwitch } from '@/ui/ToggleSwitch';
 import { CloudSyncCard } from './CloudSyncCard';
 
-type TabKey = 'explorer' | 'profile' | 'security' | 'rules';
+type TabKey = 'explorer' | 'profile' | 'mydata' | 'security' | 'rules';
 
 const PROFILE_SECTIONS: ReadonlyArray<{
   id: string;
@@ -124,6 +126,14 @@ export function OptionsApp(): React.ReactElement {
   const [customRetentionInput, setCustomRetentionInput] = useState('3');
   const [siteRetentionDomain, setSiteRetentionDomain] = useState('');
   const [siteRetentionDaysInput, setSiteRetentionDaysInput] = useState('7');
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncPublicStatus | null>(null);
+  const [allProfileFieldsByPerson, setAllProfileFieldsByPerson] = useState<
+    Record<string, ProfileFieldEntry[]>
+  >({});
+  const [expandedSearchHistory, setExpandedSearchHistory] = useState<
+    Record<string, FieldSnapshot[]>
+  >({});
+  const [loadingSearchHistoryKey, setLoadingSearchHistoryKey] = useState<string | null>(null);
 
   const [profileFields, setProfileFields] = useState<ProfileFieldEntry[]>([]);
   const [pendingReviews, setPendingReviews] = useState<PendingReviewEntry[]>([]);
@@ -169,7 +179,7 @@ export function OptionsApp(): React.ReactElement {
       setCustomRetentionInput(String(cfgRes.config.retentionDays));
     }
 
-    const [listRes, profileRes, profilesRes, pendingRes] = await Promise.all([
+    const [listRes, profileRes, profilesRes, pendingRes, cloudRes] = await Promise.all([
       sendBackgroundMessage<
         Extract<
           BackgroundResponse,
@@ -188,7 +198,14 @@ export function OptionsApp(): React.ReactElement {
       sendBackgroundMessage<
         Extract<BackgroundResponse, { ok: true; locked: boolean; pending: PendingReviewEntry[] }>
       >({ type: 'GET_PENDING_REVIEWS' }),
+      sendBackgroundMessage<
+        Extract<BackgroundResponse, { ok: true; cloudStatus: CloudSyncPublicStatus }>
+      >({ type: 'CLOUD_GET_STATUS' }),
     ]);
+
+    if (cloudRes.ok) {
+      setCloudStatus(cloudRes.cloudStatus);
+    }
 
     if (profilesRes.ok) {
       setProfiles(profilesRes.profiles);
@@ -201,6 +218,19 @@ export function OptionsApp(): React.ReactElement {
           profilesRes.profiles.some((p) => p.id === prev) ? prev : profilesRes.profiles[0]!.id
         );
       }
+      // Also populate per-person fields for the "What is saved about me" transparency screen
+      const entriesByPerson: Record<string, ProfileFieldEntry[]> = {};
+      await Promise.all(
+        profilesRes.profiles.map(async (person) => {
+          const res = await sendBackgroundMessage<
+            Extract<BackgroundResponse, { ok: true; locked: boolean; fields: ProfileFieldEntry[] }>
+          >({ type: 'GET_PROFILE', profileId: person.id });
+          if (res.ok && !res.locked) {
+            entriesByPerson[person.id] = res.fields;
+          }
+        })
+      );
+      setAllProfileFieldsByPerson(entriesByPerson);
     }
 
     if (profileRes.ok && !profileRes.locked) {
@@ -294,6 +324,111 @@ export function OptionsApp(): React.ReactElement {
     }, 220);
     return () => clearTimeout(timer);
   }, [searchQuery, lockState.locked]);
+
+  const groupedSearchResults = useMemo(() => {
+    if (!searchResults) return null;
+    const map = new Map<
+      string,
+      {
+        groupKey: string;
+        latest: FieldSnapshot;
+        matchedSnapshots: FieldSnapshot[];
+      }
+    >();
+    for (const snap of searchResults) {
+      const groupKey = `${snap.canonicalUrl}::${snap.fieldKey}`;
+      const existing = map.get(groupKey);
+      if (!existing) {
+        map.set(groupKey, {
+          groupKey,
+          latest: snap,
+          matchedSnapshots: [snap],
+        });
+      } else {
+        existing.matchedSnapshots.push(snap);
+        if (snap.createdAt > existing.latest.createdAt) {
+          existing.latest = snap;
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.latest.createdAt - a.latest.createdAt);
+  }, [searchResults]);
+
+  const handleToggleSearchHistory = async (snap: FieldSnapshot) => {
+    const groupKey = `${snap.canonicalUrl}::${snap.fieldKey}`;
+    if (groupKey in expandedSearchHistory) {
+      setExpandedSearchHistory((prev) => {
+        const next = { ...prev };
+        delete next[groupKey];
+        return next;
+      });
+      return;
+    }
+    setLoadingSearchHistoryKey(groupKey);
+    try {
+      const res = await sendBackgroundMessage<
+        Extract<BackgroundResponse, { ok: true; history: FieldSnapshot[]; locked: boolean }>
+      >({
+        type: 'GET_FIELD_HISTORY',
+        canonicalUrl: snap.canonicalUrl,
+        fieldKey: snap.fieldKey,
+      });
+      if (res.ok && !res.locked) {
+        setExpandedSearchHistory((prev) => ({ ...prev, [groupKey]: res.history }));
+      }
+    } finally {
+      setLoadingSearchHistoryKey(null);
+    }
+  };
+
+  const handleJumpToDraftTimeline = (snap: FieldSnapshot) => {
+    setSearchQuery('');
+    setSearchResults(null);
+    setSelectedUrl(snap.canonicalUrl);
+    setSelectedFieldKey(snap.fieldKey);
+    setTab('explorer');
+  };
+
+  const handleCopyWhatIsSavedSummary = async () => {
+    const totalProfileItems = Object.values(allProfileFieldsByPerson).reduce(
+      (acc, list) => acc + list.length,
+      0
+    );
+    const lines: string[] = [
+      'FormUndo — What is saved about me',
+      '=================================',
+      `Generated: ${new Date().toISOString()}`,
+      `Local encryption: ${lockState.mode === 'passphrase' ? 'Passphrase-locked AES-256-GCM' : 'Local auto-key AES-256-GCM (storage.local)'}`,
+      `Cloud sync: ${cloudStatus?.ready ? `${cloudStatus.provider} (${cloudStatus.accountLabel}, E2EE)` : 'Off (Local only)'}`,
+      'FormUndo servers / analytics / telemetry: None',
+      '',
+      `Permanent Profile (${profiles.length} ${profiles.length === 1 ? 'person' : 'people'}, ${totalProfileItems} fields, never expires):`,
+    ];
+    for (const person of profiles) {
+      const fields = allProfileFieldsByPerson[person.id] ?? [];
+      lines.push(`- ${person.name}${person.isDefault ? ' (Default)' : ''}: ${fields.length} fields`);
+      for (const f of fields) {
+        lines.push(`  * ${f.label}: ${f.values.map((v) => v.value).join(' | ')}`);
+      }
+    }
+    lines.push(
+      '',
+      `Temporary Drafts (${sessions.length} pages, ${stats.totalSnapshots} snapshots, ${formatBytes(stats.estimatedBytes)}, default ${config?.retentionDays ?? 3} days):`
+    );
+    for (const s of sessions) {
+      const exp = config
+        ? formatExpiryCountdown(computeDraftExpiresAt(s.lastUpdatedAt, s.origin, config))
+        : '';
+      lines.push(`- ${s.canonicalUrl} (${s.fieldCount} fields, ${s.snapshotCount} versions${exp ? ` · ${exp}` : ''})`);
+    }
+    lines.push(
+      '',
+      `Pending review: ${pendingReviews.length} waiting`,
+      `Blocked sites (Never on this site): ${config?.exclusions.blockedDomains.join(', ') || 'None'}`,
+      `Paused sites: ${config?.exclusions.pausedDomains.join(', ') || 'None'}`
+    );
+    await handleCopyText(lines.join('\n'));
+  };
 
   const domainGroups = useMemo<DomainGroup[]>(() => {
     const map = new Map<string, DomainGroup>();
@@ -904,6 +1039,15 @@ export function OptionsApp(): React.ReactElement {
             </button>
             <button
               type="button"
+              className={`dv-rail-tab ${tab === 'mydata' ? 'active' : ''}`}
+              data-testid="dv-nav-mydata"
+              onClick={() => setTab('mydata')}
+            >
+              <ShieldIcon size={16} />
+              <span>What&apos;s saved</span>
+            </button>
+            <button
+              type="button"
               className={`dv-rail-tab ${tab === 'security' ? 'active' : ''}`}
               onClick={() => setTab('security')}
             >
@@ -1067,11 +1211,13 @@ export function OptionsApp(): React.ReactElement {
                     />
                   </div>
 
-                  {searchResults ? (
+                  {groupedSearchResults ? (
                     <div className="dv-panel">
                       <div className="dv-row">
                         <h3>
-                          Search results (<span className="dv-num">{searchResults.length}</span>)
+                          Search results (
+                          <span className="dv-num">{groupedSearchResults.length}</span>{' '}
+                          {groupedSearchResults.length === 1 ? 'field' : 'fields'})
                         </h3>
                         <button
                           type="button"
@@ -1079,43 +1225,156 @@ export function OptionsApp(): React.ReactElement {
                           onClick={() => {
                             setSearchQuery('');
                             setSearchResults(null);
+                            setExpandedSearchHistory({});
                           }}
                         >
                           Clear
                         </button>
                       </div>
-                      {searchResults.length === 0 ? (
+                      {groupedSearchResults.length === 0 ? (
                         <p className="dv-muted-note">No matching drafts found</p>
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                          {searchResults.slice(0, 50).map((snap) => (
-                            <div key={snap.id} className="dv-viewer-box">
-                              <div className="dv-row">
-                                <div style={{ minWidth: 0 }}>
-                                  <span style={{ fontWeight: 500 }}>
-                                    {snap.payload.label || snap.payload.name || snap.kind}
-                                  </span>{' '}
-                                  <span className="dv-muted-note">· {snap.canonicalUrl}</span>
-                                </div>
-                                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                                  <span className="dv-muted-note dv-num">
-                                    {formatRelativeTime(snap.createdAt)}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    className="dv-btn dv-btn-sm"
-                                    onClick={() => handleCopyText(snap.payload.value)}
+                          {groupedSearchResults.slice(0, 50).map((group) => {
+                            const snap = group.latest;
+                            const historyItems = expandedSearchHistory[group.groupKey];
+                            const isExpanded = Boolean(historyItems);
+                            const isLoadingHistory = loadingSearchHistoryKey === group.groupKey;
+                            return (
+                              <div key={group.groupKey} className="dv-viewer-box">
+                                <div className="dv-row">
+                                  <div style={{ minWidth: 0 }}>
+                                    <span style={{ fontWeight: 600 }}>
+                                      {snap.payload.label || snap.payload.name || snap.kind}
+                                    </span>{' '}
+                                    <span className="dv-badge dv-num">
+                                      {group.matchedSnapshots.length}{' '}
+                                      {group.matchedSnapshots.length === 1 ? 'match' : 'matches'}
+                                    </span>{' '}
+                                    <span className="dv-muted-note">· {snap.canonicalUrl}</span>
+                                  </div>
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      gap: 6,
+                                      alignItems: 'center',
+                                      flexShrink: 0,
+                                    }}
                                   >
-                                    <CopyIcon size={14} />
-                                    <span>Copy</span>
-                                  </button>
+                                    <span className="dv-muted-note dv-num">
+                                      {formatRelativeTime(snap.createdAt)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="dv-btn dv-btn-sm"
+                                      data-testid="dv-search-history-toggle"
+                                      aria-expanded={isExpanded}
+                                      onClick={() => void handleToggleSearchHistory(snap)}
+                                    >
+                                      <HistoryIcon size={13} />
+                                      <span>
+                                        {isLoadingHistory
+                                          ? 'Loading…'
+                                          : isExpanded
+                                            ? 'Hide history'
+                                            : 'History'}
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="dv-btn dv-btn-sm"
+                                      data-testid="dv-search-open"
+                                      onClick={() => handleJumpToDraftTimeline(snap)}
+                                    >
+                                      <span>Open</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="dv-btn dv-btn-brand dv-btn-sm"
+                                      data-testid="dv-search-copy"
+                                      onClick={() => handleCopyText(snap.payload.value)}
+                                    >
+                                      <CopyIcon size={14} />
+                                      <span>Copy</span>
+                                    </button>
+                                  </div>
                                 </div>
+                                <div className="dv-diff-box" style={{ maxHeight: 120 }}>
+                                  {snap.payload.value}
+                                </div>
+                                {isExpanded && historyItems ? (
+                                  <div
+                                    className="dv-divider-top"
+                                    data-testid="dv-search-history-list"
+                                    style={{
+                                      marginTop: 8,
+                                      paddingTop: 8,
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      gap: 6,
+                                    }}
+                                  >
+                                    <span className="dv-muted-note" style={{ fontWeight: 600 }}>
+                                      Version history ({historyItems.length}{' '}
+                                      {historyItems.length === 1 ? 'version' : 'versions'})
+                                    </span>
+                                    {historyItems.map((ver, idx) => (
+                                      <div
+                                        key={ver.id}
+                                        style={{
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          gap: 4,
+                                          padding: '6px 8px',
+                                          borderRadius: 6,
+                                          background: '#F6F4F1',
+                                          border: '1px solid #E4DED2',
+                                        }}
+                                      >
+                                        <div className="dv-row">
+                                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                                            <span className="dv-badge dv-num">
+                                              v{historyItems.length - idx}
+                                            </span>
+                                            <span className="dv-muted-note dv-num">
+                                              {new Date(ver.createdAt).toLocaleString()}
+                                            </span>
+                                            <span className="dv-muted-note dv-num">
+                                              · {ver.wordCount}w · {ver.charCount}c
+                                            </span>
+                                            {ver.reason === 'pre-wipe' ? (
+                                              <span className="dv-badge dv-badge-warn">
+                                                Pre-wipe
+                                              </span>
+                                            ) : null}
+                                          </div>
+                                          <button
+                                            type="button"
+                                            className="dv-btn dv-btn-sm"
+                                            onClick={() => handleCopyText(ver.payload.value)}
+                                          >
+                                            <CopyIcon size={13} />
+                                            <span>Copy</span>
+                                          </button>
+                                        </div>
+                                        <div
+                                          style={{
+                                            fontSize: 12.5,
+                                            whiteSpace: 'pre-wrap',
+                                            wordBreak: 'break-word',
+                                            maxHeight: 80,
+                                            overflow: 'auto',
+                                          }}
+                                        >
+                                          {ver.payload.value}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : null}
                               </div>
-                              <div className="dv-diff-box" style={{ maxHeight: 120 }}>
-                                {snap.payload.value}
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -1898,6 +2157,247 @@ export function OptionsApp(): React.ReactElement {
                 </>
               )}
             </>
+          )}
+
+          {tab === 'mydata' && (
+            <div data-testid="dv-what-is-saved">
+              <div className="dv-section-head">
+                <div className="dv-section-head-mascot">
+                  <img
+                    src="/icons/mascot-security.png"
+                    alt=""
+                    width={52}
+                    height={52}
+                    className="dv-section-mascot"
+                  />
+                  <div className="dv-section-head-copy">
+                    <h2>What is saved about me</h2>
+                    <p>
+                      A complete, plain-English ledger of everything stored by FormUndo on this
+                      device or in your own cloud account
+                    </p>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="dv-btn dv-btn-sm"
+                    data-testid="dv-mydata-copy-summary"
+                    onClick={() => void handleCopyWhatIsSavedSummary()}
+                  >
+                    <CopyIcon size={14} />
+                    <span>Copy summary</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="dv-btn dv-btn-sm"
+                    onClick={() => void handleExportBackup()}
+                  >
+                    <DownloadIcon size={14} />
+                    <span>Export backup</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="dv-settings-grid">
+                <section className="dv-panel">
+                  <div className="dv-panel-head">
+                    <h3>Where your data lives</h3>
+                    <span className="dv-badge dv-badge-success">Zero FormUndo servers</span>
+                  </div>
+                  <p className="dv-panel-sub">
+                    Zero FormUndo servers · Zero analytics · Zero telemetry. FormUndo never sends
+                    your form data to any developer server.
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+                    <div>
+                      <strong>Local storage:</strong> Encrypted browser{' '}
+                      <code className="dv-mono">IndexedDB</code> (
+                      {lockState.mode === 'passphrase'
+                        ? lockState.locked
+                          ? 'Passphrase-locked'
+                          : 'Passphrase lock active'
+                        : 'Auto-key stored locally in storage.local'}
+                      )
+                    </div>
+                    <div>
+                      <strong>Personal cloud sync:</strong>{' '}
+                      {cloudStatus?.ready
+                        ? `${cloudStatus.accountLabel} (AES-256-GCM end-to-end encrypted)`
+                        : 'Off · Local only'}
+                    </div>
+                    <div>
+                      <strong>Never captured:</strong> Passwords, OTP / 2FA codes, payment cards,
+                      CVV, SSN/IBAN, API keys, and login or checkout pages.
+                    </div>
+                  </div>
+                </section>
+
+                <section className="dv-panel">
+                  <div className="dv-panel-head">
+                    <h3>Permanent profile (never expires)</h3>
+                    <button
+                      type="button"
+                      className="dv-btn dv-btn-sm"
+                      onClick={() => setTab('profile')}
+                    >
+                      Edit profile
+                    </button>
+                  </div>
+                  <p className="dv-panel-sub">
+                    Links, email, phone, and details you explicitly approved. Kept until you edit or
+                    delete them.
+                  </p>
+                  {lockState.locked ? (
+                    <p className="dv-muted-note">Unlock your vault to inspect saved profile fields.</p>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {profiles.map((person) => {
+                        const fields = allProfileFieldsByPerson[person.id] ?? [];
+                        return (
+                          <div
+                            key={person.id}
+                            style={{
+                              padding: '8px 10px',
+                              borderRadius: 8,
+                              background: '#F6F4F1',
+                              border: '1px solid #E4DED2',
+                            }}
+                          >
+                            <div className="dv-row" style={{ marginBottom: 4 }}>
+                              <strong>
+                                {person.name}
+                                {person.isDefault ? ' (Default)' : ''}
+                              </strong>
+                              <span className="dv-muted-note dv-num">
+                                {fields.length} {fields.length === 1 ? 'field' : 'fields'}
+                              </span>
+                            </div>
+                            {fields.length === 0 ? (
+                              <span className="dv-muted-note">No saved fields</span>
+                            ) : (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                                {fields.map((f) => (
+                                  <div
+                                    key={f.fieldKey}
+                                    style={{ fontSize: 12.5, wordBreak: 'break-word' }}
+                                  >
+                                    <span style={{ fontWeight: 600 }}>{f.label}:</span>{' '}
+                                    {f.values.map((v) => v.value).join(' · ')}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                <section className="dv-panel">
+                  <div className="dv-panel-head">
+                    <h3>Temporary drafts (auto-expire)</h3>
+                    <button
+                      type="button"
+                      className="dv-btn dv-btn-sm"
+                      onClick={() => setTab('explorer')}
+                    >
+                      Browse drafts
+                    </button>
+                  </div>
+                  <p className="dv-panel-sub">
+                    {sessions.length} {sessions.length === 1 ? 'page' : 'pages'} ·{' '}
+                    {stats.totalSnapshots} snapshots · {formatBytes(stats.estimatedBytes)} ·
+                    Default retention: {config?.retentionDays ?? 3}{' '}
+                    {(config?.retentionDays ?? 3) === 1 ? 'day' : 'days'}
+                  </p>
+                  {sessions.length === 0 ? (
+                    <p className="dv-muted-note">No temporary drafts stored right now.</p>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {sessions.slice(0, 12).map((s) => (
+                        <div
+                          key={s.canonicalUrl}
+                          className="dv-row"
+                          style={{
+                            fontSize: 12.5,
+                            padding: '5px 8px',
+                            borderRadius: 6,
+                            background: '#F6F4F1',
+                            border: '1px solid #E4DED2',
+                          }}
+                        >
+                          <span
+                            style={{
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              maxWidth: '65%',
+                            }}
+                            title={s.canonicalUrl}
+                          >
+                            {s.canonicalUrl}
+                          </span>
+                          <span className="dv-muted-note dv-num">
+                            {s.fieldCount}f ·{' '}
+                            {config
+                              ? formatExpiryCountdown(
+                                  computeDraftExpiresAt(s.lastUpdatedAt, s.origin, config)
+                                )
+                              : ''}
+                          </span>
+                        </div>
+                      ))}
+                      {sessions.length > 12 ? (
+                        <span className="dv-muted-note">
+                          +{sessions.length - 12} more pages in Drafts
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
+                </section>
+
+                <section className="dv-panel">
+                  <div className="dv-panel-head">
+                    <h3>Pending review &amp; site rules</h3>
+                    <button
+                      type="button"
+                      className="dv-btn dv-btn-sm"
+                      onClick={() => setTab('rules')}
+                    >
+                      Edit settings
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+                    <div>
+                      <strong>Pending profile items:</strong> {pendingReviews.length} waiting for
+                      your approval
+                    </div>
+                    <div>
+                      <strong>Never on this site (blocked):</strong>{' '}
+                      {config?.exclusions.blockedDomains.length
+                        ? config.exclusions.blockedDomains.join(', ')
+                        : 'None'}
+                    </div>
+                    <div>
+                      <strong>Paused sites:</strong>{' '}
+                      {config?.exclusions.pausedDomains.length
+                        ? config.exclusions.pausedDomains.join(', ')
+                        : 'None'}
+                    </div>
+                    <div>
+                      <strong>Per-site draft retention overrides:</strong>{' '}
+                      {config && Object.keys(config.siteRetentionDays ?? {}).length > 0
+                        ? Object.entries(config.siteRetentionDays)
+                            .map(([d, days]) => `${d} (${days}d)`)
+                            .join(', ')
+                        : 'None'}
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
           )}
 
           {tab === 'security' && (
