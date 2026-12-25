@@ -28,6 +28,7 @@ function resolveAuditFixture(pathname: string): string {
   if (pathname.startsWith('/audit/spa/')) return 'audit-spa-pushstate.html';
   if (pathname.startsWith('/audit/hostile')) return 'audit-hostile.html';
   if (pathname.startsWith('/audit/no-forms')) return 'audit-no-forms.html';
+  if (pathname.startsWith('/audit/everyday-otp-dob')) return 'audit-everyday-otp-dob.html';
   return 'audit-normal-submit.html';
 }
 
@@ -814,7 +815,7 @@ test('A16 [Phase 4 Exit Check]: save only ticked items, merge profiles, and dele
   // 3) Delete everything wipes profiles, fields, drafts, and pending reviews cleanly
   await optPage.getByTestId('dv-delete-everything-btn').click();
   await optPage.getByTestId('dv-delete-everything-confirm').click();
-  await expect(optPage.getByText('No fields in this profile yet')).toBeVisible({ timeout: 3000 });
+  await expect(optPage.getByText('No details saved yet')).toBeVisible({ timeout: 3000 });
   await optPage.close();
 });
 
@@ -955,4 +956,85 @@ test('A19 [Phase 8]: zero-DOM idle footprint on form-less pages, 3-step onboardi
     .locator('select')
     .selectOption('3');
   await optPage.close();
+});
+
+test('A20 [Everyday UX]: split 6-box OTP saves zero copies, blur does not spam Save prompt, and parentName + dynamic DOB fill calendar/text/split fields', async () => {
+  await clearPendingReviews();
+  await sendRuntimeMessage({ type: 'CLEAR_ALL' });
+  await sendRuntimeMessage({ type: 'CLEAR_PROFILE' });
+
+  const page = await context.newPage();
+  await page.goto(`${primaryUrl}/audit/everyday-otp-dob`);
+
+  // 1) Type 6-digit OTP into split maxlength="1" boxes -> MUST save ZERO snapshots & ZERO pending items
+  const digits = ['4', '8', '2', '9', '1', '0'];
+  for (let i = 0; i < digits.length; i += 1) {
+    const box = page.getByTestId(`otp-${i + 1}`);
+    await box.fill(digits[i]!);
+    await box.blur();
+  }
+  await page.waitForTimeout(1500);
+
+  const pageDraftsAfterOtp = await sendRuntimeMessage<{
+    ok: boolean;
+    history?: Array<{ payload: { value: string } }>;
+  }>({
+    type: 'GET_PAGE_DRAFTS',
+    canonicalUrl: `${primaryUrl}/audit/everyday-otp-dob`,
+  });
+  expect(pageDraftsAfterOtp.history ?? []).toHaveLength(0);
+
+  // 2) Typing into a field & blurring WITHOUT submitting must NOT queue pending reviews or pop up Save sheet
+  await page.getByTestId('ev-name').fill('Maya Lin');
+  await page.getByTestId('ev-name').blur();
+  await page.getByTestId('ev-random').fill('BK-99210');
+  await page.getByTestId('ev-random').blur();
+  await page.waitForTimeout(500);
+
+  const pendingAfterBlur = await sendRuntimeMessage<{
+    ok: boolean;
+    pending?: Array<{ fieldKey: string; value: string }>;
+  }>({ type: 'GET_PENDING_REVIEWS' });
+  expect(pendingAfterBlur.pending ?? []).toHaveLength(0);
+
+  await page.close();
+
+  // 3) Seed Profile with Full Name, Parent Name, and Date of Birth (ISO) -> Autofill dynamically adapts every DOB format!
+  await sendRuntimeMessage({ type: 'CLEAR_ALL' });
+  await seedProfileEntries([
+    { fieldKey: 'fullName', category: 'identity', label: 'Full Name', value: 'Maya Lin' },
+    { fieldKey: 'parentName', category: 'identity', label: 'Parent / Guardian Name', value: 'David Lin' },
+    { fieldKey: 'dateOfBirth', category: 'identity', label: 'Date of Birth', value: '1999-05-14' },
+  ]);
+
+  const fillPage = await context.newPage();
+  await fillPage.goto(`${primaryUrl}/audit/everyday-otp-dob`);
+  await fillPage.waitForTimeout(300);
+
+  const overlay = await attachClosedOverlay(fillPage);
+  await overlay.waitForTestId('dv-autofill-prompt', 3000);
+  await overlay.clickButton(/Fill \d+ field/i, 'dv-autofill-prompt');
+  await fillPage.waitForTimeout(300);
+
+  await expect(fillPage.getByTestId('ev-name')).toHaveValue('Maya Lin');
+  await expect(fillPage.getByTestId('ev-parent')).toHaveValue('David Lin');
+  await expect(fillPage.getByTestId('ev-dob-cal')).toHaveValue('1999-05-14');
+  await expect(fillPage.getByTestId('ev-dob-dmy')).toHaveValue('14/05/1999');
+  await expect(fillPage.getByTestId('ev-dob-mdy')).toHaveValue('05/14/1999');
+  await expect(fillPage.getByTestId('ev-dob-day')).toHaveValue('14');
+  await expect(fillPage.getByTestId('ev-dob-month')).toHaveValue('5');
+  await expect(fillPage.getByTestId('ev-dob-year')).toHaveValue('1999');
+
+  // 4) Submitting with already-saved profile values + random non-link "Booking Reference" must queue ZERO spam prompts!
+  await fillPage.getByTestId('ev-random').fill('BK-44100');
+  await fillPage.getByTestId('ev-submit').click();
+  await fillPage.waitForTimeout(400);
+  const pendingAfterRepeatSubmit = await sendRuntimeMessage<{
+    ok: boolean;
+    pending?: Array<{ fieldKey: string; value: string }>;
+  }>({ type: 'GET_PENDING_REVIEWS' });
+  expect(pendingAfterRepeatSubmit.pending ?? []).toHaveLength(0);
+
+  await overlay.dispose();
+  await fillPage.close();
 });

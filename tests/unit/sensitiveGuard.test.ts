@@ -174,4 +174,90 @@ describe('sensitiveGuard', () => {
     combo.setAttribute('aria-label', 'Work Authorization');
     expect(checkSensitiveField(combo, undefined, 'Require Sponsorship').blocked).toBe(false);
   });
+
+  it('blocks split 6-box OTP inputs (maxlength=1), sibling code clusters, and OTP container fields without blocking DOB split fields', () => {
+    // 1. Split 6-box OTP with maxlength="1" and no explicit OTP name/label
+    const otpGroup = document.createElement('div');
+    const otpBoxes: HTMLInputElement[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const box = document.createElement('input');
+      box.type = 'text';
+      box.setAttribute('maxlength', '1');
+      box.setAttribute('inputmode', 'numeric');
+      otpGroup.appendChild(box);
+      otpBoxes.push(box);
+    }
+    document.body.appendChild(otpGroup);
+    for (const box of otpBoxes) {
+      const res = checkSensitiveField(box, undefined, '4');
+      expect(res.blocked).toBe(true);
+      expect(res.reason).toBe('otp-pattern');
+    }
+    otpGroup.remove();
+
+    // 2. Sibling 4-box short numeric code cluster (maxlength="2" x 4)
+    const cluster = document.createElement('div');
+    const boxes: HTMLInputElement[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const box = document.createElement('input');
+      box.type = 'text';
+      box.setAttribute('maxlength', '2');
+      cluster.appendChild(box);
+      boxes.push(box);
+    }
+    document.body.appendChild(cluster);
+    expect(checkSensitiveField(boxes[0]!, undefined, '12').reason).toBe('otp-pattern');
+    cluster.remove();
+
+    // 3. Unlabeled numeric input inside an OTP container heading ("Enter 6-digit verification code")
+    const otpCard = document.createElement('div');
+    const heading = document.createElement('p');
+    heading.textContent = 'Enter the 6-digit verification code sent to your phone';
+    const singleOtp = document.createElement('input');
+    singleOtp.type = 'text';
+    singleOtp.setAttribute('inputmode', 'numeric');
+    singleOtp.setAttribute('maxlength', '6');
+    singleOtp.name = 'code';
+    otpCard.append(heading, singleOtp);
+    document.body.appendChild(otpCard);
+    expect(checkSensitiveField(singleOtp, undefined, '482910').reason).toBe('otp-pattern');
+    otpCard.remove();
+
+    // 4. Digit-box naming conventions (digit_1, otp1, verify_code)
+    for (const name of ['digit_1', 'otp1', 'verify_code', 'passcode_input']) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.name = name;
+      document.body.appendChild(input);
+      expect(checkSensitiveField(input).blocked, `Expected ${name} to be blocked`).toBe(true);
+      input.remove();
+    }
+
+    // 5. Split Date of Birth fields (Day maxlength=2, Month maxlength=2, Year maxlength=4) MUST NOT be blocked
+    const dobWrap = document.createElement('div');
+    const dobHeading = document.createElement('span');
+    dobHeading.textContent = 'Date of Birth';
+    const dayInput = document.createElement('input');
+    dayInput.type = 'text';
+    dayInput.name = 'dob_day';
+    dayInput.setAttribute('maxlength', '2');
+    dayInput.placeholder = 'DD';
+    const monthInput = document.createElement('input');
+    monthInput.type = 'text';
+    monthInput.name = 'dob_month';
+    monthInput.setAttribute('maxlength', '2');
+    monthInput.placeholder = 'MM';
+    const yearInput = document.createElement('input');
+    yearInput.type = 'text';
+    yearInput.name = 'dob_year';
+    yearInput.setAttribute('maxlength', '4');
+    yearInput.placeholder = 'YYYY';
+    dobWrap.append(dobHeading, dayInput, monthInput, yearInput);
+    document.body.appendChild(dobWrap);
+
+    expect(checkSensitiveField(dayInput, undefined, '14').blocked).toBe(false);
+    expect(checkSensitiveField(monthInput, undefined, '05').blocked).toBe(false);
+    expect(checkSensitiveField(yearInput, undefined, '1999').blocked).toBe(false);
+    dobWrap.remove();
+  });
 });

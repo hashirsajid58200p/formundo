@@ -51,6 +51,52 @@ type LoadedPageDrafts = {
   countForUrl: number;
 };
 
+const AUTO_LEARN_CUSTOM_HINT_TOKENS = new Set([
+  'url',
+  'handle',
+  'link',
+  'profile',
+  'site',
+  'channel',
+  'portfolio',
+  'discord',
+  'dribbble',
+  'behance',
+  'youtube',
+  'tiktok',
+  'telegram',
+  'reddit',
+  'medium',
+  'substack',
+  'twitch',
+  'snapchat',
+  'pinterest',
+  'slack',
+  'mastodon',
+  'bluesky',
+  'threads',
+  'kaggle',
+  'leetcode',
+  'codepen',
+  'gitlab',
+  'bitbucket',
+]);
+
+function isAutoLearnableCustomField(
+  element: Element,
+  tokens: readonly string[],
+  value: string
+): boolean {
+  if (element instanceof HTMLInputElement) {
+    const type = (element.getAttribute('type') || element.type || 'text').toLowerCase();
+    if (type === 'url') return true;
+  }
+  if (tokens.some((t) => AUTO_LEARN_CUSTOM_HINT_TOKENS.has(t))) {
+    return true;
+  }
+  return /^https?:\/\/[^\s]+\.[^\s]{2,}$/i.test(value.trim());
+}
+
 function extractProfileValueForElement(element: Element): string {
   if (element instanceof HTMLSelectElement) {
     const selected = element.options[element.selectedIndex];
@@ -203,6 +249,12 @@ export default defineContentScript({
         allowCustom,
       });
       if (!classification) return null;
+      if (
+        classification.isCustom &&
+        !isAutoLearnableCustomField(element, classification.tokens, value)
+      ) {
+        return null;
+      }
       if (!isValidProfileValue(classification.fieldKey, value, classification.isCustom)) {
         return null;
       }
@@ -408,10 +460,12 @@ export default defineContentScript({
       },
       onPreWipe: (input) => {
         cachedDrafts = null;
-        controller?.showToast(
-          'Pre-Wipe Shield froze your draft before deletion.',
-          true,
-          input.fingerprint.fieldKey
+        void ensureOverlayMounted().then((ctrl) =>
+          ctrl?.showToast(
+            'Saved a backup of your text before it was cleared.',
+            true,
+            input.fingerprint.fieldKey
+          )
         );
       },
     });
@@ -767,7 +821,12 @@ export default defineContentScript({
         rules: config.exclusions,
         allowCustom: true,
       });
-      if (!classification || !isValidProfileValue(classification.fieldKey, value, classification.isCustom)) {
+      if (
+        !classification ||
+        (classification.isCustom &&
+          !isAutoLearnableCustomField(el, classification.tokens, value)) ||
+        !isValidProfileValue(classification.fieldKey, value, classification.isCustom)
+      ) {
         editedProfileCandidates.delete(el);
         return;
       }
@@ -823,7 +882,8 @@ export default defineContentScript({
       }).catch(() => undefined);
     };
 
-    // Passive profile learning on field blur/change
+    // Record edited profile candidates in memory on blur/change, but wait until an actual submit
+    // (native submit, submit-like button click, form removal, or SPA navigation) before queueing a save prompt.
     const onLearnFieldEvent = (ev: Event) => {
       if (suppressProfileLearn > 0 || !config.autoLearnProfile || !canCaptureCurrentPage()) return;
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
@@ -832,10 +892,6 @@ export default defineContentScript({
       if (!el) return;
 
       rememberProfileCandidate(el);
-      const item = buildLearnItem(el, true);
-      if (item) {
-        void sendLearnItems([item]);
-      }
     };
     window.addEventListener('focusout', onLearnFieldEvent, true);
     window.addEventListener('change', onLearnFieldEvent, true);

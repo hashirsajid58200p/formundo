@@ -1736,18 +1736,46 @@ export class VaultDatabase {
     const seen = new Set(
       existingPending.map(
         (p) =>
-          `${p.suggestedProfileId ?? ''}\u0000${p.fieldKey}\u0000${p.value.trim().toLowerCase()}`
+          `${p.suggestedProfileId ?? ''}\u0000${p.fieldKey}\u0000${normalizeProfileValue(p.fieldKey, p.value).toLowerCase()}`
       )
     );
 
+    // Skip values that are already saved in the target profile so FormUndo never re-prompts for known details.
+    const savedProfileValuesCache = new Map<string, Set<string>>();
+    const getSavedSetForProfile = async (pid: string): Promise<Set<string>> => {
+      const cached = savedProfileValuesCache.get(pid);
+      if (cached) return cached;
+      const entries = await this.getAllProfileFields(key, pid);
+      const savedSet = new Set<string>();
+      for (const entry of entries) {
+        for (const v of entry.values) {
+          const norm = normalizeProfileValue(entry.fieldKey, v.value).toLowerCase();
+          if (norm) savedSet.add(`${entry.fieldKey}\u0000${norm}`);
+        }
+      }
+      savedProfileValuesCache.set(pid, savedSet);
+      return savedSet;
+    };
+
     const now = Date.now();
     const records: EncryptedPendingReviewRecord[] = [];
+    const fallbackProfileId = profileId ?? (await this.getActiveProfileId());
 
     for (const item of items) {
       const value = item.value.trim();
       if (!value) continue;
-      const suggestedProfileId = item.suggestedProfileId ?? profileId;
-      const dedupeKey = `${suggestedProfileId ?? ''}\u0000${item.fieldKey}\u0000${value.toLowerCase()}`;
+      const suggestedProfileId = item.suggestedProfileId ?? fallbackProfileId;
+      const normValue = normalizeProfileValue(item.fieldKey, value).toLowerCase();
+      if (!normValue) continue;
+
+      if (suggestedProfileId) {
+        const savedSet = await getSavedSetForProfile(suggestedProfileId);
+        if (savedSet.has(`${item.fieldKey}\u0000${normValue}`)) {
+          continue;
+        }
+      }
+
+      const dedupeKey = `${suggestedProfileId ?? ''}\u0000${item.fieldKey}\u0000${normValue}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
 

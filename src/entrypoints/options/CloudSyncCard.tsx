@@ -317,7 +317,7 @@ export function CloudSyncCard({
     <section className="dv-panel dv-cloud-panel" data-testid="dv-cloud-sync-panel">
       <div className="dv-panel-head">
         <div>
-          <h3>Personal Cloud Sync (E2EE)</h3>
+          <h3>Google Drive Backup &amp; Sync</h3>
         </div>
         {status?.ready ? (
           <span className="dv-badge dv-badge-success" data-testid="dv-cloud-badge">
@@ -334,13 +334,13 @@ export function CloudSyncCard({
 
       <div className="dv-muted-note" data-testid="dv-cloud-storage-explainer" style={{ marginBottom: 12, lineHeight: 1.5 }}>
         <p style={{ margin: '0 0 6px' }}>
-          <strong>Where your data lives:</strong> One AES-256-GCM encrypted file inside{' '}
-          <strong>your own</strong> Google Drive hidden app folder (<code className="dv-mono">drive.appdata</code>).
-          FormUndo runs zero servers and cannot see any of your other Drive files.
+          <strong>Where your backup lives:</strong> One locked file inside{' '}
+          <strong>your own</strong> hidden Google Drive app folder (<code className="dv-mono">drive.appdata</code>).
+          FormUndo has no servers and cannot see any of your other Drive files.
         </p>
         <p style={{ margin: 0 }}>
-          <strong>What deletes it:</strong> Removing FormUndo or deleting your browser does{' '}
-          <strong>not</strong> delete this backup — reinstall and sign in to restore. Deleting
+          <strong>What removes it:</strong> Uninstalling FormUndo or your browser does{' '}
+          <strong>not</strong> delete this backup — sign in again to bring everything back. Deleting
           FormUndo&apos;s app data inside Google Drive settings deletes the cloud copy. Changes sync
           automatically about a minute after edits.
         </p>
@@ -627,7 +627,7 @@ export function CloudSyncCard({
                 {status.needsReconnect
                   ? 'Session expired — reconnect your account to resume syncing.'
                   : status.lastSyncedAt
-                    ? `Last synced ${formatRelativeTime(status.lastSyncedAt)} · AES-256-GCM E2EE`
+                    ? `Last synced ${formatRelativeTime(status.lastSyncedAt)} · Locked & private`
                     : 'Ready to sync'}
               </span>
             </div>
@@ -693,8 +693,8 @@ export function CloudSyncCard({
             </button>
           </div>
           <p className="dv-muted-note">
-            Disconnecting removes tokens from this browser only — your encrypted{' '}
-            <code className="dv-mono">formundo-vault.enc.json</code> file stays safe in your account.
+            Disconnecting signs out on this browser only — your backup file stays safe in your
+            account.
           </p>
         </div>
       )}

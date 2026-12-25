@@ -672,7 +672,7 @@ export function PopupApp(): React.ReactElement {
                 height={38}
                 className="popup-mascot-img"
               />
-              <span className="popup-empty">Vault is locked</span>
+              <span className="popup-empty">FormUndo is locked</span>
             </div>
             <input
               type="password"
@@ -724,7 +724,7 @@ export function PopupApp(): React.ReactElement {
                       <div className="popup-field-title">
                         <span className="popup-field-name">{label}</span>
                         {field.reason === 'pre-wipe' ? (
-                          <span className="dv-badge dv-badge-warn">Pre-wipe</span>
+                          <span className="dv-badge dv-badge-warn">Saved before clear</span>
                         ) : null}
                       </div>
                       <div className="popup-field-preview">
@@ -775,10 +775,10 @@ export function PopupApp(): React.ReactElement {
             ) : (
               <div className="popup-empty">
                 {!canonicalUrl
-                  ? 'Open a webpage to capture drafts'
+                  ? 'Open any webpage to save drafts'
                   : isBlocked
-                    ? 'Blocked on this site'
-                    : 'Saving automatically as you type'}
+                    ? 'Off on this site'
+                    : 'Ready — saves automatically as you type'}
               </div>
             )}
             {canonicalUrl && !isBlocked && profileFields.length > 0 ? (

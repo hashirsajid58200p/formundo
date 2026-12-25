@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatDateForTarget,
   formatLinkForTarget,
+  normalizeDateOfBirth,
   normalizeEmail,
   normalizeLink,
   normalizePhone,
@@ -100,5 +102,39 @@ describe('normalizer', () => {
       'https://www.facebook.com/jordan.taylor'
     );
     expect(formatLinkForTarget(fb!, { label: 'Facebook Username' })).toBe('jordan.taylor');
+  });
+
+  it('normalizes dates of birth into ISO and dynamically formats for calendar, text, and split fields', () => {
+    expect(normalizeDateOfBirth('1999-05-14')).toBe('1999-05-14');
+    expect(normalizeDateOfBirth('14/05/1999')).toBe('1999-05-14');
+    expect(normalizeDateOfBirth('05/24/1999')).toBe('1999-05-24');
+    expect(normalizeDateOfBirth('14-05-1999')).toBe('1999-05-14');
+    expect(normalizeDateOfBirth('May 14, 1999')).toBe('1999-05-14');
+    expect(normalizeDateOfBirth('14 May 1999')).toBe('1999-05-14');
+    expect(normalizeDateOfBirth('not-a-date')).toBeNull();
+    expect(normalizeProfileValue('dateOfBirth', '14/05/1999')).toBe('1999-05-14');
+
+    // Native HTML5 calendar input always receives YYYY-MM-DD
+    expect(formatDateForTarget('1999-05-14', { inputType: 'date' })).toBe('1999-05-14');
+    // Text inputs adapt to placeholder/label format hints
+    expect(formatDateForTarget('1999-05-14', { inputType: 'text', placeholder: 'MM/DD/YYYY' })).toBe(
+      '05/14/1999'
+    );
+    expect(formatDateForTarget('1999-05-14', { inputType: 'text', placeholder: 'DD/MM/YYYY' })).toBe(
+      '14/05/1999'
+    );
+    expect(formatDateForTarget('1999-05-14', { inputType: 'text', placeholder: 'DD-MM-YYYY' })).toBe(
+      '14-05-1999'
+    );
+    expect(formatDateForTarget('1999-05-14', { inputType: 'text', placeholder: 'YYYY-MM-DD' })).toBe(
+      '1999-05-14'
+    );
+    expect(formatDateForTarget('1999-05-14', { inputType: 'text', placeholder: 'Month DD, YYYY' })).toBe(
+      'May 14, 1999'
+    );
+    // Split Day / Month / Year parts
+    expect(formatDateForTarget('1999-05-14', { part: 'day' })).toBe('14');
+    expect(formatDateForTarget('1999-05-14', { part: 'month' })).toBe('05');
+    expect(formatDateForTarget('1999-05-14', { part: 'year' })).toBe('1999');
   });
 });

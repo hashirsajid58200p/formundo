@@ -174,10 +174,9 @@ export function OnboardingFlow({
       {step === 3 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <p className="dv-panel-sub" style={{ margin: 0 }}>
-            <strong>3. {t('welcomeStep3', 'Optional Google Drive sync')}:</strong> Everything stays
-            encrypted on this device by default. Optionally connect your own Google Drive hidden app
-            folder (<code className="dv-mono">drive.appdata</code>) so reinstalling never loses your
-            profile or drafts. FormUndo runs zero servers.
+            <strong>3. {t('welcomeStep3', 'Optional Google Drive backup')}:</strong> Everything stays
+            private on this device by default. Optionally connect your own hidden Google Drive app
+            folder so reinstalling never loses your profile or drafts. FormUndo has no servers.
           </p>
           <div className="dv-row" style={{ marginTop: 4, flexWrap: 'wrap', gap: 8 }}>
             <button type="button" className="dv-btn dv-btn-sm" onClick={() => setStep(2)}>

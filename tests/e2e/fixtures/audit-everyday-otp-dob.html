@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Everyday Registration &amp; Verification Form</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 560px; margin: 32px auto; padding: 0 16px; }
+      fieldset { margin: 16px 0; padding: 14px; border: 1px solid #ddd; border-radius: 8px; }
+      label { display: block; margin: 10px 0 4px; font-weight: 600; font-size: 14px; }
+      input, select { padding: 8px; font-size: 14px; }
+      .otp-row { display: flex; gap: 8px; margin-top: 8px; }
+      .otp-row input { width: 36px; text-align: center; }
+      .dob-split { display: flex; gap: 8px; margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <h1>Student &amp; Everyday Registration</h1>
+
+    <section id="otp-section">
+      <p>Enter the 6-digit verification code sent to your phone</p>
+      <div class="otp-row">
+        <input type="text" maxlength="1" inputmode="numeric" data-testid="otp-1" />
+        <input type="text" maxlength="1" inputmode="numeric" data-testid="otp-2" />
+        <input type="text" maxlength="1" inputmode="numeric" data-testid="otp-3" />
+        <input type="text" maxlength="1" inputmode="numeric" data-testid="otp-4" />
+        <input type="text" maxlength="1" inputmode="numeric" data-testid="otp-5" />
+        <input type="text" maxlength="1" inputmode="numeric" data-testid="otp-6" />
+      </div>
+    </section>
+
+    <form id="everyday-form">
+      <label for="full_name">Full Name</label>
+      <input id="full_name" name="full_name" type="text" data-testid="ev-name" />
+
+      <label for="parent_name">Parent / Guardian Name</label>
+      <input id="parent_name" name="parent_guardian_name" type="text" data-testid="ev-parent" />
+
+      <label for="dob_cal">Date of Birth (Calendar)</label>
+      <input id="dob_cal" name="date_of_birth" type="date" autocomplete="bday" data-testid="ev-dob-cal" />
+
+      <label for="dob_dmy">Date of Birth (DD/MM/YYYY)</label>
+      <input id="dob_dmy" name="dob_intl" type="text" placeholder="DD/MM/YYYY" data-testid="ev-dob-dmy" />
+
+      <label for="dob_mdy">Date of Birth (MM/DD/YYYY)</label>
+      <input id="dob_mdy" name="dob_us" type="text" placeholder="MM/DD/YYYY" data-testid="ev-dob-mdy" />
+
+      <fieldset>
+        <legend>Birthday (Split Fields)</legend>
+        <div class="dob-split">
+          <input type="text" name="dob_day" autocomplete="bday-day" maxlength="2" placeholder="DD" data-testid="ev-dob-day" />
+          <select name="dob_month" autocomplete="bday-month" data-testid="ev-dob-month">
+            <option value="">Month</option>
+            <option value="1">January</option>
+            <option value="2">February</option>
+            <option value="3">March</option>
+            <option value="4">April</option>
+            <option value="5">May</option>
+            <option value="6">June</option>
+            <option value="7">July</option>
+            <option value="8">August</option>
+            <option value="9">September</option>
+            <option value="10">October</option>
+            <option value="11">November</option>
+            <option value="12">December</option>
+          </select>
+          <input type="text" name="dob_year" autocomplete="bday-year" maxlength="4" placeholder="YYYY" data-testid="ev-dob-year" />
+        </div>
+      </fieldset>
+
+      <label for="booking_ref">Booking Reference</label>
+      <input id="booking_ref" name="booking_reference" type="text" data-testid="ev-random" />
+
+      <button type="submit" data-testid="ev-submit">Submit</button>
+    </form>
+
+    <script>
+      document.getElementById('everyday-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+      });
+    </script>
+  </body>
+</html>

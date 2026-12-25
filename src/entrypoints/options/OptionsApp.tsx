@@ -62,7 +62,7 @@ const PROFILE_SECTIONS: ReadonlyArray<{
   { id: 'identity', title: 'Identity & contact', categories: ['identity', 'contact'] },
   { id: 'location', title: 'Location', categories: ['location'] },
   { id: 'work', title: 'Work & links', categories: ['work', 'links'] },
-  { id: 'custom', title: 'Learned custom fields', categories: ['custom'] },
+  { id: 'custom', title: 'Other saved links', categories: ['custom'] },
 ];
 
 interface DomainGroup {
@@ -1065,9 +1065,9 @@ export function OptionsApp(): React.ReactElement {
             </button>
           </nav>
 
-          <div className="dv-rail-stats" aria-label="Vault summary">
+          <div className="dv-rail-stats" aria-label="Saved summary">
             <div className="dv-rail-stat-row">
-              <span className="dv-rail-stat-label">Snapshots</span>
+              <span className="dv-rail-stat-label">Saved copies</span>
               <span className="dv-rail-stat-value">{stats.totalSnapshots}</span>
             </div>
             <div className="dv-rail-stat-row">
@@ -1079,17 +1079,17 @@ export function OptionsApp(): React.ReactElement {
               <span className="dv-rail-stat-value">{profileFields.length}</span>
             </div>
             <div className="dv-rail-stat-row">
-              <span className="dv-rail-stat-label">Storage</span>
+              <span className="dv-rail-stat-label">Space used</span>
               <span className="dv-rail-stat-value">{formatBytes(stats.estimatedBytes)}</span>
             </div>
             <div className="dv-rail-stat-row">
-              <span className="dv-rail-stat-label">Vault</span>
+              <span className="dv-rail-stat-label">Protection</span>
               <span className="dv-rail-stat-value">
                 {lockState.locked
                   ? 'Locked'
                   : lockState.mode === 'passphrase'
                     ? 'Unlocked'
-                    : 'Local'}
+                    : 'On device'}
               </span>
             </div>
           </div>
@@ -1187,7 +1187,7 @@ export function OptionsApp(): React.ReactElement {
                   />
                   <div className="dv-section-head-copy">
                     <h2>Drafts</h2>
-                    <p>Browse and restore encrypted form snapshots saved locally</p>
+                    <p>Your recent form answers, saved privately on this device</p>
                   </div>
                 </div>
               </div>
@@ -1363,7 +1363,7 @@ export function OptionsApp(): React.ReactElement {
                                             </span>
                                             {ver.reason === 'pre-wipe' ? (
                                               <span className="dv-badge dv-badge-warn">
-                                                Pre-wipe
+                                                Saved before clear
                                               </span>
                                             ) : null}
                                           </div>
@@ -1459,7 +1459,7 @@ export function OptionsApp(): React.ReactElement {
                                             {session.snapshotCount === 1 ? 'version' : 'versions'}
                                           </span>
                                           {session.hasPreWipe ? (
-                                            <span className="dv-badge dv-badge-warn">Pre-wipe</span>
+                                            <span className="dv-badge dv-badge-warn">Saved before clear</span>
                                           ) : (
                                             <span>{formatRelativeTime(session.lastUpdatedAt)}</span>
                                           )}
@@ -1572,7 +1572,7 @@ export function OptionsApp(): React.ReactElement {
                                       {new Date(currentSnap.createdAt).toLocaleString()}
                                     </span>
                                     {currentSnap.reason === 'pre-wipe' ? (
-                                      <span className="dv-badge dv-badge-warn">Pre-wipe</span>
+                                      <span className="dv-badge dv-badge-warn">Saved before clear</span>
                                     ) : null}
                                   </div>
                                   <span className="dv-muted-note dv-num">
@@ -1670,7 +1670,7 @@ export function OptionsApp(): React.ReactElement {
                   />
                   <div className="dv-section-head-copy">
                     <h2>Profile</h2>
-                    <p>Manage local autofill fields and separate people</p>
+                    <p>Save your name, parent name, birthday, email, and links to fill forms in one click</p>
                   </div>
                 </div>
                 {!lockState.locked ? (
@@ -1715,7 +1715,7 @@ export function OptionsApp(): React.ReactElement {
                         </span>
                       </div>
                       <p className="dv-panel-sub">
-                        Items captured from submitted forms wait here until you save or discard them.
+                        New details from your submitted forms wait here until you tick what to save.
                       </p>
                       <div className="dv-people-list">
                         {pendingReviews.map((item) => (
@@ -1791,7 +1791,7 @@ export function OptionsApp(): React.ReactElement {
                       <span className="dv-muted-note dv-num">{profiles.length}</span>
                     </div>
                     <p className="dv-panel-sub">
-                      Separate profiles keep different people on a shared browser from merging.
+                      Keep details separate when more than one person uses this browser.
                     </p>
                     <div className="dv-people-list">
                       {profiles.map((profile) => {
@@ -1942,10 +1942,14 @@ export function OptionsApp(): React.ReactElement {
                           <option value="__custom__">Custom field…</option>
                         </select>
                         <input
-                          type="text"
+                          type={addPresetKey === 'dateOfBirth' ? 'date' : 'text'}
                           className="dv-input"
                           placeholder={
-                            addPresetKey === '__custom__' ? 'Value' : 'Enter value'
+                            addPresetKey === 'dateOfBirth'
+                              ? 'YYYY-MM-DD'
+                              : addPresetKey === '__custom__'
+                                ? 'Value'
+                                : 'Enter value'
                           }
                           value={addValue}
                           onChange={(e) => setAddValue(e.target.value)}
@@ -1975,10 +1979,9 @@ export function OptionsApp(): React.ReactElement {
 
                   {profileFields.length === 0 ? (
                     <div className="dv-panel">
-                      <h3>No fields in this profile yet</h3>
+                      <h3>No details saved yet</h3>
                       <p className="dv-panel-sub">
-                        Submit a form to queue suggestions for the active person, confirm them in a
-                        later review step, or click Add field above.
+                        Submit a form to save your details, or click Add field above.
                       </p>
                     </div>
                   ) : (
@@ -2046,7 +2049,7 @@ export function OptionsApp(): React.ReactElement {
                                       {isEditing ? (
                                         <div className="dv-inline-form">
                                           <input
-                                            type="text"
+                                            type={field.fieldKey === 'dateOfBirth' ? 'date' : 'text'}
                                             className="dv-input"
                                             value={editingValue}
                                             onChange={(e) => setEditingValue(e.target.value)}
@@ -2192,8 +2195,7 @@ export function OptionsApp(): React.ReactElement {
                   <div className="dv-section-head-copy">
                     <h2>What is saved about me</h2>
                     <p>
-                      A complete, plain-English ledger of everything stored by FormUndo on this
-                      device or in your own cloud account
+                      Everything FormUndo stores on this device or in your own Google Drive
                     </p>
                   </div>
                 </div>
@@ -2230,24 +2232,23 @@ export function OptionsApp(): React.ReactElement {
                   </p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
                     <div>
-                      <strong>Local storage:</strong> Encrypted browser{' '}
-                      <code className="dv-mono">IndexedDB</code> (
+                      <strong>On this device:</strong> Saved privately in your browser (
                       {lockState.mode === 'passphrase'
                         ? lockState.locked
-                          ? 'Passphrase-locked'
+                          ? 'Locked with your passphrase'
                           : 'Passphrase lock active'
-                        : 'Auto-key stored locally in storage.local'}
+                        : 'Unlocked automatically on this browser'}
                       )
                     </div>
                     <div>
-                      <strong>Personal cloud sync:</strong>{' '}
+                      <strong>Google Drive backup:</strong>{' '}
                       {cloudStatus?.ready
-                        ? `${cloudStatus.accountLabel} (AES-256-GCM end-to-end encrypted)`
-                        : 'Off · Local only'}
+                        ? `${cloudStatus.accountLabel} (locked with your sync passphrase)`
+                        : 'Off · This device only'}
                     </div>
                     <div>
-                      <strong>Never captured:</strong> Passwords, OTP / 2FA codes, payment cards,
-                      CVV, SSN/IBAN, API keys, and login or checkout pages.
+                      <strong>Never saved:</strong> Passwords, one-time codes (OTP / 2FA), payment
+                      cards, IDs, and login or checkout pages.
                     </div>
                   </div>
                 </section>
@@ -2327,8 +2328,8 @@ export function OptionsApp(): React.ReactElement {
                   </div>
                   <p className="dv-panel-sub">
                     {sessions.length} {sessions.length === 1 ? 'page' : 'pages'} ·{' '}
-                    {stats.totalSnapshots} snapshots · {formatBytes(stats.estimatedBytes)} ·
-                    Default retention: {config?.retentionDays ?? 3}{' '}
+                    {stats.totalSnapshots} saved copies · {formatBytes(stats.estimatedBytes)} ·
+                    Kept for {config?.retentionDays ?? 3}{' '}
                     {(config?.retentionDays ?? 3) === 1 ? 'day' : 'days'}
                   </p>
                   {sessions.length === 0 ? (
@@ -2432,7 +2433,7 @@ export function OptionsApp(): React.ReactElement {
                   />
                   <div className="dv-section-head-copy">
                     <h2>Security</h2>
-                    <p>Personal E2EE cloud sync, passphrase lock, and encrypted local backups</p>
+                    <p>Google Drive backup, passphrase lock, and backup files</p>
                   </div>
                 </div>
               </div>
@@ -2458,16 +2459,15 @@ export function OptionsApp(): React.ReactElement {
                     ) : null}
                   </div>
                   <p className="dv-panel-sub">
-                    Require a passphrase to decrypt drafts in each browser session.
+                    Ask for a passphrase before anyone can open your saved drafts or profile.
                   </p>
 
                   {lockState.mode === 'auto' ? (
                     <>
                       <p className="dv-muted-note" data-testid="dv-autokey-disclosure" style={{ marginBottom: 10 }}>
-                        Without a passphrase, your local encryption key is stored alongside your
-                        browser data on this device (<code className="dv-mono">storage.local</code>).
-                        Set a passphrase below to remove the key from disk so someone with access to
-                        this browser profile cannot read your vault.
+                        Without a passphrase, your unlock key is stored alongside your browser data
+                        on this device. Set a passphrase below if you share this computer so nobody
+                        else can open your saved details.
                       </p>
                       <form
                         onSubmit={handleEnablePassphrase}
@@ -2566,12 +2566,11 @@ export function OptionsApp(): React.ReactElement {
 
                 <section className="dv-panel" data-testid="dv-backup-panel">
                   <div className="dv-panel-head">
-                    <h3>Encrypted backup</h3>
+                    <h3>Backup file</h3>
                   </div>
                   <p className="dv-panel-sub">
-                    Export or import encrypted vault JSON locally. Import replaces current drafts and
-                    profiles. Passphrase backups require unlock after import; auto-mode backups only
-                    decrypt on this device.
+                    Save a locked backup file to your computer, or restore from one later. Importing
+                    replaces your current drafts and profiles.
                   </p>
                   <div className="dv-backup-actions">
                     <button
@@ -2580,7 +2579,7 @@ export function OptionsApp(): React.ReactElement {
                       onClick={() => void handleExportBackup()}
                     >
                       <DownloadIcon size={14} />
-                      <span>Export JSON backup</span>
+                      <span>Save backup file</span>
                     </button>
                     <button
                       type="button"
@@ -2590,7 +2589,7 @@ export function OptionsApp(): React.ReactElement {
                       onClick={handleImportBackupClick}
                     >
                       <UploadIcon size={14} />
-                      <span>{importBusy ? 'Importing…' : 'Import JSON backup'}</span>
+                      <span>{importBusy ? 'Importing…' : 'Restore backup file'}</span>
                     </button>
                     <input
                       ref={importFileRef}
@@ -2602,9 +2601,8 @@ export function OptionsApp(): React.ReactElement {
                     />
                   </div>
                   <p className="dv-muted-note dv-divider-top">
-                    Automatically skipped: passwords, OTP/2FA codes, payment cards, SSN/IBAN, API
-                    keys, and login or checkout pages. No downloads permission — export uses a local
-                    file save; import uses a file picker.
+                    Always skipped automatically: passwords, one-time codes (OTP / 2FA), payment
+                    cards, IDs, and login or checkout pages.
                   </p>
                 </section>
               </div>
@@ -2624,7 +2622,7 @@ export function OptionsApp(): React.ReactElement {
                   />
                   <div className="dv-section-head-copy">
                     <h2>Settings</h2>
-                    <p>Control capture rules, autofill prompts, retention, and site exclusions</p>
+                    <p>Choose what FormUndo saves, how long drafts stay, and which sites to skip</p>
                   </div>
                 </div>
               </div>
@@ -2632,43 +2630,43 @@ export function OptionsApp(): React.ReactElement {
               <div className="dv-settings-grid">
                 <section className="dv-panel">
                   <div className="dv-panel-head">
-                    <h3>Capture &amp; retention</h3>
+                    <h3>Saving &amp; drafts</h3>
                   </div>
 
                   <div>
                     <ToggleSwitch
-                      label="Auto-save drafts"
+                      label="Auto-save form drafts"
                       checked={config.enabled}
                       onChange={(enabled) => void handlePatchConfig({ enabled })}
                     />
                     <ToggleSwitch
-                      label="Queue profile suggestions for review"
+                      label="Ask to save new details after submitting a form"
                       checked={config.autoLearnProfile}
                       onChange={(autoLearnProfile) =>
                         void handlePatchConfig({ autoLearnProfile })
                       }
                     />
                     <ToggleSwitch
-                      label="Suggest profile autofill"
+                      label="Offer one-click autofill from your Profile"
                       checked={config.enableProfileAutofill}
                       onChange={(enableProfileAutofill) =>
                         void handlePatchConfig({ enableProfileAutofill })
                       }
                     />
                     <ToggleSwitch
-                      label="Show floating page widget"
+                      label="Show corner button on pages"
                       checked={config.showIndicator}
                       onChange={(showIndicator) => void handlePatchConfig({ showIndicator })}
                     />
                     <ToggleSwitch
-                      label="Show inline field icon"
+                      label="Show small fill icon inside empty fields"
                       checked={config.showInlineTrigger}
                       onChange={(showInlineTrigger) =>
                         void handlePatchConfig({ showInlineTrigger })
                       }
                     />
                     <ToggleSwitch
-                      label="Skip search inputs"
+                      label="Ignore search bars"
                       checked={config.exclusions.excludeSearchInputs}
                       onChange={(excludeSearchInputs) =>
                         void handlePatchConfig({
@@ -2749,10 +2747,8 @@ export function OptionsApp(): React.ReactElement {
                       </select>
                     </label>
                     <p className="dv-muted-note" style={{ marginTop: 8 }}>
-                      Draft limits: {Math.round(config.maxSnapshotChars / 1000)}k chars/field ·{' '}
-                      {config.maxTotalSnapshots.toLocaleString()} snapshots ·{' '}
-                      {Math.round(config.maxDraftStorageBytes / (1024 * 1024))} MB cap. Expired
-                      drafts delete automatically; Profile entries never expire.
+                      Old drafts delete automatically so storage stays light. Your saved Profile
+                      details never expire.
                     </p>
                   </div>
 
@@ -2830,7 +2826,7 @@ export function OptionsApp(): React.ReactElement {
                     ) : (
                       <div className="dv-row">
                         <span style={{ color: 'var(--dv-danger)', fontSize: 12.5 }}>
-                          Delete all {stats.totalSnapshots} snapshots?
+                          Delete all {stats.totalSnapshots} saved drafts?
                         </span>
                         <div style={{ display: 'flex', gap: 6 }}>
                           <button

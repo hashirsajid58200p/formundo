@@ -61,7 +61,10 @@ const PASSWORD_PATTERN =
   /(?:^|[^a-z0-9])(pass(?:word|phrase|code)?|pwd|passwd|secret|pin(?:[_-]?code)?|api[_-]?key|access[_-]?token|private[_-]?key|seed[_-]?phrase|mnemonic|recovery[_-]?key|master[_-]?key)(?:$|[^a-z0-9])/i;
 
 const OTP_PATTERN =
-  /(?:^|[^a-z0-9])(otp|2fa|mfa|totp|auth[_-]?code|verification[_-]?code|security[_-]?code|sms[_-]?code|one[_-]?time[_-]?(?:code|pass(?:word)?)|mfa[_-]?token)(?:$|[^a-z0-9])/i;
+  /(?:^|[^a-z0-9])(otp\d*|2fa|mfa|totp|passcode|auth[_-]?code|verif(?:y|ication)[_-]?code|security[_-]?code|sms[_-]?code|email[_-]?code|login[_-]?code|sign[_-]?in[_-]?code|confirm(?:ation)?[_-]?code|one[_-]?time[_-]?(?:code|pass(?:word)?)|mfa[_-]?token|(?:otp|code|digit|pin|token)[_-]?\d+)(?:$|[^a-z0-9])/i;
+
+const OTP_CONTAINER_PATTERN =
+  /\b(otp|one[- ]time(?:\s+(?:code|passcode|password))?|verification\s+code|2fa|two[- ]factor|authenticator|passcode|security\s+code|enter\s+(?:the\s+)?\d[- ]digit|verify\s+your\s+(?:email|phone|account|identity))\b/i;
 
 const CARD_PATTERN =
   /(?:^|[^a-z0-9])(card[_-]?num(?:ber)?|cc[_-]?(?:num|number|exp|csc|cvv|cvc|name)|cvv2?|cvc2?|security[_-]?digits?|expir(?:y|ation)[_-]?date|credit[_-]?card|debit[_-]?card|cardholder)(?:$|[^a-z0-9])/i;
@@ -211,6 +214,79 @@ export function isTrackableElement(element: Element): boolean {
   return false;
 }
 
+function getExplicitMaxLength(input: HTMLInputElement): number | null {
+  const attr = input.getAttribute('maxlength');
+  if (attr !== null) {
+    const parsed = Number.parseInt(attr, 10);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return input.maxLength > 0 ? input.maxLength : null;
+}
+
+function isLikelySplitOrContainerOtp(element: Element): boolean {
+  if (!(element instanceof HTMLInputElement)) return false;
+
+  const rawType = (element.getAttribute('type') || element.type || 'text').toLowerCase();
+  if (rawType === 'date' || rawType === 'month' || rawType === 'week' || rawType === 'time' || rawType === 'email' || rawType === 'url') {
+    return false;
+  }
+
+  const maxLen = getExplicitMaxLength(element);
+
+  // 1. Any single-character text/tel/number box (maxlength="1") is virtually always a split OTP / PIN cell.
+  if (maxLen === 1) {
+    return true;
+  }
+
+  // 2. A cluster of 3+ sibling short boxes (maxlength <= 2) inside the same field group (e.g. 4- or 6-box code).
+  if (maxLen !== null && maxLen <= 2) {
+    const containers = [element.parentElement, element.parentElement?.parentElement].filter(
+      (c): c is HTMLElement => Boolean(c && c !== element.ownerDocument.body && c !== element.ownerDocument.documentElement)
+    );
+    for (const container of containers) {
+      const shortInputs = Array.from(container.querySelectorAll('input')).filter((inp) => {
+        const t = (inp.getAttribute('type') || inp.type || 'text').toLowerCase();
+        if (BLOCKED_INPUT_TYPES.has(t)) return false;
+        const ml = getExplicitMaxLength(inp);
+        return ml !== null && ml <= 2;
+      });
+      if (shortInputs.length >= 3) {
+        return true;
+      }
+    }
+  }
+
+  // 3. Short/numeric input sitting inside an immediate container whose text explicitly asks for an OTP / verification code.
+  const inputMode = (element.getAttribute('inputmode') || '').toLowerCase().trim();
+  const pattern = (element.getAttribute('pattern') || '').trim();
+  const looksShortOrNumeric =
+    (maxLen !== null && maxLen <= 8) ||
+    inputMode === 'numeric' ||
+    inputMode === 'one-time-code' ||
+    rawType === 'number' ||
+    /^\[0-9\]|\\d/.test(pattern);
+
+  if (looksShortOrNumeric) {
+    const groupCandidates = [
+      element.parentElement,
+      element.parentElement?.parentElement,
+      element.closest('fieldset'),
+    ].filter(
+      (c): c is HTMLElement =>
+        Boolean(c && c !== element.ownerDocument.body && c !== element.ownerDocument.documentElement)
+    );
+
+    for (const container of groupCandidates) {
+      const text = (container.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text.length > 0 && text.length <= 280 && OTP_CONTAINER_PATTERN.test(text)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 export function checkSensitiveField(
   element: Element,
   rules?: Partial<ExclusionRules>,
@@ -269,7 +345,7 @@ export function checkSensitiveField(
     return { blocked: true, reason: 'password-pattern' };
   }
 
-  if (OTP_PATTERN.test(metadataText)) {
+  if (OTP_PATTERN.test(metadataText) || isLikelySplitOrContainerOtp(element)) {
     return { blocked: true, reason: 'otp-pattern' };
   }
 

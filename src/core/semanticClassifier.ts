@@ -1,5 +1,10 @@
 import { extractLabelText, isLikelyDynamicId } from './fingerprint';
-import { formatLinkForTarget, normalizeLink } from './normalizer';
+import {
+  formatDateForTarget,
+  formatLinkForTarget,
+  normalizeDateOfBirth,
+  normalizeLink,
+} from './normalizer';
 import { checkSensitiveField, isSensitiveValue } from './sensitiveGuard';
 import type { ExclusionRules, ProfileCategory, ProfileFieldEntry } from './types';
 
@@ -7,6 +12,11 @@ export type CanonicalFieldKey =
   | 'firstName'
   | 'lastName'
   | 'fullName'
+  | 'parentName'
+  | 'dateOfBirth'
+  | 'dobDay'
+  | 'dobMonth'
+  | 'dobYear'
   | 'username'
   | 'email'
   | 'phone'
@@ -62,6 +72,8 @@ interface CanonicalRule {
   negativeTokens?: string[];
   inputTypes?: string[];
   allowTextarea?: boolean;
+  /** Derived-only target fields (e.g. split DOB day/month/year) hidden from manual add presets. */
+  derivedOnly?: boolean;
 }
 
 const STOP_WORDS = new Set([
@@ -178,7 +190,7 @@ const CANONICAL_RULES: CanonicalRule[] = [
       ['given', 'name'],
     ],
     singleTokens: ['fname', 'firstname', 'givenname', 'forename'],
-    negativeTokens: ['last', 'family', 'sur', 'company', 'business', 'middle', 'card'],
+    negativeTokens: ['last', 'family', 'sur', 'company', 'business', 'middle', 'card', 'parent', 'father', 'mother', 'guardian', 'dad', 'mom'],
   },
   {
     key: 'lastName',
@@ -192,7 +204,7 @@ const CANONICAL_RULES: CanonicalRule[] = [
       ['sur', 'name'],
     ],
     singleTokens: ['lname', 'lastname', 'surname', 'familyname'],
-    negativeTokens: ['first', 'given', 'company', 'business', 'middle', 'card'],
+    negativeTokens: ['first', 'given', 'company', 'business', 'middle', 'card', 'parent', 'father', 'mother', 'guardian', 'dad', 'mom'],
   },
   {
     key: 'fullName',
@@ -216,6 +228,12 @@ const CANONICAL_RULES: CanonicalRule[] = [
       'family',
       'sur',
       'middle',
+      'parent',
+      'father',
+      'mother',
+      'guardian',
+      'dad',
+      'mom',
       'user',
       'username',
       'nick',
@@ -245,6 +263,96 @@ const CANONICAL_RULES: CanonicalRule[] = [
       'manager',
       'supervisor',
     ],
+  },
+  {
+    key: 'parentName',
+    label: 'Parent / Guardian Name',
+    category: 'identity',
+    autocomplete: [],
+    exactPhrases: [
+      'parent name',
+      'father name',
+      'fathers name',
+      'mother name',
+      'mothers name',
+      'guardian name',
+      'parent guardian name',
+      'parent or guardian',
+      'father s name',
+      'mother s name',
+    ],
+    tokenSets: [
+      ['parent', 'name'],
+      ['father', 'name'],
+      ['fathers', 'name'],
+      ['mother', 'name'],
+      ['mothers', 'name'],
+      ['guardian', 'name'],
+    ],
+    singleTokens: ['fathername', 'mothername', 'parentname', 'guardianname'],
+    negativeTokens: ['phone', 'email', 'mobile', 'occupation', 'income', 'address', 'number'],
+  },
+  {
+    key: 'dateOfBirth',
+    label: 'Date of Birth',
+    category: 'identity',
+    autocomplete: ['bday'],
+    exactPhrases: [
+      'date of birth',
+      'birth date',
+      'birthdate',
+      'birthday',
+      'dob',
+      'born on',
+    ],
+    tokenSets: [
+      ['date', 'birth'],
+      ['birth', 'date'],
+    ],
+    singleTokens: ['dob', 'birthdate', 'birthday'],
+    negativeTokens: ['day', 'month', 'year', 'place', 'city', 'country', 'certificate'],
+  },
+  {
+    key: 'dobDay',
+    label: 'Birth Day',
+    category: 'identity',
+    autocomplete: ['bday-day'],
+    exactPhrases: ['birth day', 'dob day', 'day of birth', 'birthday day'],
+    tokenSets: [
+      ['birth', 'day'],
+      ['dob', 'day'],
+      ['day', 'birth'],
+    ],
+    derivedOnly: true,
+    negativeTokens: ['month', 'year', 'start', 'end', 'expiry', 'expiration'],
+  },
+  {
+    key: 'dobMonth',
+    label: 'Birth Month',
+    category: 'identity',
+    autocomplete: ['bday-month'],
+    exactPhrases: ['birth month', 'dob month', 'month of birth', 'birthday month'],
+    tokenSets: [
+      ['birth', 'month'],
+      ['dob', 'month'],
+      ['month', 'birth'],
+    ],
+    derivedOnly: true,
+    negativeTokens: ['day', 'year', 'start', 'end', 'expiry', 'expiration', 'card'],
+  },
+  {
+    key: 'dobYear',
+    label: 'Birth Year',
+    category: 'identity',
+    autocomplete: ['bday-year'],
+    exactPhrases: ['birth year', 'dob year', 'year of birth', 'birthday year'],
+    tokenSets: [
+      ['birth', 'year'],
+      ['dob', 'year'],
+      ['year', 'birth'],
+    ],
+    derivedOnly: true,
+    negativeTokens: ['day', 'month', 'graduation', 'grad', 'start', 'end', 'expiry', 'expiration', 'card'],
   },
   {
     key: 'username',
@@ -777,7 +885,26 @@ export const CANONICAL_FIELD_DEFINITIONS: ReadonlyArray<{
   key: CanonicalFieldKey;
   label: string;
   category: ProfileCategory;
-}> = CANONICAL_RULES.map(({ key, label, category }) => ({ key, label, category }));
+}> = CANONICAL_RULES.filter((r) => !r.derivedOnly).map(({ key, label, category }) => ({
+  key,
+  label,
+  category,
+}));
+
+const MONTH_ALIASES: Record<string, string[]> = {
+  '01': ['1', '01', 'jan', 'january'],
+  '02': ['2', '02', 'feb', 'february'],
+  '03': ['3', '03', 'mar', 'march'],
+  '04': ['4', '04', 'apr', 'april'],
+  '05': ['5', '05', 'may'],
+  '06': ['6', '06', 'jun', 'june'],
+  '07': ['7', '07', 'jul', 'july'],
+  '08': ['8', '08', 'aug', 'august'],
+  '09': ['9', '09', 'sep', 'sept', 'september'],
+  '10': ['10', 'oct', 'october'],
+  '11': ['11', 'nov', 'november'],
+  '12': ['12', 'dec', 'december'],
+};
 
 const COUNTRY_ALIASES: Record<string, string[]> = {
   ae: ['ae', 'are', 'uae', 'united arab emirates'],
@@ -807,6 +934,13 @@ for (const aliases of Object.values(COUNTRY_ALIASES)) {
   const group = new Set(aliases);
   for (const alias of aliases) {
     ALIAS_TO_GROUP.set(alias, group);
+  }
+}
+const MONTH_ALIAS_TO_GROUP = new Map<string, Set<string>>();
+for (const aliases of Object.values(MONTH_ALIASES)) {
+  const group = new Set(aliases);
+  for (const alias of aliases) {
+    MONTH_ALIAS_TO_GROUP.set(alias, group);
   }
 }
 
@@ -1111,7 +1245,15 @@ export function isValidProfileValue(
     case 'lastName':
       return value.length >= 1 && value.length <= 40 && !/[\r\n]/.test(value) && value.split(/\s+/).length <= 3;
     case 'fullName':
+    case 'parentName':
       return value.length >= 2 && value.length <= 80 && !/[\r\n]/.test(value);
+    case 'dateOfBirth':
+      return normalizeDateOfBirth(value) !== null;
+    case 'dobDay':
+    case 'dobMonth':
+    case 'dobYear':
+      // Split DOB parts are derived dynamically from dateOfBirth and never saved standalone.
+      return false;
     case 'postalCode':
       return value.length >= 3 && value.length <= 12 && /^[a-zA-Z0-9\s-]+$/.test(value);
     case 'graduationYear':
@@ -1249,6 +1391,30 @@ export function resolveProfileSuggestionsForClassification(
       pushDirect();
       pushDerivedSplit();
     }
+  } else if (
+    classification.fieldKey === 'dobDay' ||
+    classification.fieldKey === 'dobMonth' ||
+    classification.fieldKey === 'dobYear'
+  ) {
+    const dobEntries = byKey.get('dateOfBirth')?.values ?? [];
+    const part =
+      classification.fieldKey === 'dobDay'
+        ? 'day'
+        : classification.fieldKey === 'dobMonth'
+          ? 'month'
+          : 'year';
+    for (const entry of dobEntries) {
+      const formatted = formatDateForTarget(entry.value, { part });
+      if (formatted) {
+        pushUnique({
+          fieldKey: classification.fieldKey,
+          label: classification.label,
+          value: formatted,
+          category: 'identity',
+          derived: true,
+        });
+      }
+    }
   } else {
     pushDirect();
   }
@@ -1312,9 +1478,13 @@ export function resolveProfileSuggestionsForElement(
       name: (element.getAttribute('name') || '').trim(),
       label: extractLabelText(element),
       placeholder: (element.getAttribute('placeholder') || '').trim(),
+      pattern: (element.getAttribute('pattern') || '').trim(),
       maxLength,
     };
     suggestions = suggestions.map((s) => {
+      if (s.fieldKey === 'dateOfBirth') {
+        return { ...s, value: formatDateForTarget(s.value, hints) };
+      }
       if (!LINK_KEYS.has(s.fieldKey) && !s.fieldKey.includes('url') && !s.fieldKey.includes('link')) {
         return s;
       }
@@ -1377,13 +1547,28 @@ export function matchSelectOptionValue(
     }
   }
 
-  // 3. Country/region alias match (e.g. "Pakistan" <-> "PK", "United States" <-> "US")
-  const aliasGroup = ALIAS_TO_GROUP.get(desiredNorm);
+  // 3. Country/region & month alias match (e.g. "Pakistan" <-> "PK", "05" <-> "May" <-> "5")
+  const aliasGroup = ALIAS_TO_GROUP.get(desiredNorm) ?? MONTH_ALIAS_TO_GROUP.get(desiredNorm);
   if (aliasGroup) {
     for (const opt of options) {
       const valNorm = normalizeSelectString(opt.value);
       const txtNorm = normalizeSelectString(opt.textContent ?? '');
       if (aliasGroup.has(valNorm) || aliasGroup.has(txtNorm)) {
+        return opt.value;
+      }
+    }
+  }
+
+  // 3b. Numeric equality for day/year dropdowns ("05" <-> "5", "14" <-> "14")
+  if (/^\d{1,4}$/.test(desiredNorm)) {
+    const desiredNum = Number.parseInt(desiredNorm, 10);
+    for (const opt of options) {
+      const valTrim = opt.value.trim();
+      const txtTrim = (opt.textContent ?? '').trim();
+      if (/^\d{1,4}$/.test(valTrim) && Number.parseInt(valTrim, 10) === desiredNum) {
+        return opt.value;
+      }
+      if (/^\d{1,4}$/.test(txtTrim) && Number.parseInt(txtTrim, 10) === desiredNum) {
         return opt.value;
       }
     }

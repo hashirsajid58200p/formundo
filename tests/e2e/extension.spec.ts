@@ -169,7 +169,7 @@ test('Accidental-Wipe Shield freezes >80-char draft before Ctrl+A Backspace and 
   // Pre-Wipe Shield toast should appear with a Recover button
   const overlay = await attachClosedOverlay(page);
   await overlay.waitForTestId('dv-toast', 5000);
-  expect(await overlay.getTextByTestId('dv-toast')).toMatch(/Pre-Wipe Shield/i);
+  expect(await overlay.getTextByTestId('dv-toast')).toMatch(/Saved a backup|Pre-Wipe Shield/i);
 
   await overlay.clickButton('Recover', 'dv-toast');
   await overlay.waitForTestId('dv-snapshot-preview', 3000);

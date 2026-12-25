@@ -1,5 +1,5 @@
 import { extractLabelText, collectTrackableElements, findMatchingElement } from './fingerprint';
-import { formatLinkForTarget, normalizeLink } from './normalizer';
+import { formatDateForTarget, formatLinkForTarget, normalizeLink } from './normalizer';
 import {
   matchSelectOptionValue,
   resolveProfileSuggestionsForElement,
@@ -27,14 +27,25 @@ function isLinkProfileField(fieldKey: string): boolean {
 }
 
 function formatProfileValueForElement(fieldKey: string, value: string, element: Element): string {
-  if (!isLinkProfileField(fieldKey)) return value;
-  const link = normalizeLink(fieldKey, value);
-  if (!link) return value;
-
   const inputType =
     element instanceof HTMLInputElement
       ? (element.getAttribute('type') || element.type || 'text').toLowerCase()
       : element.tagName.toLowerCase();
+
+  if (fieldKey === 'dateOfBirth') {
+    return formatDateForTarget(value, {
+      inputType,
+      name: (element.getAttribute('name') || '').trim(),
+      label: extractLabelText(element),
+      placeholder: (element.getAttribute('placeholder') || '').trim(),
+      pattern: (element.getAttribute('pattern') || '').trim(),
+    });
+  }
+
+  if (!isLinkProfileField(fieldKey)) return value;
+  const link = normalizeLink(fieldKey, value);
+  if (!link) return value;
+
   const maxLength =
     element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
       ? element.maxLength > 0

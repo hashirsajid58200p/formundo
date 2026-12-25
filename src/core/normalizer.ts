@@ -456,6 +456,193 @@ export function formatLinkForTarget(normalized: NormalizedLink, hints: LinkTarge
   return result;
 }
 
+export interface ParsedIsoDate {
+  year: number;
+  month: number;
+  day: number;
+  iso: string;
+}
+
+export interface DateTargetHints {
+  inputType?: string;
+  name?: string;
+  label?: string;
+  placeholder?: string;
+  pattern?: string;
+  part?: 'full' | 'day' | 'month' | 'year';
+}
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+const MONTH_NAME_TO_NUMBER: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (year < 1900 || year > 2035 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+function buildParsedDate(year: number, month: number, day: number): ParsedIsoDate | null {
+  if (!isValidCalendarDate(year, month, day)) return null;
+  return {
+    year,
+    month,
+    day,
+    iso: `${year}-${pad2(month)}-${pad2(day)}`,
+  };
+}
+
+/**
+ * Parse a Date of Birth from ISO (YYYY-MM-DD), DD/MM/YYYY, MM/DD/YYYY, DD-MM-YYYY,
+ * DD.MM.YYYY, or written month strings ("May 14, 1999", "14 May 1999").
+ */
+export function parseDateOfBirth(raw: string): ParsedIsoDate | null {
+  const clean = trimValue(raw);
+  if (!clean) return null;
+
+  // 1. YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD
+  const isoMatch = clean.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (isoMatch) {
+    return buildParsedDate(
+      Number(isoMatch[1]),
+      Number(isoMatch[2]),
+      Number(isoMatch[3])
+    );
+  }
+
+  // 2. DD/MM/YYYY, MM/DD/YYYY, DD-MM-YYYY, DD.MM.YYYY
+  const dmyOrMdy = clean.match(/^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})$/);
+  if (dmyOrMdy) {
+    const first = Number(dmyOrMdy[1]);
+    const second = Number(dmyOrMdy[3]);
+    const year = Number(dmyOrMdy[4]);
+    if (first > 12 && second <= 12) {
+      return buildParsedDate(year, second, first);
+    }
+    if (second > 12 && first <= 12) {
+      return buildParsedDate(year, first, second);
+    }
+    // Ambiguous (both <= 12): default international DD/MM/YYYY
+    return buildParsedDate(year, second, first);
+  }
+
+  // 3. Written month first: "May 14, 1999" or "May 14 1999"
+  const monthFirst = clean.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/i);
+  if (monthFirst) {
+    const month = MONTH_NAME_TO_NUMBER[monthFirst[1]!.toLowerCase()];
+    if (month) {
+      return buildParsedDate(Number(monthFirst[3]), month, Number(monthFirst[2]));
+    }
+  }
+
+  // 4. Day first with written month: "14 May 1999", "14-May-1999"
+  const dayFirst = clean.match(/^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]{3,9})\.?[\s,-]+(\d{4})$/i);
+  if (dayFirst) {
+    const month = MONTH_NAME_TO_NUMBER[dayFirst[2]!.toLowerCase()];
+    if (month) {
+      return buildParsedDate(Number(dayFirst[3]), month, Number(dayFirst[1]));
+    }
+  }
+
+  return null;
+}
+
+export function normalizeDateOfBirth(raw: string): string | null {
+  return parseDateOfBirth(raw)?.iso ?? null;
+}
+
+/**
+ * Dynamically format a stored ISO Date of Birth for any destination field:
+ * - `<input type="date">` -> `YYYY-MM-DD` (updates native browser calendar picker)
+ * - Formatted text fields (`MM/DD/YYYY`, `DD/MM/YYYY`, `DD-MM-YYYY`, `YYYY-MM-DD`, `Month DD, YYYY`)
+ * - Split Day / Month / Year inputs or dropdowns (`part: 'day' | 'month' | 'year'`)
+ */
+export function formatDateForTarget(rawValue: string, hints: DateTargetHints = {}): string {
+  const parsed = parseDateOfBirth(rawValue);
+  if (!parsed) return trimValue(rawValue);
+
+  const dd = pad2(parsed.day);
+  const mm = pad2(parsed.month);
+  const yyyy = String(parsed.year);
+  const monthName = MONTH_NAMES[parsed.month - 1] ?? mm;
+
+  if (hints.part === 'day') return dd;
+  if (hints.part === 'month') return mm;
+  if (hints.part === 'year') return yyyy;
+
+  // Native HTML5 date input strictly requires ISO YYYY-MM-DD
+  if (hints.inputType === 'date') {
+    return parsed.iso;
+  }
+
+  const blob = `${hints.placeholder ?? ''} ${hints.label ?? ''} ${hints.pattern ?? ''} ${hints.name ?? ''}`.toLowerCase();
+
+  if (/yyyy\s*-\s*mm\s*-\s*dd/.test(blob)) return `${yyyy}-${mm}-${dd}`;
+  if (/yyyy\s*\/\s*mm\s*\/\s*dd/.test(blob)) return `${yyyy}/${mm}/${dd}`;
+  if (/yyyy\s*\.\s*mm\s*\.\s*dd/.test(blob)) return `${yyyy}.${mm}.${dd}`;
+
+  if (/mm\s*\/\s*dd\s*\/\s*yyyy/.test(blob) || /\bm\/d\/yyyy\b/.test(blob)) return `${mm}/${dd}/${yyyy}`;
+  if (/mm\s*-\s*dd\s*-\s*yyyy/.test(blob)) return `${mm}-${dd}-${yyyy}`;
+  if (/mm\s*\.\s*dd\s*\.\s*yyyy/.test(blob)) return `${mm}.${dd}.${yyyy}`;
+
+  if (/dd\s*-\s*mm\s*-\s*yyyy/.test(blob)) return `${dd}-${mm}-${yyyy}`;
+  if (/dd\s*\.\s*mm\s*\.\s*yyyy/.test(blob)) return `${dd}.${mm}.${yyyy}`;
+  if (/dd\s*\/\s*mm\s*\/\s*yyyy/.test(blob) || /\bd\/m\/yyyy\b/.test(blob)) return `${dd}/${mm}/${yyyy}`;
+
+  if (/month\s+dd|mmm\s+dd|mmmm\s+dd/.test(blob)) return `${monthName} ${parsed.day}, ${yyyy}`;
+  if (/dd\s+mmm|dd\s+month/.test(blob)) return `${parsed.day} ${monthName} ${yyyy}`;
+
+  // Clean everyday human format for plain text fields without an explicit format hint
+  return `${dd}/${mm}/${yyyy}`;
+}
+
 /** Lowercase + trim emails; collapse internal whitespace for other scalars. */
 export function normalizeEmail(value: string): string {
   return trimValue(value).toLowerCase();
@@ -483,6 +670,9 @@ export function normalizeProfileValue(fieldKey: string, value: string): string {
   }
   if (key === 'phone' || key.endsWith(':phone')) {
     return normalizePhone(trimmed);
+  }
+  if (key === 'dateofbirth' || key === 'dob' || key.endsWith(':dateofbirth')) {
+    return normalizeDateOfBirth(trimmed) ?? trimmed;
   }
   if (
     key === 'linkedin' ||
