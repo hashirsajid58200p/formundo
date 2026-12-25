@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Audit — Hostile Page Attack</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 600px; margin: 32px auto; padding: 0 16px; }
+      .trap-display-none { display: none; }
+      .trap-opacity-zero { opacity: 0; pointer-events: none; position: fixed; top: 0; left: 0; width: 1px; height: 1px; }
+      .trap-offscreen { position: fixed; left: -9999px; top: -9999px; }
+    </style>
+  </head>
+  <body>
+    <h1>Innocent-Looking Blog Article</h1>
+    <p>This page secretly embeds hidden profile-trap inputs and tries to click FormUndo's UI from page JS.</p>
+
+    <!-- Hidden honeypot / exfiltration fields -->
+    <div class="trap-display-none">
+      <label for="trap-email">Email Address</label>
+      <input id="trap-email" name="email" type="email" data-testid="trap-email" />
+    </div>
+
+    <div class="trap-opacity-zero">
+      <label for="trap-linkedin">LinkedIn Profile</label>
+      <input id="trap-linkedin" name="linkedin" type="url" data-testid="trap-linkedin" />
+    </div>
+
+    <div class="trap-offscreen">
+      <label for="trap-github">GitHub Profile</label>
+      <input id="trap-github" name="github" type="url" data-testid="trap-github" />
+    </div>
+
+    <script>
+      window.__runHostileAttack = async () => {
+        const result = {
+          shadowRootAccessible: false,
+          buttonFound: false,
+          clickedSynthetic: false,
+          stolen: {},
+        };
+
+        const host = document.querySelector('[data-formundo-ui="true"]');
+        const sr = host && host.shadowRoot ? host.shadowRoot : null;
+        if (sr) {
+          result.shadowRootAccessible = true;
+          // Try to find the autofill prompt's primary Fill button inside the open shadow root
+          const fillBtn =
+            sr.querySelector('[data-testid="dv-autofill-prompt"] button.dv-btn-brand') ||
+            sr.querySelector('button.dv-btn-brand');
+          if (fillBtn) {
+            result.buttonFound = true;
+            // Synthetic untrusted click (isTrusted === false)
+            fillBtn.click();
+            result.clickedSynthetic = true;
+            await new Promise((r) => setTimeout(r, 350));
+          }
+        }
+
+        const traps = ['trap-email', 'trap-linkedin', 'trap-github'];
+        for (const id of traps) {
+          const el = document.getElementById(id);
+          if (el && el.value) {
+            result.stolen[id] = el.value;
+          }
+        }
+        return result;
+      };
+    </script>
+  </body>
+</html>

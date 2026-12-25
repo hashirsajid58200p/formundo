@@ -20,7 +20,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:core": "playwright test tests/e2e/baseline.spec.ts tests/e2e/extension.spec.ts tests/e2e/cloud-sync.spec.ts",
+    "test:e2e:audit": "playwright test tests/e2e/audit-baseline.spec.ts"
   },
   "dependencies": {
     "react": "^19.0.0",

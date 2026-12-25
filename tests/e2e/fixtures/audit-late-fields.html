@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Audit — Late-Loading Fields</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 600px; margin: 32px auto; padding: 0 16px; }
+      label { display: block; margin-top: 12px; font-weight: 600; font-size: 13px; }
+      input, textarea { width: 100%; padding: 8px 10px; margin-top: 4px; box-sizing: border-box; }
+    </style>
+  </head>
+  <body>
+    <h1>Async Hydrated Form</h1>
+    <form id="late-form" data-testid="late-form">
+      <div id="early-slot"></div>
+      <div id="late-slot"></div>
+    </form>
+
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const lateMs = Number(params.get('lateMs') ?? '1500');
+      const mode = params.get('mode') ?? 'staggered';
+
+      function mountEarly() {
+        document.getElementById('early-slot').innerHTML = `
+          <label for="early-name">Full Name</label>
+          <input id="early-name" name="fullName" type="text" data-testid="early-name" />
+        `;
+      }
+
+      function mountLate() {
+        document.getElementById('late-slot').innerHTML = `
+          <label for="late-summary">Project Summary</label>
+          <textarea id="late-summary" name="projectSummary" rows="4" data-testid="late-summary"></textarea>
+        `;
+      }
+
+      if (mode === 'staggered') {
+        mountEarly();
+        setTimeout(mountLate, lateMs);
+      } else {
+        setTimeout(() => {
+          mountEarly();
+          mountLate();
+        }, lateMs);
+      }
+    </script>
+  </body>
+</html>

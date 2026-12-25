@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Audit — Single LinkedIn Field</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 600px; margin: 32px auto; padding: 0 16px; }
+      label { display: block; margin-top: 12px; font-weight: 600; font-size: 13px; }
+      input { width: 100%; padding: 10px; margin-top: 6px; box-sizing: border-box; }
+    </style>
+  </head>
+  <body>
+    <h1>Quick Referral Link</h1>
+    <form data-testid="single-linkedin-form">
+      <label for="only-linkedin">LinkedIn Profile URL</label>
+      <input
+        id="only-linkedin"
+        name="linkedin"
+        type="url"
+        placeholder="https://www.linkedin.com/in/your-profile"
+        data-testid="only-linkedin"
+      />
+    </form>
+  </body>
+</html>

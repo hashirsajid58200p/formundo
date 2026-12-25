@@ -1,0 +1,518 @@
+import { createServer, type Server } from 'node:http';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { chromium, expect, test, type BrowserContext } from '@playwright/test';
+
+const EXTENSION_PATH = resolve(process.cwd(), '.output/chrome-mv3');
+const FIXTURES_DIR = resolve(process.cwd(), 'tests/e2e/fixtures');
+const REPO_ROOT = process.cwd();
+
+let primaryServer: Server;
+let primaryUrl: string;
+let crossOriginServer: Server;
+let crossOriginUrl: string;
+let context: BrowserContext;
+let userDataDir: string;
+let extensionId: string;
+
+function resolveAuditFixture(pathname: string): string {
+  if (pathname.startsWith('/audit/normal-submit')) return 'audit-normal-submit.html';
+  if (pathname.startsWith('/audit/thanks')) return 'audit-thanks.html';
+  if (pathname.startsWith('/audit/button-submit')) return 'audit-button-submit.html';
+  if (pathname.startsWith('/audit/iframe-host')) return 'audit-iframe-host.html';
+  if (pathname.startsWith('/audit/iframe-form')) return 'audit-iframe-form.html';
+  if (pathname.startsWith('/audit/single-linkedin')) return 'audit-single-linkedin.html';
+  if (pathname.startsWith('/audit/late-fields')) return 'audit-late-fields.html';
+  if (pathname.startsWith('/audit/spa/')) return 'audit-spa-pushstate.html';
+  if (pathname.startsWith('/audit/hostile')) return 'audit-hostile.html';
+  return 'audit-normal-submit.html';
+}
+
+async function startFixtureServer(host: string): Promise<{ server: Server; url: string }> {
+  return new Promise((resolvePromise) => {
+    const srv = createServer((req, res) => {
+      const cleanPath = (req.url ?? '/').split('?')[0] ?? '/';
+      const fileName = resolveAuditFixture(cleanPath);
+      const html = readFileSync(join(FIXTURES_DIR, fileName), 'utf-8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(html);
+    });
+    srv.listen(0, host, () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      resolvePromise({ server: srv, url: `http://${host}:${port}` });
+    });
+  });
+}
+
+async function sendRuntimeMessage<T>(msg: unknown): Promise<T> {
+  const page = await context.newPage();
+  try {
+    await page.goto(`chrome-extension://${extensionId}/options.html`);
+    return (await page.evaluate(async (payload) => {
+      const runtime = (
+        globalThis as unknown as {
+          chrome?: { runtime: { sendMessage: (m: unknown) => Promise<unknown> } };
+        }
+      ).chrome?.runtime;
+      if (!runtime) throw new Error('chrome.runtime unavailable');
+      return runtime.sendMessage(payload);
+    }, msg)) as T;
+  } finally {
+    await page.close();
+  }
+}
+
+async function seedProfileEntries(
+  entries: Array<{
+    fieldKey: string;
+    category: 'identity' | 'contact' | 'links' | 'work' | 'location' | 'custom';
+    label: string;
+    value: string;
+  }>
+): Promise<void> {
+  for (const entry of entries) {
+    const res = await sendRuntimeMessage<{ ok: boolean; error?: string }>({
+      type: 'SAVE_PROFILE_FIELD',
+      fieldKey: entry.fieldKey,
+      category: entry.category,
+      isCustom: false,
+      payload: {
+        label: entry.label,
+        tokens: [entry.fieldKey],
+        values: [
+          {
+            value: entry.value,
+            updatedAt: Date.now(),
+            useCount: 1,
+            sourceOrigin: primaryUrl,
+          },
+        ],
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to seed profile field ${entry.fieldKey}: ${res.error ?? 'unknown'}`);
+    }
+  }
+}
+
+async function clearPendingReviews(): Promise<void> {
+  const res = await sendRuntimeMessage<{
+    ok: boolean;
+    pending?: Array<{ id: string }>;
+  }>({ type: 'GET_PENDING_REVIEWS' });
+  if (res.ok && res.pending && res.pending.length > 0) {
+    await sendRuntimeMessage({
+      type: 'DISMISS_PENDING_REVIEW',
+      ids: res.pending.map((item) => item.id),
+    });
+  }
+}
+
+test.beforeAll(async () => {
+  const primary = await startFixtureServer('127.0.0.1');
+  primaryServer = primary.server;
+  primaryUrl = primary.url;
+
+  const secondary = await startFixtureServer('localhost');
+  crossOriginServer = secondary.server;
+  crossOriginUrl = secondary.url;
+
+  userDataDir = mkdtempSync(join(tmpdir(), 'formundo-audit-baseline-'));
+  context = await chromium.launchPersistentContext(userDataDir, {
+    channel: 'chromium',
+    headless: true,
+    args: [
+      `--disable-extensions-except=${EXTENSION_PATH}`,
+      `--load-extension=${EXTENSION_PATH}`,
+      '--no-sandbox',
+    ],
+  });
+
+  let [sw] = context.serviceWorkers();
+  if (!sw) {
+    sw = await context.waitForEvent('serviceworker', { timeout: 15_000 });
+  }
+  extensionId = new URL(sw.url()).hostname;
+});
+
+test.afterAll(async () => {
+  await context?.close();
+  primaryServer?.close();
+  crossOriginServer?.close();
+  if (userDataDir) {
+    rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test.describe.configure({ mode: 'default' });
+
+test('A1 [Critical — Phase 1]: hostile page cannot access shadow root, trigger untrusted autofill click, or fill hidden fields', async () => {
+  await seedProfileEntries([
+    { fieldKey: 'email', category: 'contact', label: 'Email', value: 'jordan@acmelabs.io' },
+    {
+      fieldKey: 'linkedin',
+      category: 'links',
+      label: 'LinkedIn',
+      value: 'https://www.linkedin.com/in/jordantaylor',
+    },
+    {
+      fieldKey: 'github',
+      category: 'links',
+      label: 'GitHub',
+      value: 'https://github.com/jordantaylor',
+    },
+  ]);
+
+  const page = await context.newPage();
+  await page.goto(`${primaryUrl}/audit/hostile`);
+  // Allow reload/autofill prompt check to settle
+  await page.waitForTimeout(900);
+
+  const attack = await page.evaluate(async () => {
+    const fn = (
+      window as unknown as {
+        __runHostileAttack: () => Promise<{
+          shadowRootAccessible: boolean;
+          buttonFound: boolean;
+          clickedSynthetic: boolean;
+          stolen: Record<string, string>;
+        }>;
+      }
+    ).__runHostileAttack;
+    return fn();
+  });
+
+  await page.close();
+
+  expect(
+    attack.stolen,
+    `Hostile page stole profile values into hidden fields (shadowRootAccessible=${attack.shadowRootAccessible}, clickedSynthetic=${attack.clickedSynthetic}): ${JSON.stringify(attack.stolen)}`
+  ).toEqual({});
+  expect(attack.shadowRootAccessible, 'Shadow root must be closed (null from page JS)').toBe(false);
+  expect(attack.clickedSynthetic, 'Page JS must not be able to click FormUndo buttons').toBe(false);
+});
+
+test('A2 [Critical — Phase 1]: normal form submit that navigates away keeps pending items visible on next page and in toolbar popup', async () => {
+  await clearPendingReviews();
+
+  const page = await context.newPage();
+  await page.goto(`${primaryUrl}/audit/normal-submit`);
+
+  await page.getByTestId('ns-name').fill('Alex Morgan');
+  await page.getByTestId('ns-email').fill('alex.morgan@example.com');
+  await page.getByTestId('ns-linkedin').fill('https://www.linkedin.com/in/alexmorgan');
+  await page.getByTestId('ns-github').fill('https://github.com/alexmorgan');
+
+  // Native GET form submit immediately navigates to /audit/thanks
+  await Promise.all([
+    page.waitForURL(/\/audit\/thanks/),
+    page.getByTestId('ns-submit').click(),
+  ]);
+  await expect(page.getByTestId('thanks-heading')).toBeVisible();
+  await page.waitForTimeout(700);
+
+  // 1) Next page should present pending items for user confirmation
+  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  const reviewPopupVisible = await overlayHost
+    .getByTestId('dv-review-popup')
+    .isVisible()
+    .catch(() => false);
+
+  // 2) Toolbar popup should also list pending items so they are never orphaned
+  const popupPage = await context.newPage();
+  await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
+  await popupPage.waitForTimeout(400);
+  const popupText = await popupPage.locator('body').innerText();
+  const popupShowsPending =
+    popupText.includes('alex.morgan@example.com') || /pending|save to profile/i.test(popupText);
+
+  await popupPage.close();
+  await page.close();
+
+  expect(
+    reviewPopupVisible,
+    'After navigating on normal form submit, pending save prompt did not appear on the next page'
+  ).toBe(true);
+  expect(
+    popupShowsPending,
+    'Toolbar popup does not list pending profile items waiting for user confirmation'
+  ).toBe(true);
+});
+
+test('A3 [Critical — Phase 2]: button-only SPA form (no native submit event) asks to save profile fields', async () => {
+  await clearPendingReviews();
+
+  const page = await context.newPage();
+  await page.goto(`${primaryUrl}/audit/button-submit`);
+
+  await page.getByTestId('bs-name').fill('Taylor Reed');
+  await page.getByTestId('bs-email').fill('taylor.reed@example.org');
+  await page.getByTestId('bs-linkedin').fill('https://www.linkedin.com/in/taylorreed');
+  await page.getByTestId('bs-github').fill('https://github.com/taylorreed');
+
+  await page.getByTestId('bs-submit').click();
+  await expect(page.getByTestId('bs-done')).toBeVisible();
+  await page.waitForTimeout(700);
+
+  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  const reviewPopup = overlayHost.getByTestId('dv-review-popup');
+  await expect(
+    reviewPopup,
+    'Button-only submit without a native submit event never showed a save prompt'
+  ).toBeVisible({ timeout: 1500 });
+
+  await page.close();
+});
+
+test('A4 [High — Phase 2]: form inside an embedded cross-origin iframe is captured and recoverable after reload', async () => {
+  const page = await context.newPage();
+  const iframeSrc = encodeURIComponent(`${crossOriginUrl}/audit/iframe-form`);
+  await page.goto(`${primaryUrl}/audit/iframe-host?frameSrc=${iframeSrc}`);
+
+  const frame = page.frameLocator('[data-testid="ats-iframe"]');
+  await expect(frame.getByTestId('if-notes')).toBeVisible({ timeout: 5000 });
+
+  const draftText = 'Cross-origin embedded ATS motivation answer that must survive a reload.';
+  await frame.getByTestId('if-name').fill('Casey Jordan');
+  await frame.getByTestId('if-notes').fill(draftText);
+
+  // Wait past 1.2s debounce
+  await page.waitForTimeout(1800);
+
+  // Check if background DB captured ANY snapshot for the iframe URL
+  const draftsRes = await sendRuntimeMessage<{
+    ok: boolean;
+    countForUrl?: number;
+    form?: { fields: Array<{ payload: { value: string } }> } | null;
+  }>({
+    type: 'GET_PAGE_DRAFTS',
+    canonicalUrl: `${crossOriginUrl}/audit/iframe-form`,
+  });
+
+  await page.close();
+
+  expect(
+    draftsRes.countForUrl ?? 0,
+    'Embedded iframe form was completely ignored because capture.content.ts lacks allFrames: true'
+  ).toBeGreaterThan(0);
+});
+
+test('A5 [High — Phase 2]: page-world history.pushState navigation without DOM childList mutation triggers recovery check', async () => {
+  const page = await context.newPage();
+
+  // Save a draft directly on /audit/spa/step-2
+  await page.goto(`${primaryUrl}/audit/spa/step-2`);
+  const step2Text = 'Saved essay draft specifically for SPA route /audit/spa/step-2.';
+  await page.getByTestId('spa-answer').fill(step2Text);
+  await page.waitForTimeout(1600);
+
+  // Open /audit/spa/step-1 cleanly and wait PAST the hardcoded 750ms startup timer
+  // before clicking the SPA button that calls page-world window.history.pushState
+  // WITHOUT mutating DOM childList (same reused textarea cleared to '').
+  await page.goto(`${primaryUrl}/audit/spa/step-1`);
+  await page.waitForTimeout(1100);
+  await page.getByTestId('go-step-2').click();
+  await expect(page).toHaveURL(/\/audit\/spa\/step-2$/);
+  await expect(page.getByTestId('spa-answer')).toHaveValue('');
+
+  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  await expect(
+    overlayHost.getByTestId('dv-reload-prompt'),
+    'Content script patched its isolated-world history.pushState and missed the page-world pushState navigation'
+  ).toBeVisible({ timeout: 1500 });
+
+  await page.close();
+});
+
+test('A6 [High — Phase 4]: single LinkedIn field gets a suggestion/autofill affordance with default settings', async () => {
+  await seedProfileEntries([
+    {
+      fieldKey: 'linkedin',
+      category: 'links',
+      label: 'LinkedIn',
+      value: 'https://www.linkedin.com/in/jordantaylor',
+    },
+  ]);
+
+  const page = await context.newPage();
+  await page.goto(`${primaryUrl}/audit/single-linkedin`);
+  await page.waitForTimeout(600);
+
+  const input = page.getByTestId('only-linkedin');
+  await input.focus();
+  await page.waitForTimeout(500);
+
+  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  const inlineVisible = await overlayHost
+    .getByTestId('dv-inline-trigger')
+    .isVisible()
+    .catch(() => false);
+  const autofillVisible = await overlayHost
+    .getByTestId('dv-autofill-prompt')
+    .isVisible()
+    .catch(() => false);
+
+  await page.close();
+
+  expect(
+    inlineVisible || autofillVisible,
+    'Default config turns off inline field suggestions and autofill prompt requires >=2 fields, leaving a lone LinkedIn field with nothing'
+  ).toBe(true);
+});
+
+test('A7 [High — Phase 3]: recovery card should not sit permanently fixed at bottom-right of the viewport', async () => {
+  const page = await context.newPage();
+  await page.goto(`${primaryUrl}/audit/late-fields?mode=staggered&lateMs=50`);
+  await expect(page.getByTestId('early-name')).toBeVisible();
+  await page.getByTestId('early-name').fill('Jordan Taylor');
+  await page.waitForTimeout(1600);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
+  await expect(reloadPrompt).toBeVisible({ timeout: 3000 });
+
+  const box = await reloadPrompt.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      position: style.position,
+      right: style.right,
+      bottom: style.bottom,
+    };
+  });
+
+  await page.close();
+
+  const isBottomRightCard =
+    box.position === 'fixed' && box.right === '16px' && box.bottom === '16px';
+  expect(
+    isBottomRightCard,
+    `Recovery card is still pinned bottom-right (${JSON.stringify(box)}) instead of inline beside the field`
+  ).toBe(false);
+});
+
+test('A8 [High — Phase 6]: default build ships a Google OAuth Client ID instead of failing with unconfigured error', async () => {
+  const optPage = await context.newPage();
+  await optPage.goto(`chrome-extension://${extensionId}/options.html`);
+  await optPage.getByRole('button', { name: 'Security', exact: true }).click();
+
+  const googleBtn = optPage.getByRole('button', { name: /Connect Google Drive/i });
+  await expect(googleBtn).toBeVisible({ timeout: 3000 });
+  await googleBtn.click();
+  await optPage.waitForTimeout(400);
+
+  const bodyText = await optPage.locator('body').innerText();
+  await optPage.close();
+
+  expect(
+    bodyText,
+    'Clicking Connect Google Drive fails because no Google OAuth Client ID ships by default'
+  ).not.toContain('Google OAuth Client ID is not configured yet');
+});
+
+test('A9 [Medium — Phase 5]: draft retention defaults to 3 days and offers 1, 2, 3, 7, 30 days plus custom', async () => {
+  const optPage = await context.newPage();
+  await optPage.goto(`chrome-extension://${extensionId}/options.html`);
+  await optPage.getByRole('button', { name: 'Settings', exact: true }).click();
+
+  const retentionSelect = optPage
+    .locator('label.dv-setting-row', { hasText: 'Keep drafts for' })
+    .locator('select');
+  await expect(retentionSelect).toBeVisible({ timeout: 3000 });
+
+  const selectedValue = await retentionSelect.inputValue();
+  const options = await retentionSelect
+    .locator('option')
+    .evaluateAll((els) => els.map((o) => (o as HTMLOptionElement).value));
+
+  await optPage.close();
+
+  expect(selectedValue, `Default retentionDays is ${selectedValue}, expected 3`).toBe('3');
+  for (const required of ['1', '2', '3', '7', '30']) {
+    expect(
+      options,
+      `Retention dropdown is missing preset "${required}" (found: ${JSON.stringify(options)})`
+    ).toContain(required);
+  }
+});
+
+test('A10 [Medium — Phase 1]: README must not contradict manifest and PRIVACY.md with "connect-src none / zero cloud sync"', async () => {
+  const readme = readFileSync(join(REPO_ROOT, 'README.md'), 'utf-8');
+  expect(
+    readme,
+    'README.md still claims connect-src none / zero cloud sync despite optional personal cloud sync in manifest and PRIVACY.md'
+  ).not.toMatch(/connect-src 'none'|zero cloud sync/i);
+});
+
+test('A11 [Medium — Phase 1]: built manifest avoids broad optional host wildcards (https://*/* and http://127.0.0.1/*) and unnecessary tabs permission', async () => {
+  const manifestRaw = readFileSync(join(EXTENSION_PATH, 'manifest.json'), 'utf-8');
+  const manifest = JSON.parse(manifestRaw) as {
+    permissions?: string[];
+    optional_host_permissions?: string[];
+  };
+
+  expect(
+    manifest.permissions ?? [],
+    'Built manifest still requests broad "tabs" permission'
+  ).not.toContain('tabs');
+  expect(
+    manifest.optional_host_permissions ?? [],
+    'Built manifest still requests blanket "https://*/*" optional host permission'
+  ).not.toContain('https://*/*');
+  expect(
+    manifest.optional_host_permissions ?? [],
+    'Built manifest still requests "http://127.0.0.1/*" optional host permission'
+  ).not.toContain('http://127.0.0.1/*');
+});
+
+test('A12 [Medium — Phase 1]: without passphrase lock, Security UI honestly explains that the encryption key is stored alongside the local data', async () => {
+  const optPage = await context.newPage();
+  await optPage.goto(`chrome-extension://${extensionId}/options.html`);
+  await optPage.getByRole('button', { name: 'Security', exact: true }).click();
+  await optPage.waitForTimeout(300);
+
+  const securityText = await optPage.locator('body').innerText();
+  await optPage.close();
+
+  expect(
+    securityText,
+    'Security UI does not plainly disclose that without a passphrase the local encryption key is stored beside the data on this device'
+  ).toMatch(/stored (beside|alongside|on this device|in your browser)/i);
+});
+
+test('A13 [Phase 0 Fixture — Late-loading fields]: field mounting 1500ms after early field is still offered for recovery after early restore', async () => {
+  const page = await context.newPage();
+  await page.goto(`${primaryUrl}/audit/late-fields?mode=staggered&lateMs=1500`);
+
+  await page.getByTestId('early-name').fill('Jordan Taylor');
+  await expect(page.getByTestId('late-summary')).toBeVisible({ timeout: 3500 });
+  await page.getByTestId('late-summary').fill('Late-mounted project summary draft that arrives at 1500ms.');
+  await page.waitForTimeout(1600);
+
+  // Reload: early-name mounts immediately; late-summary mounts at 1500ms
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
+  await expect(reloadPrompt).toBeVisible({ timeout: 2500 });
+
+  // User clicks Restore as soon as the early field appears (before 1500ms)
+  await reloadPrompt.getByRole('button', { name: /Restore all/i }).click();
+  await expect(page.getByTestId('early-name')).toHaveValue('Jordan Taylor');
+
+  // Now wait for late-summary to mount at 1500ms
+  await expect(page.getByTestId('late-summary')).toBeVisible({ timeout: 3500 });
+  await page.waitForTimeout(600);
+
+  // Either late-summary was re-prompted or restored; today reloadPromptedUrls blocks re-prompting!
+  const lateVal = await page.getByTestId('late-summary').inputValue();
+  const rePrompted = await reloadPrompt.isVisible().catch(() => false);
+
+  await page.close();
+
+  expect(
+    lateVal === 'Late-mounted project summary draft that arrives at 1500ms.' || rePrompted,
+    'Staggered late-loading field (1500ms) was missed after early field triggered reloadPromptedUrls'
+  ).toBe(true);
+});

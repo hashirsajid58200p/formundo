@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Audit — Embedded Iframe Application Form</title>
+    <style>
+      body { font-family: system-ui, sans-serif; padding: 16px; margin: 0; }
+      label { display: block; margin-top: 10px; font-weight: 600; font-size: 13px; }
+      input, textarea { width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; }
+    </style>
+  </head>
+  <body>
+    <h2>Apply for Staff Engineer</h2>
+    <form data-testid="iframe-form">
+      <label for="if-name">Full Name</label>
+      <input id="if-name" name="fullName" type="text" data-testid="if-name" />
+
+      <label for="if-email">Email</label>
+      <input id="if-email" name="email" type="email" data-testid="if-email" />
+
+      <label for="if-linkedin">LinkedIn Profile</label>
+      <input id="if-linkedin" name="linkedin" type="url" data-testid="if-linkedin" />
+
+      <label for="if-notes">Why do you want to join?</label>
+      <textarea id="if-notes" name="motivation" rows="4" data-testid="if-notes"></textarea>
+    </form>
+  </body>
+</html>

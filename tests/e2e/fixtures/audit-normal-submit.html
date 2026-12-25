@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Audit — Normal Form Submit</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 600px; margin: 32px auto; padding: 0 16px; }
+      label { display: block; margin-top: 12px; font-weight: 600; font-size: 13px; }
+      input { width: 100%; padding: 8px 10px; margin-top: 4px; box-sizing: border-box; }
+      button { margin-top: 16px; padding: 10px 18px; }
+    </style>
+  </head>
+  <body>
+    <h1>Standard HTML Form (Full Page Navigation on Submit)</h1>
+    <form method="GET" action="/audit/thanks" data-testid="normal-submit-form">
+      <label for="ns-name">Full Name</label>
+      <input id="ns-name" name="fullName" type="text" data-testid="ns-name" />
+
+      <label for="ns-email">Email Address</label>
+      <input id="ns-email" name="email" type="email" data-testid="ns-email" />
+
+      <label for="ns-linkedin">LinkedIn Profile</label>
+      <input id="ns-linkedin" name="linkedin" type="url" data-testid="ns-linkedin" />
+
+      <label for="ns-github">GitHub URL</label>
+      <input id="ns-github" name="github" type="url" data-testid="ns-github" />
+
+      <button type="submit" data-testid="ns-submit">Submit Application</button>
+    </form>
+  </body>
+</html>

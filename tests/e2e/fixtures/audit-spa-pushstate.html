@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Audit — SPA pushState Navigation (Reused Form DOM)</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 600px; margin: 32px auto; padding: 0 16px; }
+      label { display: block; margin-top: 12px; font-weight: 600; font-size: 13px; }
+      textarea { width: 100%; padding: 8px 10px; margin-top: 4px; box-sizing: border-box; }
+      button { margin-top: 14px; padding: 8px 14px; }
+    </style>
+  </head>
+  <body>
+    <h1 id="step-heading">SPA Route</h1>
+    <form data-testid="spa-reused-form">
+      <label for="spa-answer">Essay Answer</label>
+      <textarea id="spa-answer" name="essayAnswer" rows="5" data-testid="spa-answer"></textarea>
+    </form>
+    <div>
+      <button type="button" id="go-step-1" data-testid="go-step-1">Go to Step 1 (pushState)</button>
+      <button type="button" id="go-step-2" data-testid="go-step-2">Go to Step 2 (pushState)</button>
+    </div>
+
+    <script>
+      // Reuses the EXACT same DOM nodes across routes (no childList mutation),
+      // changing only window.history.pushState and clearing input value like a controlled SPA route.
+      function navigateTo(path) {
+        window.history.pushState({ path }, '', path);
+        document.getElementById('spa-answer').value = '';
+      }
+
+      document.getElementById('go-step-1').addEventListener('click', () => {
+        navigateTo('/audit/spa/step-1');
+      });
+      document.getElementById('go-step-2').addEventListener('click', () => {
+        navigateTo('/audit/spa/step-2');
+      });
+    </script>
+  </body>
+</html>

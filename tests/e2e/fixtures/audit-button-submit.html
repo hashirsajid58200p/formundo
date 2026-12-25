@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Audit — Button-Only Submit (No Form Submit Event)</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 600px; margin: 32px auto; padding: 0 16px; }
+      label { display: block; margin-top: 12px; font-weight: 600; font-size: 13px; }
+      input { width: 100%; padding: 8px 10px; margin-top: 4px; box-sizing: border-box; }
+      button { margin-top: 16px; padding: 10px 18px; }
+    </style>
+  </head>
+  <body>
+    <h1>SPA Form (Button Click Only — No &lt;form&gt; Submit Event)</h1>
+    <div id="spa-form" data-testid="button-only-container">
+      <label for="bs-name">Full Name</label>
+      <input id="bs-name" name="fullName" type="text" data-testid="bs-name" />
+
+      <label for="bs-email">Email</label>
+      <input id="bs-email" name="email" type="email" data-testid="bs-email" />
+
+      <label for="bs-linkedin">LinkedIn URL</label>
+      <input id="bs-linkedin" name="linkedin_url" type="url" data-testid="bs-linkedin" />
+
+      <label for="bs-github">GitHub Profile</label>
+      <input id="bs-github" name="github_url" type="url" data-testid="bs-github" />
+
+      <button type="button" id="bs-submit" data-testid="bs-submit">Submit Application</button>
+    </div>
+
+    <div id="spa-done" data-testid="bs-done" hidden>
+      <h2>Submitted via JS click</h2>
+      <p>No native submit event was fired.</p>
+    </div>
+
+    <script>
+      document.getElementById('bs-submit').addEventListener('click', () => {
+        window.__submittedPayload = {
+          fullName: document.getElementById('bs-name').value,
+          email: document.getElementById('bs-email').value,
+          linkedin: document.getElementById('bs-linkedin').value,
+          github: document.getElementById('bs-github').value,
+        };
+        document.getElementById('spa-form').remove();
+        document.getElementById('spa-done').hidden = false;
+      });
+    </script>
+  </body>
+</html>

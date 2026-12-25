@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Audit — Job Board with Embedded Iframe Form</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; }
+      iframe { width: 100%; height: 420px; border: 1px solid #cbd5e1; border-radius: 8px; }
+    </style>
+  </head>
+  <body>
+    <h1>Careers Portal (Embedded ATS Iframe)</h1>
+    <p>Common pattern on Greenhouse, Lever, and Ashby career pages.</p>
+    <iframe id="ats-frame" data-testid="ats-iframe" title="Application Form"></iframe>
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const frameSrc = params.get('frameSrc') || '/audit/iframe-form';
+      document.getElementById('ats-frame').src = frameSrc;
+    </script>
+  </body>
+</html>
