@@ -5,6 +5,11 @@ import type {
 } from './cloudSyncTypes';
 import { decryptJson, encryptJson, sha256Hex } from './crypto';
 import { normalizeEmail, normalizePhone, normalizeProfileValue } from './normalizer';
+import {
+  DEFAULT_MAX_DRAFT_STORAGE_BYTES,
+  DEFAULT_MAX_SNAPSHOT_CHARS,
+  isDraftExpired,
+} from './retention';
 import type {
   DraftSession,
   EncryptedFieldRecord,
@@ -556,10 +561,18 @@ export class VaultDatabase {
   async saveSnapshot(
     input: SaveSnapshotInput,
     key: CryptoKey,
-    limits?: Pick<VaultConfig, 'maxSnapshotsPerField'>
+    limits?: Partial<Pick<VaultConfig, 'maxSnapshotsPerField' | 'maxSnapshotChars'>>
   ): Promise<FieldSnapshot> {
     const db = await this.open();
-    const contentHash = await sha256Hex(`${input.value}\u0000${input.htmlValue ?? ''}`);
+    const maxChars = Math.max(100, limits?.maxSnapshotChars ?? DEFAULT_MAX_SNAPSHOT_CHARS);
+    const boundedValue =
+      input.value.length > maxChars ? input.value.slice(0, maxChars) : input.value;
+    const boundedHtml =
+      typeof input.htmlValue === 'string' && input.htmlValue.length > maxChars * 2
+        ? input.htmlValue.slice(0, maxChars * 2)
+        : input.htmlValue;
+
+    const contentHash = await sha256Hex(`${boundedValue}\u0000${boundedHtml ?? ''}`);
 
     const existingRecords = await this.getRawByUrlAndField(
       db,
@@ -573,8 +586,8 @@ export class VaultDatabase {
     }
 
     const payload: FieldSnapshotPayload = {
-      value: input.value,
-      htmlValue: input.htmlValue,
+      value: boundedValue,
+      htmlValue: boundedHtml,
       selectionStart: input.selectionStart,
       selectionEnd: input.selectionEnd,
       label: input.fingerprint.label,
@@ -594,8 +607,8 @@ export class VaultDatabase {
       origin: input.fingerprint.origin,
       kind: input.fingerprint.kind,
       reason: input.reason,
-      charCount: input.value.length,
-      wordCount: countWords(input.value),
+      charCount: boundedValue.length,
+      wordCount: countWords(boundedValue),
       contentHash,
       createdAt,
       fingerprintMeta: {
@@ -1010,26 +1023,46 @@ export class VaultDatabase {
   }
 
   async pruneRetention(
-    config: Pick<VaultConfig, 'retentionDays' | 'maxTotalSnapshots'>,
+    config: Pick<VaultConfig, 'retentionDays' | 'maxTotalSnapshots'> & {
+      siteRetentionDays?: Record<string, number>;
+      maxDraftStorageBytes?: number;
+    },
     now: number = Date.now()
   ): Promise<number> {
     const records = await this.getRawRecords();
-    const cutoff = now - config.retentionDays * 24 * 60 * 60 * 1000;
     const deleteIds = new Set<string>();
 
     const surviving: EncryptedFieldRecord[] = [];
     for (const rec of records) {
-      if (rec.createdAt < cutoff) {
+      if (isDraftExpired(rec.createdAt, rec.origin, config, now)) {
         deleteIds.add(rec.id);
       } else {
         surviving.push(rec);
       }
     }
 
+    // Surviving records are already sorted newest-first by createdAt.
     if (surviving.length > config.maxTotalSnapshots) {
       const overflow = surviving.slice(config.maxTotalSnapshots);
       for (const rec of overflow) {
         deleteIds.add(rec.id);
+      }
+    }
+
+    // Enforce sensible total encrypted draft byte limit (oldest drafts dropped first; Profile untouched).
+    const maxBytes = config.maxDraftStorageBytes ?? DEFAULT_MAX_DRAFT_STORAGE_BYTES;
+    if (maxBytes > 0) {
+      let runningBytes = 0;
+      let keptCount = 0;
+      for (const rec of surviving) {
+        if (deleteIds.has(rec.id)) continue;
+        const recBytes = rec.encrypted.ciphertext.length + 256;
+        if (keptCount > 0 && runningBytes + recBytes > maxBytes) {
+          deleteIds.add(rec.id);
+        } else {
+          runningBytes += recBytes;
+          keptCount += 1;
+        }
       }
     }
 

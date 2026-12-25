@@ -2,6 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { computeWordDiff, formatBytes, formatRelativeTime } from '@/core/diff';
 import { sendBackgroundMessage, type BackgroundResponse } from '@/core/messages';
 import { normalizeProfileValue } from '@/core/normalizer';
+import {
+  MAX_RETENTION_DAYS,
+  MIN_RETENTION_DAYS,
+  RETENTION_PRESET_DAYS,
+  clampRetentionDays,
+  computeDraftExpiresAt,
+  extractHostname,
+  formatExpiryCountdown,
+  hasSiteRetentionOverride,
+} from '@/core/retention';
 import { CANONICAL_FIELD_DEFINITIONS, tokenizeSignal } from '@/core/semanticClassifier';
 import type {
   DraftSession,
@@ -110,6 +120,10 @@ export function OptionsApp(): React.ReactElement {
 
   const [newDomain, setNewDomain] = useState('');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [customRetentionMode, setCustomRetentionMode] = useState(false);
+  const [customRetentionInput, setCustomRetentionInput] = useState('3');
+  const [siteRetentionDomain, setSiteRetentionDomain] = useState('');
+  const [siteRetentionDaysInput, setSiteRetentionDaysInput] = useState('7');
 
   const [profileFields, setProfileFields] = useState<ProfileFieldEntry[]>([]);
   const [pendingReviews, setPendingReviews] = useState<PendingReviewEntry[]>([]);
@@ -148,6 +162,11 @@ export function OptionsApp(): React.ReactElement {
       setConfig(cfgRes.config);
       setLockState(cfgRes.lockState);
       setStats(cfgRes.stats);
+      const isPreset = (RETENTION_PRESET_DAYS as readonly number[]).includes(
+        cfgRes.config.retentionDays
+      );
+      setCustomRetentionMode(!isPreset);
+      setCustomRetentionInput(String(cfgRes.config.retentionDays));
     }
 
     const [listRes, profileRes, profilesRes, pendingRes] = await Promise.all([
@@ -601,8 +620,44 @@ export function OptionsApp(): React.ReactElement {
     });
     if (res.ok) {
       setConfig(res.config);
+      if (patch.retentionDays !== undefined || patch.siteRetentionDays !== undefined) {
+        await loadVaultOverview();
+      }
       flashNotice('Saved');
     }
+  };
+
+  const handleSaveCustomRetention = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number(customRetentionInput);
+    if (!Number.isFinite(parsed) || parsed < MIN_RETENTION_DAYS) return;
+    const clamped = clampRetentionDays(parsed);
+    setCustomRetentionInput(String(clamped));
+    await handlePatchConfig({ retentionDays: clamped });
+  };
+
+  const handleAddSiteRetention = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!config) return;
+    const host = extractHostname(siteRetentionDomain);
+    const parsed = Number(siteRetentionDaysInput);
+    if (!host || !Number.isFinite(parsed) || parsed < MIN_RETENTION_DAYS) return;
+    const clamped = clampRetentionDays(parsed);
+    const nextMap = {
+      ...(config.siteRetentionDays ?? {}),
+      [host]: clamped,
+    };
+    setSiteRetentionDomain('');
+    await handlePatchConfig({ siteRetentionDays: nextMap });
+    flashNotice(`Drafts on ${host} kept for ${clamped} ${clamped === 1 ? 'day' : 'days'}`);
+  };
+
+  const handleRemoveSiteRetention = async (domain: string) => {
+    if (!config) return;
+    const nextMap = { ...(config.siteRetentionDays ?? {}) };
+    delete nextMap[domain];
+    await handlePatchConfig({ siteRetentionDays: nextMap });
+    flashNotice(`Removed retention override for ${domain}`);
   };
 
   const handleAddBlockedDomain = async (e: React.FormEvent) => {
@@ -1131,6 +1186,21 @@ export function OptionsApp(): React.ReactElement {
                                             <span>{formatRelativeTime(session.lastUpdatedAt)}</span>
                                           )}
                                         </div>
+                                        {config ? (
+                                          <div
+                                            className="dv-muted-note"
+                                            data-testid="dv-draft-expiry"
+                                            style={{ fontSize: 11, marginTop: 2 }}
+                                          >
+                                            {formatExpiryCountdown(
+                                              computeDraftExpiresAt(
+                                                session.lastUpdatedAt,
+                                                session.origin,
+                                                config
+                                              )
+                                            )}
+                                          </div>
+                                        ) : null}
                                       </button>
                                     );
                                   })}
@@ -1153,6 +1223,26 @@ export function OptionsApp(): React.ReactElement {
                                 >
                                   {pageForm.canonicalUrl}
                                 </div>
+                                {config ? (
+                                  <div
+                                    className="dv-muted-note"
+                                    data-testid="dv-draft-detail-expiry"
+                                    style={{ marginTop: 4 }}
+                                  >
+                                    {(() => {
+                                      const expiresAt = computeDraftExpiresAt(
+                                        pageForm.updatedAt,
+                                        pageForm.origin,
+                                        config
+                                      );
+                                      const isOverride = hasSiteRetentionOverride(
+                                        pageForm.origin,
+                                        config.siteRetentionDays
+                                      );
+                                      return `${formatExpiryCountdown(expiresAt)} (${new Date(expiresAt).toLocaleDateString()}${isOverride ? ' · site rule' : ''})`;
+                                    })()}
+                                  </div>
+                                ) : null}
                               </div>
                               <button
                                 type="button"
@@ -2071,17 +2161,60 @@ export function OptionsApp(): React.ReactElement {
                       <span className="dv-switch-label">Keep drafts for</span>
                       <select
                         className="dv-input dv-setting-select"
-                        value={config.retentionDays}
-                        onChange={(e) =>
-                          void handlePatchConfig({ retentionDays: Number(e.target.value) })
+                        value={
+                          customRetentionMode ||
+                          !(RETENTION_PRESET_DAYS as readonly number[]).includes(
+                            config.retentionDays
+                          )
+                            ? 'custom'
+                            : String(config.retentionDays)
                         }
+                        onChange={(e) => {
+                          if (e.target.value === 'custom') {
+                            setCustomRetentionMode(true);
+                            setCustomRetentionInput(String(config.retentionDays));
+                          } else {
+                            setCustomRetentionMode(false);
+                            const days = Number(e.target.value);
+                            setCustomRetentionInput(String(days));
+                            void handlePatchConfig({ retentionDays: days });
+                          }
+                        }}
                       >
-                        <option value={7}>7 days</option>
-                        <option value={14}>14 days</option>
-                        <option value={30}>30 days</option>
-                        <option value={90}>90 days</option>
+                        <option value="1">1 day</option>
+                        <option value="2">2 days</option>
+                        <option value="3">3 days (default)</option>
+                        <option value="7">7 days</option>
+                        <option value="30">30 days</option>
+                        <option value="custom">Custom…</option>
                       </select>
                     </label>
+                    {customRetentionMode ? (
+                      <form
+                        onSubmit={handleSaveCustomRetention}
+                        className="dv-inline-form"
+                        style={{ marginTop: 6, marginBottom: 8 }}
+                      >
+                        <input
+                          type="number"
+                          className="dv-input"
+                          data-testid="dv-custom-retention-days"
+                          min={MIN_RETENTION_DAYS}
+                          max={MAX_RETENTION_DAYS}
+                          value={customRetentionInput}
+                          onChange={(e) => setCustomRetentionInput(e.target.value)}
+                          aria-label="Custom retention days"
+                        />
+                        <span className="dv-muted-note">days</span>
+                        <button
+                          type="submit"
+                          className="dv-btn dv-btn-primary dv-btn-sm"
+                          data-testid="dv-custom-retention-save"
+                        >
+                          Save
+                        </button>
+                      </form>
+                    ) : null}
                     <label className="dv-setting-row">
                       <span className="dv-switch-label">Versions per field</span>
                       <select
@@ -2096,6 +2229,73 @@ export function OptionsApp(): React.ReactElement {
                         <option value={80}>80</option>
                       </select>
                     </label>
+                    <p className="dv-muted-note" style={{ marginTop: 8 }}>
+                      Draft limits: {Math.round(config.maxSnapshotChars / 1000)}k chars/field ·{' '}
+                      {config.maxTotalSnapshots.toLocaleString()} snapshots ·{' '}
+                      {Math.round(config.maxDraftStorageBytes / (1024 * 1024))} MB cap. Expired
+                      drafts delete automatically; Profile entries never expire.
+                    </p>
+                  </div>
+
+                  <div className="dv-divider-top" data-testid="dv-site-retention-section">
+                    <div className="dv-panel-head" style={{ marginBottom: 6 }}>
+                      <h4 style={{ margin: 0, fontSize: 13 }}>Per-site draft retention</h4>
+                    </div>
+                    <form
+                      onSubmit={handleAddSiteRetention}
+                      className="dv-inline-form"
+                      style={{ marginBottom: 8 }}
+                    >
+                      <input
+                        type="text"
+                        className="dv-input"
+                        data-testid="dv-site-retention-domain"
+                        placeholder="jobs.example.com"
+                        value={siteRetentionDomain}
+                        onChange={(e) => setSiteRetentionDomain(e.target.value)}
+                        aria-label="Site domain for retention override"
+                      />
+                      <input
+                        type="number"
+                        className="dv-input"
+                        data-testid="dv-site-retention-days"
+                        min={MIN_RETENTION_DAYS}
+                        max={MAX_RETENTION_DAYS}
+                        value={siteRetentionDaysInput}
+                        onChange={(e) => setSiteRetentionDaysInput(e.target.value)}
+                        aria-label="Site retention days"
+                        style={{ width: 76, flex: 'none' }}
+                      />
+                      <button
+                        type="submit"
+                        className="dv-btn dv-btn-primary dv-btn-sm"
+                        data-testid="dv-site-retention-submit"
+                        disabled={!siteRetentionDomain.trim()}
+                      >
+                        Set
+                      </button>
+                    </form>
+                    <div className="dv-chip-list">
+                      {Object.entries(config.siteRetentionDays ?? {}).length === 0 ? (
+                        <span className="dv-muted-note">No per-site overrides</span>
+                      ) : (
+                        Object.entries(config.siteRetentionDays ?? {}).map(([domain, days]) => (
+                          <span key={domain} className="dv-domain-chip">
+                            <span>
+                              {domain} · {days} {days === 1 ? 'day' : 'days'}
+                            </span>
+                            <button
+                              type="button"
+                              className="dv-chip-remove"
+                              aria-label={`Remove retention override for ${domain}`}
+                              onClick={() => void handleRemoveSiteRetention(domain)}
+                            >
+                              <CloseIcon size={12} />
+                            </button>
+                          </span>
+                        ))
+                      )}
+                    </div>
                   </div>
 
                   <div className="dv-divider-top">

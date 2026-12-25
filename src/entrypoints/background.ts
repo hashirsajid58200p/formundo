@@ -36,6 +36,27 @@ const RETENTION_ALARM = 'formundo-retention-gc';
 const CLOUD_SYNC_ALARM = 'formundo-cloud-sync';
 const CLOUD_SYNC_DEBOUNCE_ALARM = 'formundo-cloud-sync-debounce';
 
+let lastAutoPruneAt = 0;
+const AUTO_PRUNE_THROTTLE_MS = 60_000;
+
+async function pruneExpiredDrafts(force = false): Promise<number> {
+  const now = Date.now();
+  if (!force && now - lastAutoPruneAt < AUTO_PRUNE_THROTTLE_MS) {
+    return 0;
+  }
+  lastAutoPruneAt = now;
+  const config = await getVaultConfig();
+  return vaultDb.pruneRetention(
+    {
+      retentionDays: config.retentionDays,
+      siteRetentionDays: config.siteRetentionDays,
+      maxTotalSnapshots: config.maxTotalSnapshots,
+      maxDraftStorageBytes: config.maxDraftStorageBytes,
+    },
+    now
+  );
+}
+
 const CLOUD_MUTATING_TYPES = new Set<BackgroundRequest['type']>([
   'SAVE_SNAPSHOT',
   'DELETE_SNAPSHOT',
@@ -130,7 +151,9 @@ async function handleMessage(
 
         await vaultDb.saveSnapshot(request.payload, key, {
           maxSnapshotsPerField: config.maxSnapshotsPerField,
+          maxSnapshotChars: config.maxSnapshotChars,
         });
+        await pruneExpiredDrafts(false);
 
         const countForUrl = await vaultDb.getSnapshotCountForUrl(
           request.payload.fingerprint.canonicalUrl
@@ -144,6 +167,7 @@ async function handleMessage(
       }
 
       case 'GET_PAGE_DRAFTS': {
+        await pruneExpiredDrafts(false);
         const countForUrl = await vaultDb.getSnapshotCountForUrl(request.canonicalUrl);
         const key = await getActiveVaultKey();
         if (!key) {
@@ -170,6 +194,7 @@ async function handleMessage(
       }
 
       case 'LIST_SESSIONS': {
+        await pruneExpiredDrafts(false);
         const stats = await vaultDb.getVaultStats();
         const key = await getActiveVaultKey();
         if (!key) {
@@ -180,6 +205,7 @@ async function handleMessage(
       }
 
       case 'SEARCH_SNAPSHOTS': {
+        await pruneExpiredDrafts(false);
         const key = await getActiveVaultKey();
         if (!key) {
           return { ok: true, locked: true, snapshots: [] };
@@ -214,6 +240,14 @@ async function handleMessage(
 
       case 'UPDATE_CONFIG': {
         const config = await updateVaultConfig(request.patch);
+        if (
+          request.patch.retentionDays !== undefined ||
+          request.patch.siteRetentionDays !== undefined ||
+          request.patch.maxTotalSnapshots !== undefined ||
+          request.patch.maxDraftStorageBytes !== undefined
+        ) {
+          await pruneExpiredDrafts(true);
+        }
         return { ok: true, config };
       }
 
@@ -288,6 +322,7 @@ async function handleMessage(
           pendingReviewCount: pendingReviews.length,
           config: {
             retentionDays: config.retentionDays,
+            siteRetentionDays: config.siteRetentionDays,
             exclusions: config.exclusions,
           },
           records,
@@ -319,6 +354,9 @@ async function handleMessage(
           const patch: Parameters<typeof updateVaultConfig>[0] = {};
           if (typeof payload.config.retentionDays === 'number') {
             patch.retentionDays = payload.config.retentionDays;
+          }
+          if (payload.config.siteRetentionDays) {
+            patch.siteRetentionDays = payload.config.siteRetentionDays;
           }
           if (payload.config.exclusions) {
             patch.exclusions = payload.config.exclusions;
@@ -599,7 +637,7 @@ export default defineBackground(() => {
 
     await browser.alarms.create(RETENTION_ALARM, {
       delayInMinutes: 1,
-      periodInMinutes: 360,
+      periodInMinutes: 60,
     });
     await browser.alarms.create(CLOUD_SYNC_ALARM, {
       delayInMinutes: 5,
@@ -607,13 +645,13 @@ export default defineBackground(() => {
     });
   });
 
+  browser.runtime.onStartup?.addListener(() => {
+    void pruneExpiredDrafts(true);
+  });
+
   browser.alarms.onAlarm.addListener(async (alarm) => {
     if (alarm.name === RETENTION_ALARM) {
-      const config = await getVaultConfig();
-      await vaultDb.pruneRetention({
-        retentionDays: config.retentionDays,
-        maxTotalSnapshots: config.maxTotalSnapshots,
-      });
+      await pruneExpiredDrafts(true);
       return;
     }
     if (alarm.name === CLOUD_SYNC_ALARM || alarm.name === CLOUD_SYNC_DEBOUNCE_ALARM) {

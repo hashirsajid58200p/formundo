@@ -107,8 +107,11 @@ export interface VaultConfig {
   enableProfileAutofill: boolean;
   debounceMs: number;
   retentionDays: number;
+  siteRetentionDays: Record<string, number>;
   maxSnapshotsPerField: number;
   maxTotalSnapshots: number;
+  maxSnapshotChars: number;
+  maxDraftStorageBytes: number;
   wipeGuardMinChars: number;
   wipeGuardDropRatio: number;
   exclusions: ExclusionRules;
@@ -327,6 +330,7 @@ export interface VaultBackupV3 {
   pendingReviewCount: number;
   config: {
     retentionDays: number;
+    siteRetentionDays?: Record<string, number>;
     exclusions: ExclusionRules;
   };
   records: EncryptedFieldRecord[];
@@ -348,6 +352,7 @@ export interface VaultBackupImportPayload {
   verifier?: EncryptedPayload;
   config?: {
     retentionDays?: number;
+    siteRetentionDays?: Record<string, number>;
     exclusions?: ExclusionRules;
   };
   records: EncryptedFieldRecord[];

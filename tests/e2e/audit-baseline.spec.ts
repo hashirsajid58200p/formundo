@@ -816,3 +816,49 @@ test('A16 [Phase 4 Exit Check]: save only ticked items, merge profiles, and dele
   await expect(optPage.getByText('No fields in this profile yet')).toBeVisible({ timeout: 3000 });
   await optPage.close();
 });
+
+test('A17 [Phase 5]: custom draft retention, per-site override, and draft expiry display work in Options', async () => {
+  // Capture a draft on primaryUrl so Drafts tab has a real entry
+  const formPage = await context.newPage();
+  await formPage.goto(`${primaryUrl}/audit/button-submit?inplace=1`);
+  await formPage.getByTestId('bs-email').fill('expiry-check@acmelabs.io');
+  await formPage.waitForTimeout(1400);
+  await formPage.close();
+
+  const optPage = await context.newPage();
+  await optPage.goto(`chrome-extension://${extensionId}/options.html`);
+
+  // 1) Drafts tab shows when the draft expires (default 3 days)
+  await expect(optPage.getByTestId('dv-draft-expiry').first()).toBeVisible({ timeout: 3000 });
+  await expect(optPage.getByTestId('dv-draft-expiry').first()).toContainText(/Expires in 3 days/i);
+
+  // 2) Settings tab: set custom global retention (5 days) and a per-site override for 127.0.0.1 (14 days)
+  await optPage.getByRole('button', { name: 'Settings', exact: true }).click();
+  const retentionSelect = optPage
+    .locator('label.dv-setting-row', { hasText: 'Keep drafts for' })
+    .locator('select');
+  await retentionSelect.selectOption('custom');
+  await optPage.getByTestId('dv-custom-retention-days').fill('5');
+  await optPage.getByTestId('dv-custom-retention-save').click();
+
+  await optPage.getByTestId('dv-site-retention-domain').fill('127.0.0.1');
+  await optPage.getByTestId('dv-site-retention-days').fill('14');
+  await optPage.getByTestId('dv-site-retention-submit').click();
+  await expect(optPage.getByTestId('dv-site-retention-section')).toContainText('127.0.0.1');
+  await expect(optPage.getByTestId('dv-site-retention-section')).toContainText('14 days');
+
+  // Reload Options -> both custom retention and per-site override persist, and Drafts expiry updates to 14 days!
+  await optPage.reload();
+  await expect(optPage.getByTestId('dv-draft-expiry').first()).toContainText(/Expires in 14 days/i, {
+    timeout: 3000,
+  });
+
+  // Reset back to default 3 days and remove override so later tests stay clean
+  await optPage.getByRole('button', { name: 'Settings', exact: true }).click();
+  await optPage.getByLabel('Remove retention override for 127.0.0.1').click();
+  await optPage
+    .locator('label.dv-setting-row', { hasText: 'Keep drafts for' })
+    .locator('select')
+    .selectOption('3');
+  await optPage.close();
+});

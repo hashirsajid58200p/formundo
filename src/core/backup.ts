@@ -113,10 +113,20 @@ function parseConfig(raw: unknown): VaultBackupImportPayload['config'] | undefin
   if (!isObject(raw)) return undefined;
   const config: {
     retentionDays?: number;
+    siteRetentionDays?: Record<string, number>;
     exclusions?: ExclusionRules;
   } = {};
   if (typeof raw.retentionDays === 'number' && Number.isFinite(raw.retentionDays)) {
     config.retentionDays = raw.retentionDays;
+  }
+  if (isObject(raw.siteRetentionDays)) {
+    const siteMap: Record<string, number> = {};
+    for (const [k, v] of Object.entries(raw.siteRetentionDays)) {
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        siteMap[k] = v;
+      }
+    }
+    config.siteRetentionDays = siteMap;
   }
   if (isObject(raw.exclusions)) {
     config.exclusions = raw.exclusions as unknown as ExclusionRules;

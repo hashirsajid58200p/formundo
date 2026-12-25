@@ -9,6 +9,12 @@ import {
   importKeyFromJwk,
   verifyPassphraseKey,
 } from './crypto';
+import {
+  DEFAULT_MAX_DRAFT_STORAGE_BYTES,
+  DEFAULT_MAX_SNAPSHOT_CHARS,
+  DEFAULT_RETENTION_DAYS,
+  clampRetentionDays,
+} from './retention';
 import type { VaultDatabase } from './db';
 import type { EncryptedPayload, VaultConfig, VaultKeyMetadata, VaultLockState } from './types';
 
@@ -27,9 +33,12 @@ export const DEFAULT_VAULT_CONFIG: VaultConfig = {
   autoLearnProfile: true,
   enableProfileAutofill: true,
   debounceMs: 1200,
-  retentionDays: 30,
+  retentionDays: DEFAULT_RETENTION_DAYS,
+  siteRetentionDays: {},
   maxSnapshotsPerField: 40,
   maxTotalSnapshots: 5000,
+  maxSnapshotChars: DEFAULT_MAX_SNAPSHOT_CHARS,
+  maxDraftStorageBytes: DEFAULT_MAX_DRAFT_STORAGE_BYTES,
   wipeGuardMinChars: 80,
   wipeGuardDropRatio: 0.35,
   exclusions: {
@@ -104,6 +113,17 @@ export function normalizeDomain(input: string): string {
   }
 }
 
+function sanitizeSiteRetentionMap(raw?: Record<string, number>): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [domain, days] of Object.entries(raw)) {
+    const clean = normalizeDomain(domain);
+    if (!clean || typeof days !== 'number' || !Number.isFinite(days)) continue;
+    out[clean] = clampRetentionDays(days);
+  }
+  return out;
+}
+
 export async function getVaultConfig(): Promise<VaultConfig> {
   const local = getExtensionStorage('local');
   const result = await local.get(CONFIG_KEY);
@@ -113,6 +133,8 @@ export async function getVaultConfig(): Promise<VaultConfig> {
   const merged: VaultConfig = {
     ...DEFAULT_VAULT_CONFIG,
     ...stored,
+    retentionDays: clampRetentionDays(stored.retentionDays ?? DEFAULT_VAULT_CONFIG.retentionDays),
+    siteRetentionDays: sanitizeSiteRetentionMap(stored.siteRetentionDays),
     exclusions: {
       ...DEFAULT_VAULT_CONFIG.exclusions,
       ...(stored.exclusions ?? {}),
@@ -135,6 +157,11 @@ export async function updateVaultConfig(patch: Partial<VaultConfig>): Promise<Va
   const next: VaultConfig = {
     ...current,
     ...patch,
+    retentionDays: clampRetentionDays(patch.retentionDays ?? current.retentionDays),
+    siteRetentionDays:
+      patch.siteRetentionDays !== undefined
+        ? sanitizeSiteRetentionMap(patch.siteRetentionDays)
+        : current.siteRetentionDays,
     exclusions: {
       ...current.exclusions,
       ...(patch.exclusions ?? {}),
