@@ -1,12 +1,18 @@
 import { fingerprintElement, resolveEditableRoot } from '../core/fingerprint';
 import { checkSensitiveField, isAriaCombobox } from '../core/sensitiveGuard';
-import type { SaveSnapshotInput, SnapshotReason, VaultConfig } from '../core/types';
+import type { FieldFingerprint, SaveSnapshotInput, SnapshotReason, VaultConfig } from '../core/types';
 
 /** Cap continuous typing so a long uninterrupted session still snapshots (~Phase 7). */
 const MAX_WAIT_MS = 2000;
 
 const COMBOBOX_PLACEHOLDER_RE =
   /^(select|choose|pick|please\s+select|work\s+authorization)(\b|[.…])/i;
+
+const SUBMIT_VERB_RE =
+  /^(submit|apply|send|save|continue|next|finish|complete|register|sign\s*up|create\s*account|confirm|post|publish|request|book|place\s*order|send\s*message|submit\s*application)(\b|\s|$)/i;
+
+const NON_SUBMIT_VERB_RE =
+  /^(cancel|back|previous|prev|reset|clear|close|dismiss|delete|remove|discard|search|filter|toggle|show|hide|expand|collapse|copy|edit|undo|redo)(\b|\s|$)/i;
 
 export interface ExtractedValue {
   value: string;
@@ -19,6 +25,9 @@ interface TrackedFieldState {
   lastKnownValue: string;
   lastKnownHtml?: string;
   lastSavedValue: string;
+  lastFingerprint: FieldFingerprint | null;
+  lastFullUrl: string;
+  lastPageTitle: string;
   timerId: ReturnType<typeof setTimeout> | null;
   maxWaitTimerId: ReturnType<typeof setTimeout> | null;
   pending: boolean;
@@ -78,17 +87,45 @@ export function extractElementValue(element: Element): ExtractedValue {
   return { value: '' };
 }
 
-function isSubmitControl(el: Element | null): boolean {
+function isNativeSubmitControl(el: Element | null): boolean {
   if (!el || !(el instanceof HTMLElement)) return false;
   if (el instanceof HTMLButtonElement) {
-    const type = (el.getAttribute('type') || el.type || 'submit').toLowerCase();
-    return type === 'submit';
+    const typeAttr = el.getAttribute('type');
+    if (typeAttr) return typeAttr.toLowerCase() === 'submit';
+    return Boolean(el.closest('form'));
   }
   if (el instanceof HTMLInputElement) {
     const type = (el.getAttribute('type') || el.type || '').toLowerCase();
     return type === 'submit' || type === 'image';
   }
   return el.getAttribute('type')?.toLowerCase() === 'submit';
+}
+
+export function isSubmitLikeButton(el: Element | null): boolean {
+  if (!el || !(el instanceof HTMLElement)) return false;
+  if (el.closest('[data-formundo-ui="true"]')) return false;
+  if (isNativeSubmitControl(el)) return true;
+
+  const tag = el.tagName.toLowerCase();
+  const role = (el.getAttribute('role') || '').toLowerCase();
+  const isButtonLike =
+    tag === 'button' ||
+    (tag === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'button') ||
+    role === 'button';
+
+  if (!isButtonLike) return false;
+
+  const text = (
+    el.getAttribute('aria-label') ||
+    (el instanceof HTMLInputElement ? el.value : el.innerText || el.textContent) ||
+    ''
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!text || text.length > 60) return false;
+  if (NON_SUBMIT_VERB_RE.test(text)) return false;
+  return SUBMIT_VERB_RE.test(text);
 }
 
 function findComboboxForOption(option: Element, doc: Document): Element | null {
@@ -154,8 +191,10 @@ export class FormTracker {
     this.win.addEventListener('focusin', this.handleFocusIn, true);
     this.win.addEventListener('click', this.handleClick, true);
     this.win.addEventListener('submit', this.handleSubmit, true);
+    this.win.addEventListener('beforeunload', this.handleBeforeUnload, true);
     this.win.addEventListener('pagehide', this.handlePageHide, true);
     this.doc.addEventListener('visibilitychange', this.handleVisibilityChange, true);
+    this.doc.addEventListener('freeze', this.handlePageHide, true);
   }
 
   destroy(): void {
@@ -166,8 +205,10 @@ export class FormTracker {
     this.win.removeEventListener('focusin', this.handleFocusIn, true);
     this.win.removeEventListener('click', this.handleClick, true);
     this.win.removeEventListener('submit', this.handleSubmit, true);
+    this.win.removeEventListener('beforeunload', this.handleBeforeUnload, true);
     this.win.removeEventListener('pagehide', this.handlePageHide, true);
     this.doc.removeEventListener('visibilitychange', this.handleVisibilityChange, true);
+    this.doc.removeEventListener('freeze', this.handlePageHide, true);
 
     for (const el of this.dirtyElements) {
       const state = this.stateByElement.get(el);
@@ -191,6 +232,9 @@ export class FormTracker {
         lastKnownValue: initial.value,
         lastKnownHtml: initial.htmlValue,
         lastSavedValue: '',
+        lastFingerprint: null,
+        lastFullUrl: this.win.location?.href ?? 'https://localhost/',
+        lastPageTitle: this.doc.title || '',
         timerId: null,
         maxWaitTimerId: null,
         pending: false,
@@ -260,9 +304,9 @@ export class FormTracker {
       }
     }
 
-    // Pre-submit flush on submit button click (capture runs before page clear handlers).
+    // Pre-submit flush on submit or submit-like button click (capture runs before page clear handlers).
     for (const node of nodes) {
-      if (node instanceof Element && isSubmitControl(node)) {
+      if (node instanceof Element && isSubmitLikeButton(node)) {
         void this.flushAll('manual');
         break;
       }
@@ -272,6 +316,10 @@ export class FormTracker {
   private handleSubmit = (): void => {
     if (!this.config.enabled || this.suppressed) return;
     void this.flushAll('manual');
+  };
+
+  private handleBeforeUnload = (): void => {
+    void this.flushAll('pagehide');
   };
 
   private handlePageHide = (): void => {
@@ -356,6 +404,11 @@ export class FormTracker {
 
     state.lastKnownValue = nextValue;
     state.lastKnownHtml = extracted.htmlValue;
+    state.lastFullUrl = this.win.location?.href ?? 'https://localhost/';
+    state.lastPageTitle = this.doc.title || '';
+    if (nextValue.trim()) {
+      state.lastFingerprint = fingerprintElement(element, this.doc, state.lastFullUrl);
+    }
 
     if (!nextValue.trim()) {
       this.clearTimers(state);
@@ -402,9 +455,34 @@ export class FormTracker {
     }
   }
 
-  private async emitSnapshot(element: Element, reason: SnapshotReason): Promise<void> {
+  private async emitSnapshot(
+    element: Element,
+    reason: SnapshotReason,
+    allowDetached = false
+  ): Promise<void> {
     if (!this.config.enabled) return;
-    if (!element.isConnected) return;
+
+    const state = this.getOrCreateState(element);
+
+    if (!element.isConnected) {
+      if (!allowDetached || !state.lastFingerprint || !state.lastKnownValue.trim()) return;
+      const check = checkSensitiveField(element, this.config.exclusions, state.lastKnownValue);
+      if (check.blocked) return;
+      if ((reason === 'autosave' || reason === 'manual') && state.lastSavedValue === state.lastKnownValue) {
+        return;
+      }
+      state.lastSavedValue = state.lastKnownValue;
+      await this.onSave({
+        fingerprint: state.lastFingerprint,
+        value: state.lastKnownValue,
+        htmlValue: state.lastKnownHtml,
+        pageTitle: state.lastPageTitle || state.lastFingerprint.canonicalUrl,
+        fullUrl: state.lastFullUrl,
+        reason,
+        createdAt: Date.now(),
+      });
+      return;
+    }
 
     const extracted = extractElementValue(element);
     if (!extracted.value.trim()) return;
@@ -412,20 +490,32 @@ export class FormTracker {
     const check = checkSensitiveField(element, this.config.exclusions, extracted.value);
     if (check.blocked) return;
 
-    const state = this.getOrCreateState(element);
     if ((reason === 'autosave' || reason === 'manual') && state.lastSavedValue === extracted.value) {
       return;
     }
 
     state.lastSavedValue = extracted.value;
-    const input = this.buildSnapshotInput(
-      element,
-      extracted.value,
-      extracted.htmlValue,
-      reason,
-      extracted.selectionStart,
-      extracted.selectionEnd
-    );
+    const input =
+      state.lastFingerprint && state.lastFullUrl !== (this.win.location?.href ?? '')
+        ? {
+            fingerprint: state.lastFingerprint,
+            value: extracted.value,
+            htmlValue: extracted.htmlValue,
+            selectionStart: extracted.selectionStart,
+            selectionEnd: extracted.selectionEnd,
+            pageTitle: state.lastPageTitle || state.lastFingerprint.canonicalUrl,
+            fullUrl: state.lastFullUrl,
+            reason,
+            createdAt: Date.now(),
+          }
+        : this.buildSnapshotInput(
+            element,
+            extracted.value,
+            extracted.htmlValue,
+            reason,
+            extracted.selectionStart,
+            extracted.selectionEnd
+          );
     await this.onSave(input);
   }
 
@@ -433,7 +523,7 @@ export class FormTracker {
     if (!this.config.enabled || this.dirtyElements.size === 0) return 0;
     const targets = Array.from(this.dirtyElements);
 
-    // Clear timers and dispatch all saves in parallel so pagehide/submit never drop trailing fields
+    // Clear timers and dispatch all saves in parallel so pagehide/submit/removal never drop trailing fields
     const tasks: Array<Promise<void>> = [];
     for (const el of targets) {
       const state = this.stateByElement.get(el);
@@ -441,10 +531,31 @@ export class FormTracker {
       if (state) state.pending = false;
       this.dirtyElements.delete(el);
 
-      tasks.push(this.emitSnapshot(el, reason));
+      tasks.push(this.emitSnapshot(el, reason, true));
     }
 
     await Promise.all(tasks);
     return targets.length;
+  }
+
+  /** Flush any dirty elements that were just removed from the DOM (e.g. SPA modal/step unmount). */
+  async flushDetached(reason: SnapshotReason = 'manual'): Promise<number> {
+    if (!this.config.enabled || this.dirtyElements.size === 0) return 0;
+    const detached: Element[] = [];
+    for (const el of this.dirtyElements) {
+      if (!el.isConnected) detached.push(el);
+    }
+    if (detached.length === 0) return 0;
+
+    const tasks: Array<Promise<void>> = [];
+    for (const el of detached) {
+      const state = this.stateByElement.get(el);
+      if (state) this.clearTimers(state);
+      if (state) state.pending = false;
+      this.dirtyElements.delete(el);
+      tasks.push(this.emitSnapshot(el, reason, true));
+    }
+    await Promise.all(tasks);
+    return detached.length;
   }
 }

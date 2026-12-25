@@ -34,6 +34,7 @@
     </div>
 
     <script>
+      const inplace = new URLSearchParams(window.location.search).get('inplace') === '1';
       document.getElementById('bs-submit').addEventListener('click', () => {
         window.__submittedPayload = {
           fullName: document.getElementById('bs-name').value,
@@ -41,7 +42,9 @@
           linkedin: document.getElementById('bs-linkedin').value,
           github: document.getElementById('bs-github').value,
         };
-        document.getElementById('spa-form').remove();
+        if (!inplace) {
+          document.getElementById('spa-form').remove();
+        }
         document.getElementById('spa-done').hidden = false;
       });
     </script>

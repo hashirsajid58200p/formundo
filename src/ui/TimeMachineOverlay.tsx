@@ -300,6 +300,7 @@ export function TimeMachineOverlay({
   onRefresh,
 }: TimeMachineOverlayProps): React.ReactElement {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const restoreAllBtnRef = useRef<HTMLButtonElement | null>(null);
   const [selectedFieldKey, setSelectedFieldKey] = useState<string>('');
   const [versionIndex, setVersionIndex] = useState<number>(0);
   const [showDiff, setShowDiff] = useState<boolean>(false);
@@ -371,6 +372,12 @@ export function TimeMachineOverlay({
       setSelectedFieldKey(fields[0]!.fieldKey);
     }
   }, [open, initialFieldKey, fields, selectedFieldKey]);
+
+  useEffect(() => {
+    if (open && !locked && fields.length > 0) {
+      restoreAllBtnRef.current?.focus();
+    }
+  }, [open, locked, fields.length]);
 
   const fieldVersions = useMemo(() => {
     return history
@@ -522,6 +529,7 @@ export function TimeMachineOverlay({
                 </div>
               </div>
               <button
+                ref={restoreAllBtnRef}
                 type="button"
                 className="dv-btn dv-btn-brand"
                 onClick={handleRestoreEntireForm}
@@ -755,7 +763,10 @@ export function ContentOverlayHost({
       },
       setFocusedField: (target) => setFocusedField(target),
       showReloadPrompt: (count, updatedAt) => {
-        if (count > 0) setPromptBanner({ mode: 'draft', count, updatedAt });
+        if (count > 0) {
+          setToast(null);
+          setPromptBanner({ mode: 'draft', count, updatedAt });
+        }
       },
       showAutofillPrompt: (count) => {
         if (count > 0) setPromptBanner({ mode: 'profile', count });

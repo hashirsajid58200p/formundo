@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { extractElementValue, FormTracker } from '@/capture/formTracker';
+import { extractElementValue, FormTracker, isSubmitLikeButton } from '@/capture/formTracker';
 import {
   collectTrackableElements,
   findMatchingElement,
@@ -63,7 +63,20 @@ function extractProfileValueForElement(element: Element): string {
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   runAt: 'document_end',
+  allFrames: true,
   async main(ctx) {
+    if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') {
+      return;
+    }
+
+    const isTopFrame = (() => {
+      try {
+        return window === window.top;
+      } catch {
+        return false;
+      }
+    })();
+
     let config: VaultConfig = structuredClone(DEFAULT_VAULT_CONFIG);
     let controller: OverlayController | null = null;
     let reactRoot: Root | null = null;
@@ -72,10 +85,12 @@ export default defineContentScript({
     let cachedProfile: ProfileFieldEntry[] | null = null;
     let activeInlineElement: Element | null = null;
     let reloadTimer: ReturnType<typeof setTimeout> | null = null;
-    const reloadPromptedUrls = new Set<string>();
+    let submitReviewTimer: ReturnType<typeof setTimeout> | null = null;
+    const promptedDraftFieldKeys = new Map<string, Set<string>>();
     const autofillPromptedUrls = new Set<string>();
     const reviewPromptedUrls = new Set<string>();
     const learnedThisPage = new Map<string, string>();
+    const editedProfileCandidates = new Map<Element, LearnProfileItem>();
 
     const loadConfig = async (): Promise<VaultConfig> => {
       try {
@@ -95,8 +110,23 @@ export default defineContentScript({
 
     await loadConfig();
 
-    const canCaptureCurrentPage = () =>
-      shouldCaptureHost(window.location.hostname, config) && !isSensitiveUrl(window.location.href);
+    const canCaptureCurrentPage = () => {
+      if (!shouldCaptureHost(window.location.hostname, config) || isSensitiveUrl(window.location.href)) {
+        return false;
+      }
+      // For same-origin iframes, also respect parent host exclusions; cross-origin iframes stay strictly scoped to their own origin.
+      if (!isTopFrame) {
+        try {
+          const topHost = window.top?.location.hostname;
+          if (topHost && !shouldCaptureHost(topHost, config)) return false;
+          const topHref = window.top?.location.href;
+          if (topHref && isSensitiveUrl(topHref)) return false;
+        } catch {
+          // Cross-origin parent — safely scoped solely to this iframe's origin/URL.
+        }
+      }
+      return true;
+    };
 
     const loadPageDrafts = async (): Promise<LoadedPageDrafts | null> => {
       const { canonicalUrl } = getCanonicalUrl(window.location.href);
@@ -230,10 +260,10 @@ export default defineContentScript({
       const drafts = cachedDrafts ?? (await loadPageDrafts());
 
       // Priority 1: Saved Page Drafts for empty visible fields (crash/reload recovery).
-      // Keep this independent of autofill prompts so late-mounted fields (B5) can still win.
+      // Track per-field keys so staggered late-loading fields (e.g. 1500ms+) still prompt even after early fields restored.
       if (drafts && !drafts.locked && drafts.form?.fields.length) {
         const allElements = collectTrackableElements(document);
-        let emptyMatches = 0;
+        const emptyFieldKeys: string[] = [];
         for (const field of drafts.form.fields) {
           const match = findMatchingElement(field, document, window.location.href, allElements);
           if (
@@ -241,25 +271,34 @@ export default defineContentScript({
             isElementVisibleForFill(match) &&
             extractElementValue(match).value.trim() === ''
           ) {
-            emptyMatches += 1;
+            emptyFieldKeys.push(field.fieldKey);
           }
         }
 
-        if (emptyMatches > 0) {
-          if (!reloadPromptedUrls.has(canonicalUrl)) {
-            reloadPromptedUrls.add(canonicalUrl);
+        if (emptyFieldKeys.length > 0) {
+          let promptedSet = promptedDraftFieldKeys.get(canonicalUrl);
+          if (!promptedSet) {
+            promptedSet = new Set<string>();
+            promptedDraftFieldKeys.set(canonicalUrl, promptedSet);
+          }
+          const hasUnpromptedField = emptyFieldKeys.some((key) => !promptedSet!.has(key));
+          if (hasUnpromptedField) {
+            for (const key of emptyFieldKeys) promptedSet.add(key);
             controller?.dismissReviewPopup();
-            controller?.showReloadPrompt(emptyMatches, drafts.form.updatedAt);
+            controller?.showReloadPrompt(emptyFieldKeys.length, drafts.form.updatedAt);
           }
           return;
         }
       }
 
-      // Priority 2: Unanswered pending profile reviews from a previous form submit (e.g. after navigation)
+      const hasPromptedDraftForUrl = (promptedDraftFieldKeys.get(canonicalUrl)?.size ?? 0) > 0;
+
+      // Priority 2: Unanswered pending profile reviews from a previous form submit (top frame only to avoid duplicate popups across iframes)
       if (
+        isTopFrame &&
         config.autoLearnProfile &&
         !drafts?.locked &&
-        !reloadPromptedUrls.has(canonicalUrl) &&
+        !hasPromptedDraftForUrl &&
         !reviewPromptedUrls.has(canonicalUrl)
       ) {
         try {
@@ -280,7 +319,7 @@ export default defineContentScript({
       if (
         config.enableProfileAutofill &&
         !drafts?.locked &&
-        !reloadPromptedUrls.has(canonicalUrl) &&
+        !hasPromptedDraftForUrl &&
         !autofillPromptedUrls.has(canonicalUrl)
       ) {
         const profile = cachedProfile ?? (await loadProfile());
@@ -499,6 +538,7 @@ export default defineContentScript({
     scheduleReloadPromptCheck();
 
     const refreshTabBadge = () => {
+      if (!isTopFrame) return;
       void sendBackgroundMessage({
         type: 'REFRESH_BADGE',
         canonicalUrl: window.location.href,
@@ -606,6 +646,74 @@ export default defineContentScript({
     };
     window.addEventListener('focusin', onFocusIn, true);
 
+    // Track live editable profile candidates so form disappearance / button-only submit never misses fields
+    const rememberProfileCandidate = (el: Element) => {
+      if (suppressProfileLearn > 0 || !config.autoLearnProfile || !canCaptureCurrentPage()) return;
+      const value = extractProfileValueForElement(el);
+      if (!value) {
+        editedProfileCandidates.delete(el);
+        return;
+      }
+      const classification = classifyElement(el, {
+        rules: config.exclusions,
+        allowCustom: true,
+      });
+      if (!classification || !isValidProfileValue(classification.fieldKey, value, classification.isCustom)) {
+        editedProfileCandidates.delete(el);
+        return;
+      }
+      editedProfileCandidates.set(el, {
+        fieldKey: classification.fieldKey,
+        category: classification.category,
+        isCustom: classification.isCustom,
+        label: classification.label,
+        tokens: classification.tokens,
+        value,
+        sourceOrigin: window.location.origin,
+      });
+    };
+
+    const collectAndQueueSubmitItems = (
+      root: Document | Element,
+      fullUrl: string,
+      includeCached: boolean
+    ): Promise<unknown> => {
+      const elements =
+        root instanceof Document
+          ? collectTrackableElements(root)
+          : Array.from(root.querySelectorAll('input, textarea, select, [contenteditable]'));
+
+      const items: LearnProfileItem[] = [];
+      const seenKeys = new Set<string>();
+      for (const el of elements) {
+        const item = buildLearnItem(el, true);
+        if (item && !seenKeys.has(item.fieldKey)) {
+          seenKeys.add(item.fieldKey);
+          learnedThisPage.set(item.fieldKey, item.value);
+          items.push(item);
+        }
+      }
+
+      if (includeCached) {
+        for (const [el, candidate] of editedProfileCandidates.entries()) {
+          if (seenKeys.has(candidate.fieldKey)) continue;
+          if (learnedThisPage.get(candidate.fieldKey) === candidate.value) continue;
+          if (root instanceof Element && el.isConnected && !root.contains(el)) continue;
+          seenKeys.add(candidate.fieldKey);
+          learnedThisPage.set(candidate.fieldKey, candidate.value);
+          items.push(candidate);
+        }
+      }
+
+      if (items.length === 0) return Promise.resolve();
+      // Dispatch immediately without awaiting prior chains so navigating submits reach the SW before unload.
+      return sendBackgroundMessage({
+        type: 'QUEUE_PENDING_REVIEW',
+        fullUrl,
+        items,
+      }).catch(() => undefined);
+    };
+
     // Passive profile learning on field blur/change
     const onLearnFieldEvent = (ev: Event) => {
       if (suppressProfileLearn > 0 || !config.autoLearnProfile || !canCaptureCurrentPage()) return;
@@ -614,6 +722,7 @@ export default defineContentScript({
       const el = resolveEditableRoot(primaryTarget);
       if (!el) return;
 
+      rememberProfileCandidate(el);
       const item = buildLearnItem(el, true);
       if (item) {
         void sendLearnItems([item]);
@@ -622,48 +731,58 @@ export default defineContentScript({
     window.addEventListener('focusout', onLearnFieldEvent, true);
     window.addEventListener('change', onLearnFieldEvent, true);
 
-    // Passive profile batch learning on form submit → immediate IPC dispatch so navigating submits never drop items
+    // Passive profile batch learning on native form submit → immediate IPC dispatch so navigating submits never drop items
     const onSubmit = (ev: Event) => {
       if (suppressProfileLearn > 0 || !config.autoLearnProfile || !canCaptureCurrentPage()) return;
       const target = ev.target;
       const root: Document | Element = target instanceof HTMLFormElement ? target : document;
-      const elements =
-        root instanceof Document
-          ? collectTrackableElements(root)
-          : Array.from(root.querySelectorAll('input, textarea, select, [contenteditable]'));
-
-      const items: LearnProfileItem[] = [];
-      for (const el of elements) {
-        const item = buildLearnItem(el, true);
-        if (item) {
-          learnedThisPage.set(item.fieldKey, item.value);
-          items.push(item);
-        }
-      }
-
-      // Dispatch immediately without awaiting prior chains so normal navigating submits reach the SW before unload.
-      const submitQueuePromise =
-        items.length > 0
-          ? sendBackgroundMessage({
-              type: 'QUEUE_PENDING_REVIEW',
-              fullUrl: window.location.href,
-              items,
-            }).catch(() => undefined)
-          : Promise.resolve();
+      const submitQueuePromise = collectAndQueueSubmitItems(root, window.location.href, true);
 
       void (async () => {
         await submitQueuePromise;
         await showPendingReviewPopup();
       })();
+      queueMicrotask(() => checkLocationChanged());
+      setTimeout(() => checkLocationChanged(), 80);
     };
     window.addEventListener('submit', onSubmit, true);
 
+    // Detect SPA button-only submits (no native <form> submit event) and schedule URL check after clicks
+    const onDocumentClick = (ev: Event) => {
+      if (ev.isTrusted && suppressProfileLearn === 0 && config.autoLearnProfile && canCaptureCurrentPage()) {
+        const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+        const nodes = path.length > 0 ? path : [ev.target];
+        for (const node of nodes) {
+          if (!(node instanceof Element)) continue;
+          if (node.getAttribute('data-formundo-ui') === 'true') break;
+          if (isSubmitLikeButton(node)) {
+            const formRoot = node.closest('form') ?? document;
+            const queuePromise = collectAndQueueSubmitItems(formRoot, window.location.href, true);
+            if (submitReviewTimer) clearTimeout(submitReviewTimer);
+            submitReviewTimer = setTimeout(() => {
+              submitReviewTimer = null;
+              void (async () => {
+                await queuePromise;
+                await showPendingReviewPopup();
+              })();
+            }, 120);
+            break;
+          }
+        }
+      }
+      queueMicrotask(() => checkLocationChanged());
+      setTimeout(() => checkLocationChanged(), 80);
+    };
+    window.addEventListener('click', onDocumentClick, true);
+
     const onInlineInput = (ev: Event) => {
-      if (!activeInlineElement) return;
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
       const primaryTarget = path.length > 0 ? path[0] ?? ev.target : ev.target;
       const el = resolveEditableRoot(primaryTarget);
-      if (el === activeInlineElement && extractElementValue(el).value.trim() !== '') {
+      if (el) {
+        rememberProfileCandidate(el);
+      }
+      if (activeInlineElement && el === activeInlineElement && extractElementValue(el).value.trim() !== '') {
         activeInlineElement = null;
         controller?.setFocusedField(null);
       }
@@ -677,56 +796,126 @@ export default defineContentScript({
         ev.preventDefault();
         controller?.open();
       }
+      if (ev.key === 'Enter') {
+        queueMicrotask(() => checkLocationChanged());
+        setTimeout(() => checkLocationChanged(), 80);
+      }
     };
     window.addEventListener('keydown', onKeyDown, true);
 
-    // Track SPA navigation changes (history push/pop/replace + hash)
+    // Track SPA navigation changes from the content script without monkey-patching isolated-world history.pushState
     let lastHref = window.location.href;
-    const onLocationChange = () => {
-      if (window.location.href !== lastHref) {
-        lastHref = window.location.href;
-        cachedDrafts = null;
-        cachedProfile = null;
-        activeInlineElement = null;
-        learnedThisPage.clear();
-        reloadPromptedUrls.clear();
-        autofillPromptedUrls.clear();
-        reviewPromptedUrls.clear();
-        syncTrackerActive();
-        controller?.reloadDrafts();
-        scheduleReloadPromptCheck(150);
-        // Follow-up for SPA views that paint fields just after the history update.
-        setTimeout(() => void runReloadPromptCheck(), 400);
-        void (async () => {
-          try {
-            await sendBackgroundMessage({
-              type: 'REFRESH_BADGE',
-              canonicalUrl: lastHref,
-            });
-          } catch {
-            // Ignore invalidated worker
-          }
-        })();
+    const checkLocationChanged = () => {
+      const nextHref = window.location.href;
+      if (nextHref === lastHref) return;
+      const prevHref = lastHref;
+      lastHref = nextHref;
+
+      // Cancel any pending same-page button-submit review timer; the new route's Priority 1/2 check handles it cleanly.
+      if (submitReviewTimer) {
+        clearTimeout(submitReviewTimer);
+        submitReviewTimer = null;
       }
+
+      // Flush any unsaved drafts & profile candidates tied to the previous URL before resetting page state
+      void tracker.flushAll('pagehide');
+      if (editedProfileCandidates.size > 0 && suppressProfileLearn === 0 && config.autoLearnProfile && canCaptureCurrentPage()) {
+        const pendingItems: LearnProfileItem[] = [];
+        for (const candidate of editedProfileCandidates.values()) {
+          if (learnedThisPage.get(candidate.fieldKey) === candidate.value) continue;
+          learnedThisPage.set(candidate.fieldKey, candidate.value);
+          pendingItems.push(candidate);
+        }
+        if (pendingItems.length > 0) {
+          void sendBackgroundMessage({
+            type: 'QUEUE_PENDING_REVIEW',
+            fullUrl: prevHref,
+            items: pendingItems,
+          }).catch(() => undefined);
+        }
+      }
+
+      cachedDrafts = null;
+      cachedProfile = null;
+      activeInlineElement = null;
+      learnedThisPage.clear();
+      editedProfileCandidates.clear();
+      promptedDraftFieldKeys.clear();
+      autofillPromptedUrls.clear();
+      reviewPromptedUrls.clear();
+      syncTrackerActive();
+      controller?.reloadDrafts();
+      scheduleReloadPromptCheck(120);
+      setTimeout(() => {
+        cachedDrafts = null;
+        void runReloadPromptCheck();
+      }, 380);
+      refreshTabBadge();
     };
-    window.addEventListener('popstate', onLocationChange);
-    window.addEventListener('hashchange', onLocationChange);
+    window.addEventListener('popstate', checkLocationChanged);
+    window.addEventListener('hashchange', checkLocationChanged);
 
-    // Phase 7: patch pushState/replaceState so SPA step transitions re-check drafts (B6)
-    const historyObj = window.history;
-    const originalPushState = historyObj.pushState.bind(historyObj);
-    const originalReplaceState = historyObj.replaceState.bind(historyObj);
-    historyObj.pushState = ((data: unknown, unused: string, url?: string | URL | null) => {
-      originalPushState(data, unused, url);
-      onLocationChange();
-    }) as History['pushState'];
-    historyObj.replaceState = ((data: unknown, unused: string, url?: string | URL | null) => {
-      originalReplaceState(data, unused, url);
-      onLocationChange();
-    }) as History['replaceState'];
+    // Native Navigation API (Chrome/Edge) sees page-world pushState/replaceState from content scripts
+    const navApi = (
+      window as unknown as {
+        navigation?: EventTarget;
+      }
+    ).navigation;
+    navApi?.addEventListener?.('currententrychange', checkLocationChanged);
+    navApi?.addEventListener?.('navigatesuccess', checkLocationChanged);
 
-    // Phase 7: late-rendered fields (B5) — re-run recovery check when DOM grows
-    const mutationObserver = new MutationObserver(() => {
+    // Lightweight cross-browser fallback for Firefox & programmatic pushState with zero DOM mutations
+    const urlPollTimer = setInterval(checkLocationChanged, 400);
+
+    // Watch DOM changes: late-rendered fields (A13) + form disappearance submit detection (A3)
+    const mutationObserver = new MutationObserver((records) => {
+      checkLocationChanged();
+
+      let removedFormOrEditedField = false;
+      for (const rec of records) {
+        if (rec.removedNodes.length === 0) continue;
+        for (const node of rec.removedNodes) {
+          if (!(node instanceof Element)) continue;
+          if (node.getAttribute('data-formundo-ui') === 'true') continue;
+          if (
+            node.tagName === 'FORM' ||
+            node.querySelector?.('form, input, textarea, select, [contenteditable]') !== null
+          ) {
+            removedFormOrEditedField = true;
+            break;
+          }
+        }
+        if (removedFormOrEditedField) break;
+      }
+
+      if (removedFormOrEditedField) {
+        void tracker.flushDetached('manual');
+
+        if (editedProfileCandidates.size > 0 && suppressProfileLearn === 0 && config.autoLearnProfile && canCaptureCurrentPage()) {
+          const detachedItems: LearnProfileItem[] = [];
+          for (const [el, candidate] of Array.from(editedProfileCandidates.entries())) {
+            if (!el.isConnected) {
+              editedProfileCandidates.delete(el);
+              if (learnedThisPage.get(candidate.fieldKey) !== candidate.value) {
+                learnedThisPage.set(candidate.fieldKey, candidate.value);
+                detachedItems.push(candidate);
+              }
+            }
+          }
+          if (detachedItems.length > 0) {
+            const p = sendBackgroundMessage({
+              type: 'QUEUE_PENDING_REVIEW',
+              fullUrl: window.location.href,
+              items: detachedItems,
+            }).catch(() => undefined);
+            void (async () => {
+              await p;
+              await showPendingReviewPopup();
+            })();
+          }
+        }
+      }
+
       cachedDrafts = null;
       scheduleReloadPromptCheck(120);
     });
@@ -734,11 +923,6 @@ export default defineContentScript({
       childList: true,
       subtree: true,
     });
-    // Dedicated late-field pass (fixtures mount ~600ms after load).
-    setTimeout(() => {
-      cachedDrafts = null;
-      void runReloadPromptCheck();
-    }, 750);
 
     // React to config updates
     const onStorageChange = () => {
@@ -750,7 +934,7 @@ export default defineContentScript({
     };
     browser.storage.onChanged.addListener(onStorageChange);
 
-    // Message bridge from Popup / Background
+    // Message bridge from Popup / Background (only top frame answers tab-level PING_CONTENT)
     const onMessage = (
       message: unknown,
       _sender: unknown,
@@ -758,6 +942,7 @@ export default defineContentScript({
     ) => {
       if (!message || typeof message !== 'object' || !('type' in message)) return false;
       const req = message as ContentRequest;
+      if (req.type === 'PING_CONTENT' && !isTopFrame) return false;
 
       void (async () => {
         try {
@@ -853,19 +1038,22 @@ export default defineContentScript({
 
     ctx.onInvalidated(() => {
       if (reloadTimer) clearTimeout(reloadTimer);
+      if (submitReviewTimer) clearTimeout(submitReviewTimer);
+      clearInterval(urlPollTimer);
       mutationObserver.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      historyObj.pushState = originalPushState;
-      historyObj.replaceState = originalReplaceState;
+      navApi?.removeEventListener?.('currententrychange', checkLocationChanged);
+      navApi?.removeEventListener?.('navigatesuccess', checkLocationChanged);
       tracker.destroy();
       window.removeEventListener('focusin', onFocusIn, true);
       window.removeEventListener('focusout', onLearnFieldEvent, true);
       window.removeEventListener('change', onLearnFieldEvent, true);
       window.removeEventListener('submit', onSubmit, true);
+      window.removeEventListener('click', onDocumentClick, true);
       window.removeEventListener('input', onInlineInput, true);
       window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('popstate', onLocationChange);
-      window.removeEventListener('hashchange', onLocationChange);
+      window.removeEventListener('popstate', checkLocationChanged);
+      window.removeEventListener('hashchange', checkLocationChanged);
       browser.storage.onChanged.removeListener(onStorageChange);
       browser.runtime.onMessage.removeListener(onMessage);
       reactRoot?.unmount();

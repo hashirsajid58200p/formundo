@@ -282,11 +282,12 @@ test('A2 [Critical — Phase 1]: normal form submit that navigates away keeps pe
   await clearPendingReviews();
 });
 
-test('A3 [Critical — Phase 2]: button-only SPA form (no native submit event) asks to save profile fields', async () => {
+test('A3 [Critical — Phase 2]: button-only SPA form (no native submit event, even in-place without removing DOM) asks to save profile fields', async () => {
   await clearPendingReviews();
 
   const page = await context.newPage();
-  await page.goto(`${primaryUrl}/audit/button-submit`);
+  // ?inplace=1 keeps the form in the DOM (zero form removal, zero native submit event)
+  await page.goto(`${primaryUrl}/audit/button-submit?inplace=1`);
 
   await page.getByTestId('bs-name').fill('Taylor Reed');
   await page.getByTestId('bs-email').fill('taylor.reed@example.org');
@@ -295,12 +296,13 @@ test('A3 [Critical — Phase 2]: button-only SPA form (no native submit event) a
 
   await page.getByTestId('bs-submit').click();
   await expect(page.getByTestId('bs-done')).toBeVisible();
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(500);
 
   const overlay = await attachClosedOverlay(page);
   const reviewVisible = await overlay.isTestIdVisible('dv-review-popup');
   await overlay.dispose();
   await page.close();
+  await clearPendingReviews();
 
   expect(
     reviewVisible,
@@ -308,7 +310,7 @@ test('A3 [Critical — Phase 2]: button-only SPA form (no native submit event) a
   ).toBe(true);
 });
 
-test('A4 [High — Phase 2]: form inside an embedded cross-origin iframe is captured and recoverable after reload', async () => {
+test('A4 [High — Phase 2]: form inside an embedded cross-origin iframe is captured, scoped to iframe origin, and recoverable after reload', async () => {
   const page = await context.newPage();
   const iframeSrc = encodeURIComponent(`${crossOriginUrl}/audit/iframe-form`);
   await page.goto(`${primaryUrl}/audit/iframe-host?frameSrc=${iframeSrc}`);
@@ -323,8 +325,8 @@ test('A4 [High — Phase 2]: form inside an embedded cross-origin iframe is capt
   // Wait past 1.2s debounce
   await page.waitForTimeout(1800);
 
-  // Check if background DB captured ANY snapshot for the iframe URL
-  const draftsRes = await sendRuntimeMessage<{
+  // 1) Cross-origin iframe draft is stored under the IFRAME's canonical URL
+  const iframeDrafts = await sendRuntimeMessage<{
     ok: boolean;
     countForUrl?: number;
     form?: { fields: Array<{ payload: { value: string } }> } | null;
@@ -333,12 +335,39 @@ test('A4 [High — Phase 2]: form inside an embedded cross-origin iframe is capt
     canonicalUrl: `${crossOriginUrl}/audit/iframe-form`,
   });
 
-  await page.close();
+  // 2) Parent host page has ZERO leaked drafts from the cross-origin iframe
+  const parentDrafts = await sendRuntimeMessage<{
+    ok: boolean;
+    countForUrl?: number;
+  }>({
+    type: 'GET_PAGE_DRAFTS',
+    canonicalUrl: `${primaryUrl}/audit/iframe-host`,
+  });
 
   expect(
-    draftsRes.countForUrl ?? 0,
+    iframeDrafts.countForUrl ?? 0,
     'Embedded iframe form was completely ignored because capture.content.ts lacks allFrames: true'
   ).toBeGreaterThan(0);
+  expect(
+    parentDrafts.countForUrl ?? 0,
+    'Cross-origin iframe draft leaked onto parent host URL'
+  ).toBe(0);
+
+  // 3) Reload host page -> iframe clears -> restore inside iframe via Alt+Shift+R or recovery prompt
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(frame.getByTestId('if-notes')).toBeVisible({ timeout: 5000 });
+  await expect(frame.getByTestId('if-notes')).toHaveValue('');
+
+  // Focus inside iframe and press Alt+Shift+R -> Restore Entire Form button is autoFocused -> press Enter
+  await frame.getByTestId('if-notes').click();
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Alt+Shift+R');
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Enter');
+  await expect(frame.getByTestId('if-notes')).toHaveValue(draftText, { timeout: 4000 });
+  await expect(frame.getByTestId('if-name')).toHaveValue('Casey Jordan');
+
+  await page.close();
 });
 
 test('A5 [High — Phase 2]: page-world history.pushState navigation without DOM childList mutation triggers recovery check', async () => {
@@ -553,4 +582,64 @@ test('A13 [Phase 0 Fixture — Late-loading fields]: field mounting 1500ms after
     lateVal === 'Late-mounted project summary draft that arrives at 1500ms.' || rePrompted,
     'Staggered late-loading field (1500ms) was missed after early field triggered reloadPromptedUrls'
   ).toBe(true);
+});
+
+test('A14 [Phase 2 Exit Check]: rapid draft flushes on tab close and survives closing and reopening the browser', async () => {
+  const persistentDir = mkdtempSync(join(tmpdir(), 'formundo-phase2-restart-'));
+  const draftValue = 'Rapidly typed draft right before closing the tab and restarting the entire browser.';
+
+  // Browser session 1: type rapidly (do NOT wait 1.2s debounce) and close the tab + browser
+  const ctx1 = await chromium.launchPersistentContext(persistentDir, {
+    channel: 'chromium',
+    headless: true,
+    args: [
+      `--disable-extensions-except=${EXTENSION_PATH}`,
+      `--load-extension=${EXTENSION_PATH}`,
+      '--no-sandbox',
+    ],
+  });
+  try {
+    let [sw1] = ctx1.serviceWorkers();
+    if (!sw1) sw1 = await ctx1.waitForEvent('serviceworker', { timeout: 15_000 });
+
+    const page1 = await ctx1.newPage();
+    await page1.goto(`${primaryUrl}/audit/spa/restart-check`);
+    await page1.getByTestId('spa-answer').fill(draftValue);
+    // Close tab IMMEDIATELY (well before 1.2s debounce!) -> beforeunload/pagehide must flush to IndexedDB
+    await page1.close({ runBeforeUnload: true });
+    // Give Service Worker a brief tick to finish the IndexedDB write before browser process exits
+    await new Promise((r) => setTimeout(r, 350));
+  } finally {
+    await ctx1.close();
+  }
+
+  // Browser session 2: brand-new browser process on the same profile directory
+  const ctx2 = await chromium.launchPersistentContext(persistentDir, {
+    channel: 'chromium',
+    headless: true,
+    args: [
+      `--disable-extensions-except=${EXTENSION_PATH}`,
+      `--load-extension=${EXTENSION_PATH}`,
+      '--no-sandbox',
+    ],
+  });
+  try {
+    let [sw2] = ctx2.serviceWorkers();
+    if (!sw2) sw2 = await ctx2.waitForEvent('serviceworker', { timeout: 15_000 });
+
+    const page2 = await ctx2.newPage();
+    await page2.goto(`${primaryUrl}/audit/spa/restart-check`);
+    await expect(page2.getByTestId('spa-answer')).toHaveValue('');
+
+    const overlay2 = await attachClosedOverlay(page2);
+    await overlay2.waitForTestId('dv-reload-prompt', 5000);
+    await overlay2.clickButton(/Restore all/i, 'dv-reload-prompt');
+    await expect(page2.getByTestId('spa-answer')).toHaveValue(draftValue);
+
+    await overlay2.dispose();
+    await page2.close();
+  } finally {
+    await ctx2.close();
+    rmSync(persistentDir, { recursive: true, force: true });
+  }
 });

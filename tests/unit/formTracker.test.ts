@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FormTracker } from '@/capture/formTracker';
+import { FormTracker, isSubmitLikeButton } from '@/capture/formTracker';
 import { DEFAULT_VAULT_CONFIG } from '@/core/storage';
 import type { SaveSnapshotInput } from '@/core/types';
 
@@ -228,6 +228,71 @@ describe('FormTracker', () => {
     expect(saved).toHaveLength(1);
     expect(saved[0]!.value).toBe('Ada Lovelace');
     expect(saved[0]!.fingerprint.inShadowDom).toBe(true);
+
+    tracker.destroy();
+  });
+
+  it('recognizes submit-like buttons while ignoring cancel/back/search buttons', () => {
+    const submitBtn = document.createElement('button');
+    submitBtn.type = 'button';
+    submitBtn.textContent = 'Submit Application';
+
+    const roleApply = document.createElement('div');
+    roleApply.setAttribute('role', 'button');
+    roleApply.textContent = 'Apply Now';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.textContent = 'Cancel';
+
+    const searchBtn = document.createElement('button');
+    searchBtn.type = 'button';
+    searchBtn.textContent = 'Search';
+
+    document.body.append(submitBtn, roleApply, cancelBtn, searchBtn);
+
+    expect(isSubmitLikeButton(submitBtn)).toBe(true);
+    expect(isSubmitLikeButton(roleApply)).toBe(true);
+    expect(isSubmitLikeButton(cancelBtn)).toBe(false);
+    expect(isSubmitLikeButton(searchBtn)).toBe(false);
+  });
+
+  it('flushes dirty drafts on beforeunload and when a form is detached from the DOM', async () => {
+    const saved: SaveSnapshotInput[] = [];
+    const tracker = new FormTracker({
+      config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 1200 },
+      onSave: (input) => {
+        saved.push(input);
+      },
+    });
+    tracker.start();
+
+    const textarea = document.createElement('textarea');
+    textarea.name = 'notes';
+    document.body.appendChild(textarea);
+
+    textarea.value = 'Unsaved note right before reload';
+    textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    expect(saved).toHaveLength(0);
+
+    window.dispatchEvent(new Event('beforeunload'));
+    await Promise.resolve();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.reason).toBe('pagehide');
+    expect(saved[0]!.value).toBe('Unsaved note right before reload');
+
+    // Now test DOM removal before debounce fires
+    const modalInput = document.createElement('input');
+    modalInput.type = 'text';
+    modalInput.name = 'role_title';
+    document.body.appendChild(modalInput);
+    modalInput.value = 'Staff Infrastructure Engineer';
+    modalInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    modalInput.remove();
+
+    await tracker.flushDetached('manual');
+    expect(saved).toHaveLength(2);
+    expect(saved[1]!.value).toBe('Staff Infrastructure Engineer');
 
     tracker.destroy();
   });

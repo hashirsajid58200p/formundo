@@ -106,7 +106,8 @@ async function openOverlayOnTab(tabId: number, toast?: string): Promise<void> {
 
 async function handleMessage(
   request: BackgroundRequest,
-  senderTabId?: number
+  senderTabId?: number,
+  isTopFrame = true
 ): Promise<BackgroundResponse> {
   try {
     switch (request.type) {
@@ -133,7 +134,7 @@ async function handleMessage(
           request.payload.fingerprint.canonicalUrl
         );
 
-        if (typeof senderTabId === 'number') {
+        if (typeof senderTabId === 'number' && isTopFrame) {
           await updateBadgeForTab(senderTabId, request.payload.fullUrl);
         }
 
@@ -483,7 +484,7 @@ async function handleMessage(
           request.fullUrl,
           profile.id
         );
-        if (typeof senderTabId === 'number') {
+        if (typeof senderTabId === 'number' && isTopFrame) {
           await updateBadgeForTab(senderTabId, request.fullUrl);
         }
         return { ok: true, queued };
@@ -620,7 +621,8 @@ export default defineBackground(() => {
 
     void (async () => {
       const req = message as BackgroundRequest;
-      const response = await handleMessage(req, sender.tab?.id);
+      const isTopFrame = sender.frameId === undefined || sender.frameId === 0;
+      const response = await handleMessage(req, sender.tab?.id, isTopFrame);
       if (response.ok && CLOUD_MUTATING_TYPES.has(req.type)) {
         void scheduleCloudAutoSync();
       }
