@@ -278,6 +278,25 @@ export function PopupApp(): React.ReactElement {
     }
   };
 
+  const handleNeverOnSite = async () => {
+    if (!hostname || busy) return;
+    setBusy(true);
+    try {
+      const res = await sendBackgroundMessage<
+        Extract<BackgroundResponse, { ok: true; config: VaultConfig }>
+      >({
+        type: 'ADD_BLOCKED_DOMAIN',
+        domain: hostname,
+      });
+      if (res.ok) {
+        setConfig(res.config);
+        setStatusMessage(`Never on ${hostname}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleTogglePause = async () => {
     if (!hostname) return;
     const res = await sendBackgroundMessage<
@@ -503,16 +522,28 @@ export function PopupApp(): React.ReactElement {
             ) : isBlocked ? (
               <span className="popup-status popup-status-danger">Blocked</span>
             ) : hostname ? (
-              <button
-                type="button"
-                role="switch"
-                aria-checked={!isPaused}
-                aria-label="Auto-save on this site"
-                className="dv-switch"
-                onClick={handleTogglePause}
-              >
-                <span className="dv-switch-thumb" aria-hidden="true" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="popup-link-btn"
+                  data-testid="popup-never-site"
+                  title={`Block FormUndo permanently on ${hostname}`}
+                  onClick={() => void handleNeverOnSite()}
+                  disabled={busy}
+                >
+                  Never on this site
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={!isPaused}
+                  aria-label="Auto-save on this site"
+                  className="dv-switch"
+                  onClick={handleTogglePause}
+                >
+                  <span className="dv-switch-thumb" aria-hidden="true" />
+                </button>
+              </>
             ) : (
               <span className="popup-status">Ready</span>
             )}

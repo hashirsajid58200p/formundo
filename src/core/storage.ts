@@ -17,12 +17,12 @@ const KEY_META_KEY = 'formundo_key_meta';
 const SESSION_KEY_JWK = 'formundo_session_key';
 const SESSION_UNLOCKED_AT = 'formundo_session_unlocked_at';
 
-const UI_DEFAULTS_VERSION = 2;
+const UI_DEFAULTS_VERSION = 3;
 
 export const DEFAULT_VAULT_CONFIG: VaultConfig = {
   enabled: true,
   showIndicator: false,
-  showInlineTrigger: false,
+  showInlineTrigger: true,
   uiDefaultsVersion: UI_DEFAULTS_VERSION,
   autoLearnProfile: true,
   enableProfileAutofill: true,
@@ -119,10 +119,10 @@ export async function getVaultConfig(): Promise<VaultConfig> {
     },
   };
 
-  // One-time migration to quiet widget-free defaults (off by default; user can re-enable in Settings)
+  // One-time migration to Phase 3 quiet interface defaults (no floating pill; focused-field icon only when useful)
   if ((stored.uiDefaultsVersion ?? 1) < UI_DEFAULTS_VERSION) {
     merged.showIndicator = false;
-    merged.showInlineTrigger = false;
+    merged.showInlineTrigger = true;
     merged.uiDefaultsVersion = UI_DEFAULTS_VERSION;
     await local.set({ [CONFIG_KEY]: merged });
   }

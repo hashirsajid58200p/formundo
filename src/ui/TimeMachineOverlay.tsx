@@ -73,21 +73,23 @@ export const OVERLAY_STYLES = `
 }
 .dv-toast {
   position: fixed;
-  right: 16px;
-  bottom: var(--dv-bottom-offset, 16px);
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 2147483645;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   background: var(--dv-surface);
   color: var(--dv-text);
   border: 1px solid var(--dv-border-strong);
-  border-radius: var(--dv-radius-lg);
-  padding: 10px 12px;
+  border-radius: 999px;
+  padding: 6px 12px;
   font-family: var(--dv-font);
-  font-size: 12.5px;
+  font-size: 12px;
+  font-weight: 500;
   box-shadow: var(--dv-shadow-md);
-  max-width: 360px;
+  max-width: calc(100vw - 28px);
 }
 dialog.dv-dialog {
   padding: 0;
@@ -196,23 +198,68 @@ dialog.dv-dialog::backdrop {
   color: var(--dv-text-secondary);
   cursor: pointer;
 }
-.dv-reload-prompt {
+.dv-sr-only {
   position: fixed;
-  right: 16px;
-  bottom: var(--dv-bottom-offset, 16px);
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.dv-inline-bar {
+  position: fixed;
   z-index: 2147483644;
-  width: 320px;
-  max-width: calc(100vw - 32px);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 16px);
+  min-height: 34px;
+  padding: 3px 6px 3px 9px;
   background: var(--dv-surface);
   color: var(--dv-text);
   border: 1px solid var(--dv-border-strong);
-  border-radius: var(--dv-radius-lg);
-  padding: 12px 14px;
-  box-shadow: var(--dv-shadow-lg);
+  border-radius: 10px;
+  box-shadow: var(--dv-shadow-md);
   font-family: var(--dv-font);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.dv-inline-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--dv-text);
+  margin-right: 2px;
+}
+.dv-inline-bar-meta {
+  font-weight: 400;
+  color: var(--dv-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.dv-inline-bar .dv-btn-sm {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: 6px;
+}
+.dv-never-link {
+  border: 0;
+  background: transparent;
+  padding: 2px 6px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--dv-text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dv-never-link:hover {
+  color: var(--dv-danger);
+  background: var(--dv-danger-bg);
 }
 .dv-reload-head {
   display: flex;
@@ -223,7 +270,7 @@ dialog.dv-dialog::backdrop {
 .dv-reload-title {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-size: 13px;
   font-weight: 600;
   color: var(--dv-text);
@@ -231,58 +278,89 @@ dialog.dv-dialog::backdrop {
 .dv-reload-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 .dv-reload-actions .dv-btn-brand {
   flex: 1;
 }
-.dv-review-popup {
+.dv-save-sheet {
   position: fixed;
-  right: 16px;
-  bottom: var(--dv-bottom-offset, 16px);
+  top: 14px;
+  right: 14px;
   z-index: 2147483646;
-  width: 360px;
-  max-width: calc(100vw - 32px);
-  max-height: min(420px, calc(100vh - 80px));
+  width: 316px;
+  max-width: calc(100vw - 28px);
+  max-height: min(360px, calc(100vh - 28px));
   background: var(--dv-surface);
   color: var(--dv-text);
   border: 1px solid var(--dv-border-strong);
   border-radius: var(--dv-radius-lg);
-  padding: 12px 14px;
+  padding: 12px 13px 11px;
   box-shadow: var(--dv-shadow-lg);
   font-family: var(--dv-font);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   overflow: hidden;
+}
+.dv-save-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: var(--dv-surface-2);
+  overflow: hidden;
+}
+.dv-save-progress-bar {
+  height: 100%;
+  width: 100%;
+  background: var(--dv-brand);
+  transform-origin: left center;
+  animation: dv-countdown 12s linear forwards;
+}
+.dv-save-sheet:hover .dv-save-progress-bar,
+.dv-save-sheet:focus-within .dv-save-progress-bar {
+  animation-play-state: paused;
+}
+@keyframes dv-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
 }
 .dv-review-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   overflow: auto;
   padding-right: 2px;
 }
 .dv-review-row {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
+  gap: 1px;
+  padding: 6px 9px;
   border: 1px solid var(--dv-border);
   border-radius: var(--dv-radius-md);
   background: var(--dv-bg);
 }
 .dv-review-label {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--dv-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.02em;
 }
 .dv-review-value {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--dv-text);
   word-break: break-word;
+}
+.dv-save-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
 }
 ${INLINE_POPOVER_STYLES}
 `;
@@ -667,8 +745,8 @@ export interface OverlayController {
   refreshIndicator: (show: boolean) => void;
   refreshInlineTrigger: (show: boolean) => void;
   setFocusedField: (target: InlineFieldTarget | null) => void;
-  showReloadPrompt: (count: number, updatedAt: number) => void;
-  showAutofillPrompt: (count: number) => void;
+  showReloadPrompt: (count: number, updatedAt: number, anchorElement: Element) => void;
+  showAutofillPrompt: (count: number, anchorElement: Element) => void;
   showReviewPopup: (items: PendingReviewEntry[]) => void;
   dismissReloadPrompt: () => void;
   dismissReviewPopup: () => void;
@@ -677,6 +755,7 @@ export interface OverlayController {
 
 export interface ContentOverlayHostProps {
   register: (ctrl: OverlayController) => void;
+  siteHostname: string;
   loadPageDrafts: () => Promise<{
     locked: boolean;
     form: FormSnapshot | null;
@@ -689,15 +768,19 @@ export interface ContentOverlayHostProps {
   onAutofillProfile: () => Promise<string>;
   onAcceptPendingReviews: (ids: string[]) => Promise<string>;
   onDismissPendingReviews: (ids: string[]) => Promise<void>;
+  onNeverOnThisSite: () => Promise<void>;
   onUnlock: (passphrase: string) => Promise<boolean>;
 }
 
+const REVIEW_AUTO_CLOSE_MS = 12_000;
+
 type PromptBannerState =
-  | { mode: 'draft'; count: number; updatedAt: number }
-  | { mode: 'profile'; count: number };
+  | { mode: 'draft'; count: number; updatedAt: number; anchorElement: Element }
+  | { mode: 'profile'; count: number; anchorElement: Element };
 
 export function ContentOverlayHost({
   register,
+  siteHostname,
   loadPageDrafts,
   onRestoreForm,
   onRestoreField,
@@ -705,6 +788,7 @@ export function ContentOverlayHost({
   onAutofillProfile,
   onAcceptPendingReviews,
   onDismissPendingReviews,
+  onNeverOnThisSite,
   onUnlock,
 }: ContentOverlayHostProps): React.ReactElement {
   const [open, setOpen] = useState(false);
@@ -714,17 +798,26 @@ export function ContentOverlayHost({
   const [countForUrl, setCountForUrl] = useState(0);
   const [focusFieldKey, setFocusFieldKey] = useState<string | undefined>(undefined);
   const [showIndicator, setShowIndicator] = useState(false);
-  const [showInlineTrigger, setShowInlineTrigger] = useState(false);
+  const [showInlineTrigger, setShowInlineTrigger] = useState(true);
   const [focusedField, setFocusedField] = useState<InlineFieldTarget | null>(null);
   const [promptBanner, setPromptBanner] = useState<PromptBannerState | null>(null);
+  const [anchorPos, setAnchorPos] = useState<{ top: number; left: number } | null>(null);
+  const inlineBarRef = useRef<HTMLDivElement | null>(null);
   const [reviewItems, setReviewItems] = useState<PendingReviewEntry[] | null>(null);
+  const [reviewPaused, setReviewPaused] = useState(false);
   const [reloadBusy, setReloadBusy] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
   const [toast, setToast] = useState<{ text: string; amber?: boolean; fieldKey?: string } | null>(
     null
   );
   const triggerToastRef = useRef<(text: string, amber?: boolean, fieldKey?: string) => void>(
     () => {}
   );
+
+  const announce = (msg: string) => {
+    setAnnouncement('');
+    requestAnimationFrame(() => setAnnouncement(msg));
+  };
 
   const refresh = async () => {
     const res = await loadPageDrafts();
@@ -740,6 +833,7 @@ export function ContentOverlayHost({
 
     const triggerToast = (text: string, amber?: boolean, fieldKey?: string) => {
       setToast({ text, amber, fieldKey });
+      announce(text);
       if (toastTimer) clearTimeout(toastTimer);
       toastTimer = setTimeout(() => setToast(null), 5500);
     };
@@ -762,20 +856,28 @@ export function ContentOverlayHost({
         if (!show) setFocusedField(null);
       },
       setFocusedField: (target) => setFocusedField(target),
-      showReloadPrompt: (count, updatedAt) => {
-        if (count > 0) {
+      showReloadPrompt: (count, updatedAt, anchorElement) => {
+        if (count > 0 && anchorElement.isConnected) {
           setToast(null);
-          setPromptBanner({ mode: 'draft', count, updatedAt });
+          setPromptBanner({ mode: 'draft', count, updatedAt, anchorElement });
+          announce(`Saved draft ready for ${count} ${count === 1 ? 'field' : 'fields'}`);
         }
       },
-      showAutofillPrompt: (count) => {
-        if (count > 0) setPromptBanner({ mode: 'profile', count });
+      showAutofillPrompt: (count, anchorElement) => {
+        if (count > 0 && anchorElement.isConnected) {
+          setPromptBanner({ mode: 'profile', count, anchorElement });
+          announce(`Profile ready for ${count} ${count === 1 ? 'field' : 'fields'}`);
+        }
       },
       showReviewPopup: (items) => {
         if (items.length > 0) {
+          setReviewPaused(false);
           setReviewItems(items);
           setPromptBanner(null);
           setFocusedField(null);
+          announce(
+            `FormUndo found ${items.length} ${items.length === 1 ? 'item' : 'items'} to save to Profile`
+          );
         }
       },
       dismissReloadPrompt: () => setPromptBanner(null),
@@ -791,6 +893,133 @@ export function ContentOverlayHost({
       if (toastTimer) clearTimeout(toastTimer);
     };
   }, [register]);
+
+  // Anchor the 1-line recovery/autofill bar directly beside the first recoverable/matched field
+  useEffect(() => {
+    if (!promptBanner || !promptBanner.anchorElement.isConnected) {
+      setAnchorPos(null);
+      return;
+    }
+
+    let rafId: number | null = null;
+    const measure = () => {
+      rafId = null;
+      const el = promptBanner.anchorElement;
+      if (!el.isConnected) {
+        setAnchorPos(null);
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      if (
+        rect.width < 4 ||
+        rect.height < 4 ||
+        rect.bottom < 0 ||
+        rect.top > window.innerHeight ||
+        rect.right < 0 ||
+        rect.left > window.innerWidth
+      ) {
+        setAnchorPos(null);
+        return;
+      }
+      const barHeight = 36;
+      const barWidth = Math.min(
+        inlineBarRef.current?.offsetWidth || 430,
+        window.innerWidth - 16
+      );
+
+      // Avoid covering a preceding <label> directly above the field
+      let labelRect: DOMRect | null = null;
+      let labelTextRight = rect.left;
+      let labelEl: Element | null = null;
+      if (
+        el instanceof HTMLInputElement ||
+        el instanceof HTMLTextAreaElement ||
+        el instanceof HTMLSelectElement
+      ) {
+        labelEl = el.labels?.[0] ?? null;
+      }
+      if (!labelEl && el.previousElementSibling?.tagName === 'LABEL') {
+        labelEl = el.previousElementSibling;
+      }
+      if (labelEl) {
+        labelRect = labelEl.getBoundingClientRect();
+        // Block-level <label> stretches 100% width; estimate actual text right edge cleanly
+        const textLen = (labelEl.textContent ?? '').trim().length;
+        labelTextRight = Math.min(labelRect.right, labelRect.left + textLen * 8.5 + 12);
+      }
+      const hasLabelAbove = Boolean(
+        labelRect &&
+          labelRect.width > 0 &&
+          labelRect.bottom <= rect.top + 6 &&
+          labelRect.top >= rect.top - 40
+      );
+
+      let top: number;
+      let left: number;
+      if (hasLabelAbove && labelRect) {
+        if (rect.right - labelTextRight >= barWidth + 12 && rect.top >= barHeight + 4) {
+          // Fits cleanly on the right side of the label row with zero overlap on label or heading
+          top = Math.round(rect.top - barHeight - 4);
+          left = Math.round(rect.right - barWidth);
+        } else if (rect.bottom + barHeight + 12 <= window.innerHeight) {
+          // Sit cleanly directly below the field when label row is too narrow
+          top = Math.round(rect.bottom + 6);
+          left = Math.round(rect.left);
+        } else {
+          top = Math.round(Math.max(8, labelRect.top - barHeight - 6));
+          left = Math.round(rect.left);
+        }
+      } else {
+        top =
+          rect.top >= barHeight + 8
+            ? Math.round(rect.top - barHeight - 4)
+            : Math.min(window.innerHeight - barHeight - 8, Math.round(rect.bottom + 6));
+        left = Math.round(rect.left);
+      }
+
+      left = Math.max(8, Math.min(window.innerWidth - barWidth - 8, left));
+      setAnchorPos({ top: Math.max(8, top), left });
+    };
+
+    const schedule = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(measure);
+    };
+
+    measure();
+    window.addEventListener('scroll', schedule, true);
+    window.addEventListener('resize', schedule);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [promptBanner]);
+
+  // Auto-close the post-submit save sheet after 12s (pauses on hover/focus); items stay safely in toolbar popup
+  useEffect(() => {
+    if (!reviewItems || reviewItems.length === 0 || reviewPaused || open) return;
+    const timer = setTimeout(() => {
+      setReviewItems(null);
+      announce('Save sheet closed. Pending items remain in the FormUndo toolbar popup.');
+    }, REVIEW_AUTO_CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [reviewItems, reviewPaused, open]);
+
+  // Escape dismisses inline 1-line bar or save sheet (without discarding pending items)
+  useEffect(() => {
+    if (!promptBanner && !reviewItems) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (reviewItems) {
+        setReviewItems(null);
+      } else if (promptBanner) {
+        setPromptBanner(null);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [promptBanner, reviewItems]);
 
   useEffect(() => {
     void refresh();
@@ -883,13 +1112,26 @@ export function ContentOverlayHost({
     }
   };
 
-  const bottomOffset = showIndicator && countForUrl > 0 && !open ? '60px' : '16px';
+  const handleNeverSite = async (e?: React.MouseEvent) => {
+    if (e && !isTrustedClick(e)) return;
+    setPromptBanner(null);
+    setReviewItems(null);
+    setFocusedField(null);
+    setOpen(false);
+    await onNeverOnThisSite();
+    announce(siteHostname ? `FormUndo disabled on ${siteHostname}` : 'FormUndo disabled on this site');
+  };
 
   return (
-    <div style={{ ['--dv-bottom-offset' as string]: bottomOffset }}>
+    <div>
+      <div className="dv-sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+
       {showInlineTrigger && !open && !locked ? (
         <InlineFieldPopover
           target={focusedField}
+          siteHostname={siteHostname}
           onRestore={handleInlineRestore}
           onFillProfile={handleInlineFillProfile}
           onOpenTimeline={(fieldKey) => {
@@ -899,26 +1141,36 @@ export function ContentOverlayHost({
             setFocusedField(null);
             void refresh();
           }}
+          onNeverOnThisSite={() => handleNeverSite()}
           onDismiss={() => setFocusedField(null)}
         />
       ) : null}
 
       {reviewItems && reviewItems.length > 0 && !open && !locked ? (
         <div
-          className="dv-review-popup"
+          className="dv-save-sheet"
           data-testid="dv-review-popup"
+          data-autoclose-ms={REVIEW_AUTO_CLOSE_MS}
           role="dialog"
-          aria-label="Review profile suggestions"
+          aria-label="Save to FormUndo Profile"
+          onMouseEnter={() => setReviewPaused(true)}
+          onMouseLeave={() => setReviewPaused(false)}
+          onFocus={() => setReviewPaused(true)}
+          onBlur={() => setReviewPaused(false)}
         >
+          <div className="dv-save-progress" aria-hidden="true">
+            <div className="dv-save-progress-bar" />
+          </div>
           <div className="dv-reload-head">
             <span className="dv-reload-title">
-              <UserIcon size={18} />
+              <UserIcon size={16} />
               <span>Save to Profile?</span>
             </span>
             <button
               type="button"
               className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
               aria-label="Dismiss review popup"
+              title="Close — stays in toolbar popup"
               onClick={(e) => void handleDismissReviews(e, false)}
             >
               <CloseIcon size={14} />
@@ -926,15 +1178,15 @@ export function ContentOverlayHost({
           </div>
           <div className="dv-meta">
             {reviewItems.length}{' '}
-            {reviewItems.length === 1 ? 'suggestion' : 'suggestions'} ready for review — nothing is
-            saved until you confirm.
+            {reviewItems.length === 1 ? 'suggestion' : 'suggestions'} ready for review · waits in
+            toolbar if closed.
           </div>
           <div className="dv-review-list">
             {reviewItems.map((item) => (
               <div key={item.id} className="dv-review-row">
                 <span className="dv-review-label">{item.label || item.fieldKey}</span>
                 <span className="dv-review-value">
-                  {item.value.length > 120 ? `${item.value.slice(0, 117)}…` : item.value}
+                  {item.value.length > 100 ? `${item.value.slice(0, 97)}…` : item.value}
                 </span>
               </div>
             ))}
@@ -957,112 +1209,131 @@ export function ContentOverlayHost({
               Discard
             </button>
           </div>
+          <div className="dv-save-foot">
+            <span className="dv-meta">Closes in 12s</span>
+            <button
+              type="button"
+              className="dv-never-link"
+              data-testid="dv-never-site-btn"
+              onClick={(e) => void handleNeverSite(e)}
+            >
+              Never on this site
+            </button>
+          </div>
         </div>
       ) : null}
 
-      {promptBanner && !open && !toast && !locked && !reviewItems ? (
+      {promptBanner && anchorPos && !open && !toast && !locked && !reviewItems ? (
         promptBanner.mode === 'draft' ? (
           <div
-            className="dv-reload-prompt"
+            ref={inlineBarRef}
+            className="dv-inline-bar"
             data-testid="dv-reload-prompt"
             role="region"
             aria-label="FormUndo recovery"
+            style={{ top: anchorPos.top, left: anchorPos.left }}
           >
-            <div className="dv-reload-head">
-              <span className="dv-reload-title">
-                <VaultLogoIcon size={18} />
-                <span>Saved form found</span>
+            <span className="dv-inline-bar-label">
+              <VaultLogoIcon size={15} />
+              <span>Saved draft</span>
+              <span className="dv-inline-bar-meta">
+                · {promptBanner.count} {promptBanner.count === 1 ? 'field' : 'fields'}
               </span>
-              <button
-                type="button"
-                className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
-                aria-label="Dismiss recovery prompt"
-                onClick={() => setPromptBanner(null)}
-              >
-                <CloseIcon size={14} />
-              </button>
-            </div>
-            <div className="dv-meta">
-              {promptBanner.count} {promptBanner.count === 1 ? 'field' : 'fields'} ready ·{' '}
-              {formatRelativeTime(promptBanner.updatedAt)}
-            </div>
-            <div className="dv-reload-actions">
-              <button
-                type="button"
-                className="dv-btn dv-btn-brand dv-btn-sm"
-                disabled={reloadBusy}
-                onClick={(e) => void handleReloadRestoreAll(e)}
-              >
-                <RestoreIcon size={14} />
-                <span>
-                  {reloadBusy ? 'Restoring…' : `Restore all (${promptBanner.count})`}
-                </span>
-              </button>
-              <button
-                type="button"
-                className="dv-btn dv-btn-sm"
-                onClick={(e) => {
-                  if (!isTrustedClick(e)) return;
-                  setOpen(true);
-                  setPromptBanner(null);
-                  setFocusedField(null);
-                  void refresh();
-                }}
-              >
-                Browse
-              </button>
-            </div>
+            </span>
+            <button
+              type="button"
+              className="dv-btn dv-btn-brand dv-btn-sm"
+              aria-label={`Restore all (${promptBanner.count})`}
+              disabled={reloadBusy}
+              onClick={(e) => void handleReloadRestoreAll(e)}
+            >
+              <RestoreIcon size={13} />
+              <span>{reloadBusy ? 'Restoring…' : 'Restore'}</span>
+            </button>
+            <button
+              type="button"
+              className="dv-btn dv-btn-ghost dv-btn-sm"
+              aria-label="Browse"
+              onClick={(e) => {
+                if (!isTrustedClick(e)) return;
+                setOpen(true);
+                setPromptBanner(null);
+                setFocusedField(null);
+                void refresh();
+              }}
+            >
+              Browse
+            </button>
+            <button
+              type="button"
+              className="dv-btn dv-btn-ghost dv-btn-sm"
+              aria-label="Dismiss recovery prompt"
+              onClick={(e) => {
+                if (!isTrustedClick(e)) return;
+                setPromptBanner(null);
+              }}
+            >
+              Dismiss
+            </button>
+            <button
+              type="button"
+              className="dv-never-link"
+              data-testid="dv-never-site-btn"
+              aria-label={siteHostname ? `Never on ${siteHostname}` : 'Never on this site'}
+              onClick={(e) => void handleNeverSite(e)}
+            >
+              Never on this site
+            </button>
           </div>
         ) : (
           <div
-            className="dv-reload-prompt"
+            ref={inlineBarRef}
+            className="dv-inline-bar"
             data-testid="dv-autofill-prompt"
             role="region"
             aria-label="FormUndo profile autofill"
+            style={{ top: anchorPos.top, left: anchorPos.left }}
           >
-            <div className="dv-reload-head">
-              <span className="dv-reload-title">
-                <VaultLogoIcon size={18} />
-                <span>Autofill ready</span>
+            <span className="dv-inline-bar-label">
+              <VaultLogoIcon size={15} />
+              <span>Autofill ready</span>
+              <span className="dv-inline-bar-meta">
+                · {promptBanner.count} {promptBanner.count === 1 ? 'field' : 'fields'} matched
               </span>
-              <button
-                type="button"
-                className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
-                aria-label="Dismiss autofill prompt"
-                onClick={() => setPromptBanner(null)}
-              >
-                <CloseIcon size={14} />
-              </button>
-            </div>
-            <div className="dv-meta">
-              {promptBanner.count} {promptBanner.count === 1 ? 'field' : 'fields'} matched from
-              Profile
-            </div>
-            <div className="dv-reload-actions">
-              <button
-                type="button"
-                className="dv-btn dv-btn-brand dv-btn-sm"
-                disabled={reloadBusy}
-                onClick={(e) => void handleAutofillAll(e)}
-              >
-                <RestoreIcon size={14} />
-                <span>
-                  {reloadBusy
-                    ? 'Filling…'
-                    : `Fill ${promptBanner.count} ${promptBanner.count === 1 ? 'field' : 'fields'}`}
-                </span>
-              </button>
-              <button
-                type="button"
-                className="dv-btn dv-btn-sm"
-                onClick={(e) => {
-                  if (!isTrustedClick(e)) return;
-                  setPromptBanner(null);
-                }}
-              >
-                Dismiss
-              </button>
-            </div>
+            </span>
+            <button
+              type="button"
+              className="dv-btn dv-btn-brand dv-btn-sm"
+              disabled={reloadBusy}
+              onClick={(e) => void handleAutofillAll(e)}
+            >
+              <RestoreIcon size={13} />
+              <span>
+                {reloadBusy
+                  ? 'Filling…'
+                  : `Fill ${promptBanner.count} ${promptBanner.count === 1 ? 'field' : 'fields'}`}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="dv-btn dv-btn-ghost dv-btn-sm"
+              aria-label="Dismiss autofill prompt"
+              onClick={(e) => {
+                if (!isTrustedClick(e)) return;
+                setPromptBanner(null);
+              }}
+            >
+              Dismiss
+            </button>
+            <button
+              type="button"
+              className="dv-never-link"
+              data-testid="dv-never-site-btn"
+              aria-label={siteHostname ? `Never on ${siteHostname}` : 'Never on this site'}
+              onClick={(e) => void handleNeverSite(e)}
+            >
+              Never on this site
+            </button>
           </div>
         )
       ) : null}

@@ -14,9 +14,11 @@ export interface InlineFieldTarget {
 
 export interface InlineFieldPopoverProps {
   target: InlineFieldTarget | null;
+  siteHostname?: string;
   onRestore: (snap: FieldSnapshot) => Promise<void>;
   onFillProfile: (element: Element, suggestion: ProfileSuggestion) => Promise<void>;
   onOpenTimeline: (fieldKey: string) => void;
+  onNeverOnThisSite?: () => Promise<void>;
   onDismiss: () => void;
 }
 
@@ -163,19 +165,36 @@ export const INLINE_POPOVER_STYLES = `
 .dv-inline-link:hover {
   background: var(--dv-brand-soft);
 }
+.dv-inline-never {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 11px;
+  color: var(--dv-text-muted);
+  border-radius: var(--dv-radius-sm);
+  cursor: pointer;
+}
+.dv-inline-never:hover {
+  color: var(--dv-danger);
+  background: var(--dv-danger-bg);
+}
 `;
 
 export function InlineFieldPopover({
   target,
+  siteHostname,
   onRestore,
   onFillProfile,
   onOpenTimeline,
+  onNeverOnThisSite,
   onDismiss,
 }: InlineFieldPopoverProps): React.ReactElement | null {
   const [coords, setCoords] = useState<TriggerCoords | null>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const popoverRef = React.useRef<HTMLDivElement | null>(null);
 
   const recentVersions = useMemo(() => {
     if (!target) return [];
@@ -261,9 +280,45 @@ export function InlineFieldPopover({
         if (popoverOpen) {
           e.stopPropagation();
           setPopoverOpen(false);
+          if (target.element instanceof HTMLElement) {
+            target.element.focus();
+          }
         } else {
           onDismiss();
         }
+        return;
+      }
+
+      if (!popoverOpen && e.altKey && e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        setPopoverOpen(true);
+        requestAnimationFrame(() => {
+          const firstBtn = popoverRef.current?.querySelector<HTMLButtonElement>(
+            '[data-dv-popover-action="true"]:not(:disabled)'
+          );
+          firstBtn?.focus();
+        });
+        return;
+      }
+
+      if (popoverOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        const container = popoverRef.current;
+        if (!container) return;
+        const buttons = Array.from(
+          container.querySelectorAll<HTMLButtonElement>('[data-dv-popover-action="true"]:not(:disabled)')
+        );
+        if (buttons.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const root = container.getRootNode() as Document | ShadowRoot;
+        const active = root.activeElement as HTMLButtonElement | null;
+        const currentIdx = active ? buttons.indexOf(active) : -1;
+        const nextIdx =
+          e.key === 'ArrowDown'
+            ? (currentIdx + 1 + buttons.length) % buttons.length
+            : (currentIdx - 1 + buttons.length) % buttons.length;
+        buttons[nextIdx]?.focus();
       }
     };
 
@@ -358,11 +413,20 @@ export function InlineFieldPopover({
     <>
       <button
         type="button"
+        tabIndex={-1}
         className="dv-inline-trigger"
         data-testid="dv-inline-trigger"
-        aria-label={recentVersions.length > 0 ? 'Show saved drafts' : 'Show profile suggestions'}
+        aria-label={
+          recentVersions.length > 0
+            ? 'Show saved drafts (Alt+Down)'
+            : 'Show profile suggestions (Alt+Down)'
+        }
         aria-expanded={popoverOpen}
-        title={recentVersions.length > 0 ? 'Show saved drafts' : 'Fill from Profile'}
+        title={
+          recentVersions.length > 0
+            ? 'Show saved drafts (Alt+Down)'
+            : 'Fill from Profile (Alt+Down)'
+        }
         style={{ top: coords.top, left: coords.left }}
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => {
@@ -378,6 +442,7 @@ export function InlineFieldPopover({
 
       {popoverOpen ? (
         <div
+          ref={popoverRef}
           className="dv-inline-popover"
           data-testid="dv-inline-popover"
           role="dialog"
@@ -423,6 +488,7 @@ export function InlineFieldPopover({
                   <button
                     type="button"
                     className="dv-btn dv-btn-brand dv-btn-sm"
+                    data-dv-popover-action="true"
                     disabled={busyKey !== null}
                     onClick={(e) => void handleRestoreClick(e, snap)}
                   >
@@ -454,6 +520,7 @@ export function InlineFieldPopover({
                     <button
                       type="button"
                       className="dv-btn dv-btn-brand dv-btn-sm"
+                      data-dv-popover-action="true"
                       disabled={busyKey !== null}
                       onClick={(e) => void handleFillProfileClick(e, key, suggestion)}
                     >
@@ -469,20 +536,39 @@ export function InlineFieldPopover({
             <span className="dv-inline-field-name" title={target.label || 'Field'}>
               {target.label || 'Field'}
             </span>
-            {target.fieldKey && target.versions.length > 0 ? (
-              <button
-                type="button"
-                className="dv-inline-link"
-                onClick={(e) => {
-                  if (!isTrustedEvent(e)) return;
-                  setPopoverOpen(false);
-                  onOpenTimeline(target.fieldKey!);
-                }}
-              >
-                <HistoryIcon size={13} />
-                <span>Open timeline</span>
-              </button>
-            ) : null}
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {onNeverOnThisSite ? (
+                <button
+                  type="button"
+                  className="dv-inline-never"
+                  data-testid="dv-never-site-btn"
+                  aria-label={
+                    siteHostname ? `Never on ${siteHostname}` : 'Never on this site'
+                  }
+                  onClick={(e) => {
+                    if (!isTrustedEvent(e)) return;
+                    setPopoverOpen(false);
+                    void onNeverOnThisSite();
+                  }}
+                >
+                  Never on this site
+                </button>
+              ) : null}
+              {target.fieldKey && target.versions.length > 0 ? (
+                <button
+                  type="button"
+                  className="dv-inline-link"
+                  onClick={(e) => {
+                    if (!isTrustedEvent(e)) return;
+                    setPopoverOpen(false);
+                    onOpenTimeline(target.fieldKey!);
+                  }}
+                >
+                  <HistoryIcon size={13} />
+                  <span>Open timeline</span>
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
       ) : null}

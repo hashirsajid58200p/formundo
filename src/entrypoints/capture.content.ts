@@ -264,6 +264,7 @@ export default defineContentScript({
       if (drafts && !drafts.locked && drafts.form?.fields.length) {
         const allElements = collectTrackableElements(document);
         const emptyFieldKeys: string[] = [];
+        let firstEmptyMatch: Element | null = null;
         for (const field of drafts.form.fields) {
           const match = findMatchingElement(field, document, window.location.href, allElements);
           if (
@@ -272,10 +273,11 @@ export default defineContentScript({
             extractElementValue(match).value.trim() === ''
           ) {
             emptyFieldKeys.push(field.fieldKey);
+            if (!firstEmptyMatch) firstEmptyMatch = match;
           }
         }
 
-        if (emptyFieldKeys.length > 0) {
+        if (emptyFieldKeys.length > 0 && firstEmptyMatch) {
           let promptedSet = promptedDraftFieldKeys.get(canonicalUrl);
           if (!promptedSet) {
             promptedSet = new Set<string>();
@@ -285,7 +287,7 @@ export default defineContentScript({
           if (hasUnpromptedField) {
             for (const key of emptyFieldKeys) promptedSet.add(key);
             controller?.dismissReviewPopup();
-            controller?.showReloadPrompt(emptyFieldKeys.length, drafts.form.updatedAt);
+            controller?.showReloadPrompt(emptyFieldKeys.length, drafts.form.updatedAt, firstEmptyMatch);
           }
           return;
         }
@@ -315,7 +317,7 @@ export default defineContentScript({
         }
       }
 
-      // Priority 3: Cross-site Profile Autofill when >= 2 empty visible fields match
+      // Priority 3: Cross-site Profile Autofill when >= 2 empty visible fields match (1-line anchored bar)
       if (
         config.enableProfileAutofill &&
         !drafts?.locked &&
@@ -325,9 +327,9 @@ export default defineContentScript({
         const profile = cachedProfile ?? (await loadProfile());
         if (profile.length > 0) {
           const matches = findAutofillTargets(profile, document, config.exclusions);
-          if (matches.length >= 2) {
+          if (matches.length >= 2 && matches[0]) {
             autofillPromptedUrls.add(canonicalUrl);
-            controller?.showAutofillPrompt(matches.length);
+            controller?.showAutofillPrompt(matches.length, matches[0].element);
           }
         }
       }
@@ -491,6 +493,28 @@ export default defineContentScript({
       }
     };
 
+    const handleNeverOnThisSite = async (): Promise<void> => {
+      const host = window.location.hostname;
+      if (!host) return;
+      try {
+        const res = await sendBackgroundMessage<
+          Extract<BackgroundResponse, { ok: true; config: VaultConfig }>
+        >({
+          type: 'ADD_BLOCKED_DOMAIN',
+          domain: host,
+        });
+        if (res.ok) {
+          config = res.config;
+          syncTrackerActive();
+          controller?.dismissReloadPrompt();
+          controller?.dismissReviewPopup();
+          controller?.setFocusedField(null);
+        }
+      } catch {
+        // Ignore invalidated worker
+      }
+    };
+
     const handleUnlock = async (passphrase: string): Promise<boolean> => {
       const res = await sendBackgroundMessage<
         Extract<BackgroundResponse, { ok: true; unlocked: boolean }>
@@ -524,6 +548,7 @@ export default defineContentScript({
           ctrl.refreshIndicator(config.showIndicator);
           ctrl.refreshInlineTrigger(config.showInlineTrigger);
         },
+        siteHostname: window.location.hostname,
         loadPageDrafts,
         onRestoreForm: handleRestoreForm,
         onRestoreField: handleRestoreField,
@@ -531,6 +556,7 @@ export default defineContentScript({
         onAutofillProfile: handleAutofillProfile,
         onAcceptPendingReviews: handleAcceptPendingReviews,
         onDismissPendingReviews: handleDismissPendingReviews,
+        onNeverOnThisSite: handleNeverOnThisSite,
         onUnlock: handleUnlock,
       })
     );
@@ -645,6 +671,27 @@ export default defineContentScript({
       })();
     };
     window.addEventListener('focusin', onFocusIn, true);
+
+    // Hide the focused-field icon immediately on blur (Tab or click outside) unless focus moved into FormUndo UI
+    const onFocusOutInline = (ev: FocusEvent) => {
+      if (!activeInlineElement) return;
+      const related = ev.relatedTarget;
+      if (
+        related instanceof Element &&
+        (related.getAttribute('data-formundo-ui') === 'true' ||
+          related.closest?.('[data-formundo-ui="true"]'))
+      ) {
+        return;
+      }
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+      const primaryTarget = path.length > 0 ? path[0] ?? ev.target : ev.target;
+      const el = resolveEditableRoot(primaryTarget);
+      if (!el || el === activeInlineElement) {
+        activeInlineElement = null;
+        controller?.setFocusedField(null);
+      }
+    };
+    window.addEventListener('focusout', onFocusOutInline, true);
 
     // Track live editable profile candidates so form disappearance / button-only submit never misses fields
     const rememberProfileCandidate = (el: Element) => {
@@ -1046,6 +1093,7 @@ export default defineContentScript({
       navApi?.removeEventListener?.('navigatesuccess', checkLocationChanged);
       tracker.destroy();
       window.removeEventListener('focusin', onFocusIn, true);
+      window.removeEventListener('focusout', onFocusOutInline, true);
       window.removeEventListener('focusout', onLearnFieldEvent, true);
       window.removeEventListener('change', onLearnFieldEvent, true);
       window.removeEventListener('submit', onSubmit, true);

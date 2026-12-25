@@ -106,9 +106,9 @@ test('captures multi-field form + Shadow DOM across hard reload, restores all co
   await expect(page.getByTestId('full-name')).toHaveValue('');
   await expect(page.getByTestId('cover-letter')).toHaveValue('');
 
-  // Reload prompt appears -> open Browse (Time Machine) and verify all 4 non-sensitive fields were captured
+  // Reload prompt appears as 1-line bar beside first field -> open Browse (Time Machine) and verify all 4 non-sensitive fields were captured
   await overlay.waitForTestId('dv-reload-prompt', 8000);
-  expect(await overlay.getTextByTestId('dv-reload-prompt')).toContain('Saved form found');
+  expect(await overlay.getTextByTestId('dv-reload-prompt')).toContain('Saved draft');
   await overlay.clickButton('Browse', 'dv-reload-prompt');
 
   await overlay.clickButton(/Restore Entire Form \(4\)/i);
@@ -236,37 +236,16 @@ test('shows post-reload recovery prompt and inline field popover for empty field
   await page.waitForTimeout(1600);
   await overlay.waitForTestIdHidden('dv-floating-pill');
 
-  // Hard reload -> Post-Reload Recovery Prompt appears automatically
+  // Hard reload -> 1-line inline recovery bar appears beside the first recoverable field
   await page.reload({ waitUntil: 'domcontentloaded' });
   await overlay.waitForTestId('dv-reload-prompt', 8000);
   const promptText = await overlay.getTextByTestId('dv-reload-prompt');
-  expect(promptText).toContain('Saved form found');
-  expect(promptText).toContain('2 fields ready');
+  expect(promptText).toContain('Saved draft');
+  expect(promptText).toContain('2 fields');
 
-  // Dismiss reload prompt and verify inline field icon stays hidden by default
+  // Dismiss inline recovery bar and verify focused-field icon appears on focus (Phase 3 default) and leaves on blur/typing
   await overlay.clickButton('Dismiss recovery prompt', 'dv-reload-prompt');
   await overlay.waitForTestIdHidden('dv-reload-prompt');
-
-  await nameInput.click();
-  await page.waitForTimeout(300);
-  await overlay.waitForTestIdHidden('dv-inline-trigger');
-
-  // Opt-in to inline field trigger in Settings and verify it still works when enabled
-  const optPage = await context.newPage();
-  await optPage.goto(`chrome-extension://${extensionId}/options.html`);
-  await optPage.evaluate(async () => {
-    const runtime = (
-      globalThis as unknown as {
-        chrome?: { runtime: { sendMessage: (msg: unknown) => Promise<unknown> } };
-      }
-    ).chrome?.runtime;
-    await runtime?.sendMessage({ type: 'UPDATE_CONFIG', patch: { showInlineTrigger: true } });
-  });
-  await optPage.close();
-
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await overlay.waitForTestId('dv-reload-prompt', 8000);
-  await overlay.clickButton('Dismiss recovery prompt', 'dv-reload-prompt');
 
   await nameInput.click();
   await overlay.waitForTestId('dv-inline-trigger', 5000);
@@ -280,20 +259,7 @@ test('shows post-reload recovery prompt and inline field popover for empty field
   await overlay.clickButton('Restore', 'dv-inline-popover');
   await expect(nameInput).toHaveValue('Amina Tariq');
 
-  // Reset opt-in back to quiet default
-  const resetPage = await context.newPage();
-  await resetPage.goto(`chrome-extension://${extensionId}/options.html`);
-  await resetPage.evaluate(async () => {
-    const runtime = (
-      globalThis as unknown as {
-        chrome?: { runtime: { sendMessage: (msg: unknown) => Promise<unknown> } };
-      }
-    ).chrome?.runtime;
-    await runtime?.sendMessage({ type: 'UPDATE_CONFIG', patch: { showInlineTrigger: false } });
-  });
-  await resetPage.close();
-
-  // Reload again and verify 1-click Restore all on the recovery prompt
+  // Reload again and verify 1-click Restore on the inline recovery bar
   await page.reload({ waitUntil: 'domcontentloaded' });
   await overlay.waitForTestId('dv-reload-prompt', 8000);
   await overlay.clickButton(/Restore all/i, 'dv-reload-prompt');
@@ -378,7 +344,7 @@ test('learns personal profile from Site A and dynamically autofills differently-
   await overlayB.waitForTestId('dv-autofill-prompt', 8000);
   const autofillText = await overlayB.getTextByTestId('dv-autofill-prompt');
   expect(autofillText).toContain('Autofill ready');
-  expect(autofillText).toContain('5 fields matched from Profile');
+  expect(autofillText).toContain('5 fields matched');
 
   // 1-click Fill -> auto-joins firstName+lastName, fuzzy-matches PK for Pakistan, matches custom Discord Username!
   await overlayB.clickButton(/Fill 5 fields/i, 'dv-autofill-prompt');
@@ -395,7 +361,7 @@ test('learns personal profile from Site A and dynamically autofills differently-
 
   await pageB.reload({ waitUntil: 'domcontentloaded' });
   await overlayB.waitForTestId('dv-reload-prompt', 8000);
-  expect(await overlayB.getTextByTestId('dv-reload-prompt')).toContain('Saved form found');
+  expect(await overlayB.getTextByTestId('dv-reload-prompt')).toContain('Saved draft');
   await overlayB.clickButton(/Restore all/i, 'dv-reload-prompt');
   await expect(pageB.getByTestId('b-email')).toHaveValue('conference-alias@formundo.dev');
 

@@ -643,3 +643,109 @@ test('A14 [Phase 2 Exit Check]: rapid draft flushes on tab close and survives cl
     rmSync(persistentDir, { recursive: true, force: true });
   }
 });
+
+test('A15 [Phase 3 Exit Check]: quiet interface shows nothing when idle, field icon leaves on blur/typing, save sheet auto-closes in 12s while waiting in popup, and Never on this site blocks host', async () => {
+  await clearPendingReviews();
+
+  // 1) Page with nothing to offer -> ZERO visible FormUndo UI
+  const cleanPage = await context.newPage();
+  await cleanPage.goto(`${primaryUrl}/audit/thanks`);
+  await cleanPage.waitForTimeout(500);
+  const cleanOverlay = await attachClosedOverlay(cleanPage);
+  expect(await cleanOverlay.isTestIdVisible('dv-reload-prompt')).toBe(false);
+  expect(await cleanOverlay.isTestIdVisible('dv-autofill-prompt')).toBe(false);
+  expect(await cleanOverlay.isTestIdVisible('dv-review-popup')).toBe(false);
+  expect(await cleanOverlay.isTestIdVisible('dv-inline-trigger')).toBe(false);
+  expect(await cleanOverlay.isTestIdVisible('dv-floating-pill')).toBe(false);
+  expect(await cleanOverlay.isTestIdVisible('dv-toast')).toBe(false);
+  await cleanOverlay.dispose();
+  await cleanPage.close();
+
+  // 2) Focused field icon appears only when focused, leaves on blur (Tab) and leaves on typing
+  await seedProfileEntries([
+    {
+      fieldKey: 'linkedin',
+      category: 'links',
+      label: 'LinkedIn',
+      value: 'https://www.linkedin.com/in/jordantaylor',
+    },
+  ]);
+  const fieldPage = await context.newPage();
+  await fieldPage.goto(`${primaryUrl}/audit/single-linkedin`);
+  const fieldOverlay = await attachClosedOverlay(fieldPage);
+  const liInput = fieldPage.getByTestId('only-linkedin');
+
+  // Before focus -> nothing visible
+  await fieldPage.waitForTimeout(400);
+  expect(await fieldOverlay.isTestIdVisible('dv-inline-trigger')).toBe(false);
+
+  // Focus -> small icon inside field appears
+  await liInput.click();
+  await fieldOverlay.waitForTestId('dv-inline-trigger', 3000);
+
+  // Blur via Tab -> icon leaves immediately
+  await fieldPage.keyboard.press('Tab');
+  await fieldOverlay.waitForTestIdHidden('dv-inline-trigger', 2000);
+
+  // Focus again -> icon returns -> typing hides it immediately
+  await liInput.click();
+  await fieldOverlay.waitForTestId('dv-inline-trigger', 3000);
+  await fieldPage.keyboard.type('h');
+  await fieldOverlay.waitForTestIdHidden('dv-inline-trigger', 2000);
+
+  await fieldOverlay.dispose();
+  await fieldPage.close();
+
+  // 3) Post-submit save sheet sits top-right, auto-closes after 12s, and items stay waiting in toolbar popup
+  const submitPage = await context.newPage();
+  await submitPage.goto(`${primaryUrl}/audit/button-submit?inplace=1`);
+  await submitPage.getByTestId('bs-name').fill('Morgan Ellis');
+  await submitPage.getByTestId('bs-email').fill('morgan.ellis@example.net');
+  await submitPage.getByTestId('bs-submit').click();
+
+  const submitOverlay = await attachClosedOverlay(submitPage);
+  await submitOverlay.waitForTestId('dv-review-popup', 3000);
+
+  const sheetStyle = await submitOverlay.getComputedStyleByTestId('dv-review-popup');
+  expect(sheetStyle.position).toBe('fixed');
+  expect(sheetStyle.top).toBe('14px');
+  expect(sheetStyle.right).toBe('14px');
+
+  // Wait for 12s auto-close (move mouse away so hover doesn't pause the timer)
+  await submitPage.mouse.move(10, 10);
+  await submitOverlay.waitForTestIdHidden('dv-review-popup', 14_000);
+
+  // Pending items MUST still be waiting in the toolbar popup!
+  const popupPage = await context.newPage();
+  await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
+  await expect(popupPage.getByTestId('popup-pending-reviews')).toContainText(
+    'morgan.ellis@example.net',
+    { timeout: 3000 }
+  );
+  await popupPage.close();
+  await submitOverlay.dispose();
+  await submitPage.close();
+  await clearPendingReviews();
+
+  // 4) "Never on this site" blocks the host permanently from the inline bar
+  const neverPage = await context.newPage();
+  await neverPage.goto(`${crossOriginUrl}/audit/late-fields?mode=staggered&lateMs=50`);
+  await neverPage.getByTestId('early-name').fill('Jordan Taylor');
+  await neverPage.waitForTimeout(1600);
+  await neverPage.reload({ waitUntil: 'domcontentloaded' });
+
+  const neverOverlay = await attachClosedOverlay(neverPage);
+  await neverOverlay.waitForTestId('dv-reload-prompt', 4000);
+  await neverOverlay.clickByTestId('dv-never-site-btn');
+  await neverOverlay.waitForTestIdHidden('dv-reload-prompt', 2000);
+
+  // Reloading the blocked host shows nothing
+  await neverPage.reload({ waitUntil: 'domcontentloaded' });
+  await neverPage.waitForTimeout(600);
+  expect(await neverOverlay.isTestIdVisible('dv-reload-prompt')).toBe(false);
+
+  // Clean up blocked localhost domain so other tests aren't affected
+  await sendRuntimeMessage({ type: 'REMOVE_BLOCKED_DOMAIN', domain: 'localhost' });
+  await neverOverlay.dispose();
+  await neverPage.close();
+});
