@@ -27,6 +27,7 @@ export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-react'],
   manifest: ({ browser }) => ({
+    default_locale: 'en',
     name: 'FormUndo: Form Saver, Autofill & Form Recovery',
     short_name: 'FormUndo',
     description:

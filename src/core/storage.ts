@@ -49,6 +49,7 @@ export const DEFAULT_VAULT_CONFIG: VaultConfig = {
   },
   passphraseLockEnabled: false,
   autoLockMinutes: 15,
+  onboardingCompleted: false,
 };
 
 interface StorageAreaLike {

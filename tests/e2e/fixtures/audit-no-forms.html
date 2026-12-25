@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Plain Article — No Forms</title>
+  </head>
+  <body>
+    <main>
+      <h1>Quarterly Engineering Notes</h1>
+      <p>This page has zero form inputs, textareas, selects, or contenteditable regions.</p>
+      <div id="live-counter">0</div>
+    </main>
+    <script>
+      let n = 0;
+      setInterval(() => {
+        n += 1;
+        document.getElementById('live-counter').textContent = String(n);
+      }, 200);
+    </script>
+  </body>
+</html>

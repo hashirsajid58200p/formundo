@@ -27,6 +27,7 @@ function resolveAuditFixture(pathname: string): string {
   if (pathname.startsWith('/audit/late-fields')) return 'audit-late-fields.html';
   if (pathname.startsWith('/audit/spa/')) return 'audit-spa-pushstate.html';
   if (pathname.startsWith('/audit/hostile')) return 'audit-hostile.html';
+  if (pathname.startsWith('/audit/no-forms')) return 'audit-no-forms.html';
   return 'audit-normal-submit.html';
 }
 
@@ -898,5 +899,60 @@ test('A18 [Phase 7]: draft search shows grouped version history + one-click copy
   await expect(optPage.getByTestId('dv-what-is-saved')).toContainText(/Zero FormUndo servers/i);
   await expect(optPage.getByTestId('dv-what-is-saved')).toContainText(/Temporary drafts/i);
   await expect(optPage.getByTestId('dv-what-is-saved')).toContainText(/Permanent profile/i);
+  await optPage.close();
+});
+
+test('A19 [Phase 8]: zero-DOM idle footprint on form-less pages, 3-step onboarding flow, and i18n locale manifest', async () => {
+  // 1) Built manifest declares default_locale: "en"
+  const manifest = JSON.parse(readFileSync(join(EXTENSION_PATH, 'manifest.json'), 'utf-8')) as {
+    default_locale?: string;
+  };
+  expect(manifest.default_locale).toBe('en');
+
+  // 2) On a page with NO forms (and no pending reviews), FormUndo mounts ZERO overlay DOM nodes
+  const cleanPage = await context.newPage();
+  await cleanPage.goto(`${primaryUrl}/audit/no-forms`);
+  await cleanPage.waitForTimeout(800);
+  const hostCount = await cleanPage.locator('[data-formundo-ui="true"]').count();
+  await cleanPage.close();
+  expect(hostCount, 'Form-less idle page should not mount React/Shadow DOM overlay').toBe(0);
+
+  // 3) 3-step First-Run Onboarding in Options: try demo -> choose retention -> finish local-only
+  const optPage = await context.newPage();
+  await optPage.goto(`chrome-extension://${extensionId}/options.html`);
+  await expect(optPage.getByTestId('dv-onboarding-card')).toBeVisible({ timeout: 3000 });
+
+  // Step 1: Try demo form -> simulate accidental clear -> restore
+  await optPage.getByTestId('dv-demo-note').fill('My important job answer');
+  await optPage.getByTestId('dv-demo-wipe').click();
+  await expect(optPage.getByTestId('dv-demo-note')).toHaveValue('');
+  await optPage.getByTestId('dv-demo-restore').click();
+  await expect(optPage.getByTestId('dv-demo-note')).toHaveValue('My important job answer');
+  await optPage.getByTestId('dv-onboarding-next').click();
+
+  // Step 2: Choose draft retention time (7 days)
+  await optPage.getByTestId('dv-onboarding-retention-7').click();
+  await optPage.getByTestId('dv-onboarding-next').click();
+
+  // Step 3: Finish local-only (optional Google sync clearly offered)
+  await expect(optPage.getByTestId('dv-onboarding-card')).toContainText(/Google Drive/i);
+  await optPage.getByTestId('dv-onboarding-finish').click();
+  await expect(optPage.getByTestId('dv-onboarding-card')).toBeHidden({ timeout: 3000 });
+
+  // Reload Options -> onboarding stays completed, and retention is 7 days
+  await optPage.reload();
+  await expect(optPage.getByTestId('dv-onboarding-card')).toBeHidden();
+  await optPage.getByRole('button', { name: 'Settings', exact: true }).click();
+  const retVal = await optPage
+    .locator('label.dv-setting-row', { hasText: 'Keep drafts for' })
+    .locator('select')
+    .inputValue();
+  expect(retVal).toBe('7');
+
+  // Reset retention back to default 3 days for cleanliness
+  await optPage
+    .locator('label.dv-setting-row', { hasText: 'Keep drafts for' })
+    .locator('select')
+    .selectOption('3');
   await optPage.close();
 });

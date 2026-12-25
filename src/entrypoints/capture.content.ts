@@ -79,8 +79,25 @@ export default defineContentScript({
 
     let config: VaultConfig = structuredClone(DEFAULT_VAULT_CONFIG);
     let controller: OverlayController | null = null;
+    let overlayMountPromise: Promise<OverlayController | null> | null = null;
     let reactRoot: Root | null = null;
     let hostEl: HTMLDivElement | null = null;
+    let ensureOverlayMountedFn: (() => Promise<OverlayController | null>) | null = null;
+    const ensureOverlayMounted = (): Promise<OverlayController | null> => {
+      if (controller) return Promise.resolve(controller);
+      return ensureOverlayMountedFn ? ensureOverlayMountedFn() : Promise.resolve(null);
+    };
+
+    const EDITABLE_QUICK_SELECTOR =
+      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]):not([type="reset"]):not([type="image"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"]';
+
+    const hasEditableElementsInDoc = (): boolean => {
+      try {
+        return Boolean(document.querySelector(EDITABLE_QUICK_SELECTOR));
+      } catch {
+        return true;
+      }
+    };
     let cachedDrafts: LoadedPageDrafts | null = null;
     let cachedProfile: ProfileFieldEntry[] | null = null;
     let activeInlineElement: Element | null = null;
@@ -246,7 +263,8 @@ export default defineContentScript({
           Extract<BackgroundResponse, { ok: true; pending: PendingReviewEntry[] }>
         >({ type: 'GET_PENDING_REVIEWS' });
         if (res.ok && !res.locked && res.pending.length > 0) {
-          controller?.showReviewPopup(res.pending);
+          const ctrl = await ensureOverlayMounted();
+          ctrl?.showReviewPopup(res.pending);
         }
       } catch {
         // Ignore invalidated worker
@@ -256,6 +274,27 @@ export default defineContentScript({
     const runReloadPromptCheck = async (): Promise<void> => {
       if (!canCaptureCurrentPage()) return;
       const { canonicalUrl } = getCanonicalUrl(window.location.href);
+      const hasEditable = hasEditableElementsInDoc();
+
+      // Performance budget: on pages with zero editable elements (articles, docs, thank-you pages),
+      // skip draft/profile lookups completely and only check pending reviews once in the top frame.
+      if (!hasEditable) {
+        if (isTopFrame && config.autoLearnProfile && !reviewPromptedUrls.has(canonicalUrl)) {
+          try {
+            const pendingRes = await sendBackgroundMessage<
+              Extract<BackgroundResponse, { ok: true; locked: boolean; pending: PendingReviewEntry[] }>
+            >({ type: 'GET_PENDING_REVIEWS' });
+            if (pendingRes.ok && !pendingRes.locked && pendingRes.pending.length > 0) {
+              reviewPromptedUrls.add(canonicalUrl);
+              const ctrl = await ensureOverlayMounted();
+              ctrl?.showReviewPopup(pendingRes.pending);
+            }
+          } catch {
+            // Ignore invalidated worker
+          }
+        }
+        return;
+      }
 
       const drafts = cachedDrafts ?? (await loadPageDrafts());
 
@@ -286,8 +325,9 @@ export default defineContentScript({
           const hasUnpromptedField = emptyFieldKeys.some((key) => !promptedSet!.has(key));
           if (hasUnpromptedField) {
             for (const key of emptyFieldKeys) promptedSet.add(key);
-            controller?.dismissReviewPopup();
-            controller?.showReloadPrompt(emptyFieldKeys.length, drafts.form.updatedAt, firstEmptyMatch);
+            const ctrl = await ensureOverlayMounted();
+            ctrl?.dismissReviewPopup();
+            ctrl?.showReloadPrompt(emptyFieldKeys.length, drafts.form.updatedAt, firstEmptyMatch);
           }
           return;
         }
@@ -309,7 +349,8 @@ export default defineContentScript({
           >({ type: 'GET_PENDING_REVIEWS' });
           if (pendingRes.ok && !pendingRes.locked && pendingRes.pending.length > 0) {
             reviewPromptedUrls.add(canonicalUrl);
-            controller?.showReviewPopup(pendingRes.pending);
+            const ctrl = await ensureOverlayMounted();
+            ctrl?.showReviewPopup(pendingRes.pending);
             return;
           }
         } catch {
@@ -329,7 +370,8 @@ export default defineContentScript({
           const matches = findAutofillTargets(profile, document, config.exclusions);
           if (matches.length >= 2 && matches[0]) {
             autofillPromptedUrls.add(canonicalUrl);
-            controller?.showAutofillPrompt(matches.length, matches[0].element);
+            const ctrl = await ensureOverlayMounted();
+            ctrl?.showAutofillPrompt(matches.length, matches[0].element);
           }
         }
       }
@@ -529,37 +571,56 @@ export default defineContentScript({
       return res.ok && res.unlocked;
     };
 
-    // Mount isolated CLOSED Shadow DOM UI host so hostile pages cannot read suggestions or click buttons
-    hostEl = document.createElement('div');
-    hostEl.setAttribute('data-formundo-ui', 'true');
-    const shadow = hostEl.attachShadow({ mode: 'closed' });
+    // Lazy-mount isolated CLOSED Shadow DOM UI host only when FormUndo actually has something to show
+    // (or when user explicitly enabled the floating widget), keeping form-less pages at zero DOM overhead.
+    ensureOverlayMountedFn = () => {
+      if (controller) return Promise.resolve(controller);
+      if (overlayMountPromise) return overlayMountPromise;
 
-    const styleEl = document.createElement('style');
-    styleEl.textContent = `${themeCss}\n${OVERLAY_STYLES}`;
-    const mountEl = document.createElement('div');
-    shadow.append(styleEl, mountEl);
-    (document.body ?? document.documentElement).appendChild(hostEl);
+      overlayMountPromise = new Promise<OverlayController | null>((resolveMount) => {
+        hostEl = document.createElement('div');
+        hostEl.setAttribute('data-formundo-ui', 'true');
+        const shadow = hostEl.attachShadow({ mode: 'closed' });
 
-    reactRoot = createRoot(mountEl);
-    reactRoot.render(
-      React.createElement(ContentOverlayHost, {
-        register: (ctrl) => {
-          controller = ctrl;
-          ctrl.refreshIndicator(config.showIndicator);
-          ctrl.refreshInlineTrigger(config.showInlineTrigger);
-        },
-        siteHostname: window.location.hostname,
-        loadPageDrafts,
-        onRestoreForm: handleRestoreForm,
-        onRestoreField: handleRestoreField,
-        onFillProfileField: handleFillProfileField,
-        onAutofillProfile: handleAutofillProfile,
-        onAcceptPendingReviews: handleAcceptPendingReviews,
-        onDismissPendingReviews: handleDismissPendingReviews,
-        onNeverOnThisSite: handleNeverOnThisSite,
-        onUnlock: handleUnlock,
-      })
-    );
+        const styleEl = document.createElement('style');
+        styleEl.textContent = `${themeCss}\n${OVERLAY_STYLES}`;
+        const mountEl = document.createElement('div');
+        shadow.append(styleEl, mountEl);
+        (document.body ?? document.documentElement).appendChild(hostEl);
+
+        let settled = false;
+        reactRoot = createRoot(mountEl);
+        reactRoot.render(
+          React.createElement(ContentOverlayHost, {
+            register: (ctrl) => {
+              controller = ctrl;
+              ctrl.refreshIndicator(config.showIndicator);
+              ctrl.refreshInlineTrigger(config.showInlineTrigger);
+              if (!settled) {
+                settled = true;
+                resolveMount(ctrl);
+              }
+            },
+            siteHostname: window.location.hostname,
+            loadPageDrafts,
+            onRestoreForm: handleRestoreForm,
+            onRestoreField: handleRestoreField,
+            onFillProfileField: handleFillProfileField,
+            onAutofillProfile: handleAutofillProfile,
+            onAcceptPendingReviews: handleAcceptPendingReviews,
+            onDismissPendingReviews: handleDismissPendingReviews,
+            onNeverOnThisSite: handleNeverOnThisSite,
+            onUnlock: handleUnlock,
+          })
+        );
+      });
+
+      return overlayMountPromise;
+    };
+
+    if (config.showIndicator) {
+      void ensureOverlayMounted();
+    }
 
     scheduleReloadPromptCheck();
 
@@ -657,7 +718,8 @@ export default defineContentScript({
             versions[0]?.payload.label ||
             profileMatch?.classification.label ||
             '';
-          controller?.setFocusedField({
+          const ctrl = await ensureOverlayMounted();
+          ctrl?.setFocusedField({
             element: el,
             fieldKey: versions.length > 0 ? fieldKey : undefined,
             label,
@@ -841,7 +903,7 @@ export default defineContentScript({
       if (!ev.isTrusted) return;
       if (ev.altKey && ev.shiftKey && ev.key.toLowerCase() === 'r') {
         ev.preventDefault();
-        controller?.open();
+        void ensureOverlayMounted().then((ctrl) => ctrl?.open());
       }
       if (ev.key === 'Enter') {
         queueMicrotask(() => checkLocationChanged());
@@ -911,28 +973,43 @@ export default defineContentScript({
     navApi?.addEventListener?.('currententrychange', checkLocationChanged);
     navApi?.addEventListener?.('navigatesuccess', checkLocationChanged);
 
-    // Lightweight cross-browser fallback for Firefox & programmatic pushState with zero DOM mutations
-    const urlPollTimer = setInterval(checkLocationChanged, 400);
+    // Lightweight fallback ONLY for browsers without native window.navigation (e.g. Firefox)
+    const urlPollTimer = navApi ? null : setInterval(checkLocationChanged, 400);
 
     // Watch DOM changes: late-rendered fields (A13) + form disappearance submit detection (A3)
+    // Ignore non-form DOM churn (counters, ads, timers) to stay within the performance budget.
     const mutationObserver = new MutationObserver((records) => {
       checkLocationChanged();
 
       let removedFormOrEditedField = false;
+      let addedEditable = false;
       for (const rec of records) {
-        if (rec.removedNodes.length === 0) continue;
         for (const node of rec.removedNodes) {
           if (!(node instanceof Element)) continue;
           if (node.getAttribute('data-formundo-ui') === 'true') continue;
           if (
             node.tagName === 'FORM' ||
+            node.matches?.(EDITABLE_QUICK_SELECTOR) ||
             node.querySelector?.('form, input, textarea, select, [contenteditable]') !== null
           ) {
             removedFormOrEditedField = true;
             break;
           }
         }
-        if (removedFormOrEditedField) break;
+        if (!addedEditable) {
+          for (const node of rec.addedNodes) {
+            if (!(node instanceof Element)) continue;
+            if (node.getAttribute('data-formundo-ui') === 'true') continue;
+            if (
+              node.tagName === 'FORM' ||
+              node.matches?.(EDITABLE_QUICK_SELECTOR) ||
+              node.querySelector?.(EDITABLE_QUICK_SELECTOR) !== null
+            ) {
+              addedEditable = true;
+              break;
+            }
+          }
+        }
       }
 
       if (removedFormOrEditedField) {
@@ -963,8 +1040,10 @@ export default defineContentScript({
         }
       }
 
-      cachedDrafts = null;
-      scheduleReloadPromptCheck(120);
+      if (addedEditable || removedFormOrEditedField) {
+        cachedDrafts = null;
+        scheduleReloadPromptCheck(120);
+      }
     });
     mutationObserver.observe(document.documentElement, {
       childList: true,
@@ -1005,7 +1084,8 @@ export default defineContentScript({
               return;
             }
             case 'OPEN_OVERLAY': {
-              controller?.open(req.focusFieldKey, req.toast);
+              const ctrl = await ensureOverlayMounted();
+              ctrl?.open(req.focusFieldKey, req.toast);
               sendResponse({ ok: true });
               return;
             }
@@ -1017,9 +1097,10 @@ export default defineContentScript({
                   batchWithRaf: true,
                 })
               );
-              controller?.dismissReloadPrompt();
-              controller?.setFocusedField(null);
-              controller?.showToast(
+              const ctrl = await ensureOverlayMounted();
+              ctrl?.dismissReloadPrompt();
+              ctrl?.setFocusedField(null);
+              ctrl?.showToast(
                 result.restoredCount > 0
                   ? `Restored ${result.restoredCount} form ${
                       result.restoredCount === 1 ? 'field' : 'fields'
@@ -1044,8 +1125,9 @@ export default defineContentScript({
                 method: 'not-found' as const,
               };
               if (detail.restored) {
-                controller?.setFocusedField(null);
-                controller?.showToast(
+                const ctrl = await ensureOverlayMounted();
+                ctrl?.setFocusedField(null);
+                ctrl?.showToast(
                   `Restored "${req.snapshot.payload.label || req.snapshot.payload.name || 'field'}"`
                 );
               }
@@ -1060,9 +1142,10 @@ export default defineContentScript({
                   batchWithRaf: true,
                 })
               );
-              controller?.dismissReloadPrompt();
-              controller?.setFocusedField(null);
-              controller?.showToast(
+              const ctrl = await ensureOverlayMounted();
+              ctrl?.dismissReloadPrompt();
+              ctrl?.setFocusedField(null);
+              ctrl?.showToast(
                 res.filledCount > 0
                   ? `Filled ${res.filledCount} ${res.filledCount === 1 ? 'field' : 'fields'} from Profile`
                   : 'No matching empty fields found'
@@ -1086,7 +1169,7 @@ export default defineContentScript({
     ctx.onInvalidated(() => {
       if (reloadTimer) clearTimeout(reloadTimer);
       if (submitReviewTimer) clearTimeout(submitReviewTimer);
-      clearInterval(urlPollTimer);
+      if (urlPollTimer) clearInterval(urlPollTimer);
       mutationObserver.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       navApi?.removeEventListener?.('currententrychange', checkLocationChanged);

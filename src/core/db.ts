@@ -155,6 +155,7 @@ function toLegacyProfileRecord(entry: EncryptedProfileEntryRecord): EncryptedPro
 export class VaultDatabase {
   private readonly dbName: string;
   private dbPromise: Promise<IDBDatabase> | null = null;
+  private defaultProfilePromise: Promise<string> | null = null;
 
   constructor(dbName: string = DEFAULT_DB_NAME) {
     this.dbName = dbName;
@@ -489,49 +490,62 @@ export class VaultDatabase {
   }
 
   private async ensureDefaultProfile(db: IDBDatabase, existingId?: string): Promise<string> {
-    const profiles = await this.getAllFromStore<ProfileRecord>(db, STORE_PROFILES);
-    const byId = existingId ? profiles.find((p) => p.id === existingId) : undefined;
-    if (byId) {
-      await this.writeMeta(db, {
-        key: META_ACTIVE_PROFILE_KEY,
-        value: byId.id,
-        updatedAt: Date.now(),
-      });
-      return byId.id;
+    if (this.defaultProfilePromise) {
+      return this.defaultProfilePromise;
     }
-
-    const defaultExisting = profiles.find((p) => p.isDefault) ?? profiles[0];
-    if (defaultExisting) {
-      if (!defaultExisting.isDefault) {
-        const tx = db.transaction(STORE_PROFILES, 'readwrite');
-        tx.objectStore(STORE_PROFILES).put({ ...defaultExisting, isDefault: true });
-        await transactionDone(tx);
+    const run = (async (): Promise<string> => {
+      const profiles = await this.getAllFromStore<ProfileRecord>(db, STORE_PROFILES);
+      const byId = existingId ? profiles.find((p) => p.id === existingId) : undefined;
+      if (byId) {
+        await this.writeMeta(db, {
+          key: META_ACTIVE_PROFILE_KEY,
+          value: byId.id,
+          updatedAt: Date.now(),
+        });
+        return byId.id;
       }
+
+      const defaultExisting = profiles.find((p) => p.isDefault) ?? profiles[0];
+      if (defaultExisting) {
+        if (!defaultExisting.isDefault) {
+          const tx = db.transaction(STORE_PROFILES, 'readwrite');
+          tx.objectStore(STORE_PROFILES).put({ ...defaultExisting, isDefault: true });
+          await transactionDone(tx);
+        }
+        await this.writeMeta(db, {
+          key: META_ACTIVE_PROFILE_KEY,
+          value: defaultExisting.id,
+          updatedAt: Date.now(),
+        });
+        return defaultExisting.id;
+      }
+
+      const now = Date.now();
+      const profile: ProfileRecord = {
+        id: generateId(),
+        name: DEFAULT_PROFILE_NAME,
+        isDefault: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const tx = db.transaction(STORE_PROFILES, 'readwrite');
+      tx.objectStore(STORE_PROFILES).put(profile);
+      await transactionDone(tx);
       await this.writeMeta(db, {
         key: META_ACTIVE_PROFILE_KEY,
-        value: defaultExisting.id,
-        updatedAt: Date.now(),
+        value: profile.id,
+        updatedAt: now,
       });
-      return defaultExisting.id;
+      return profile.id;
+    })();
+    this.defaultProfilePromise = run;
+    try {
+      return await run;
+    } finally {
+      if (this.defaultProfilePromise === run) {
+        this.defaultProfilePromise = null;
+      }
     }
-
-    const now = Date.now();
-    const profile: ProfileRecord = {
-      id: generateId(),
-      name: DEFAULT_PROFILE_NAME,
-      isDefault: true,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const tx = db.transaction(STORE_PROFILES, 'readwrite');
-    tx.objectStore(STORE_PROFILES).put(profile);
-    await transactionDone(tx);
-    await this.writeMeta(db, {
-      key: META_ACTIVE_PROFILE_KEY,
-      value: profile.id,
-      updatedAt: now,
-    });
-    return profile.id;
   }
 
   private async getRawProfileEntriesForProfile(

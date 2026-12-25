@@ -117,6 +117,7 @@ export interface VaultConfig {
   exclusions: ExclusionRules;
   passphraseLockEnabled: boolean;
   autoLockMinutes: number;
+  onboardingCompleted?: boolean;
 }
 
 export interface VaultKeyMetadata {

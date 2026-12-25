@@ -50,6 +50,7 @@ import {
 } from '@/ui/Icons';
 import { ToggleSwitch } from '@/ui/ToggleSwitch';
 import { CloudSyncCard } from './CloudSyncCard';
+import { OnboardingFlow } from './OnboardingFlow';
 
 type TabKey = 'explorer' | 'profile' | 'mydata' | 'security' | 'rules';
 
@@ -1153,6 +1154,24 @@ export function OptionsApp(): React.ReactElement {
             <div className="dv-banner dv-banner-error" role="alert">
               {error}
             </div>
+          ) : null}
+
+          {config && !config.onboardingCompleted ? (
+            <OnboardingFlow
+              retentionDays={config.retentionDays}
+              onSelectRetention={async (days) => {
+                setCustomRetentionMode(false);
+                setCustomRetentionInput(String(days));
+                await handlePatchConfig({ retentionDays: days });
+              }}
+              onOpenGoogleSync={async () => {
+                await handlePatchConfig({ onboardingCompleted: true });
+                setTab('security');
+              }}
+              onFinish={async () => {
+                await handlePatchConfig({ onboardingCompleted: true });
+              }}
+            />
           ) : null}
 
           {tab === 'explorer' && (

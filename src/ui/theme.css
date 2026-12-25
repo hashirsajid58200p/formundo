@@ -401,3 +401,25 @@ button {
   cursor: pointer;
   accent-color: var(--dv-brand);
 }
+
+/* Accessibility: high-contrast keyboard focus ring & reduced motion support */
+.dv-btn:focus-visible,
+.dv-switch:focus-visible,
+.dv-rail-tab:focus-visible,
+.dv-cloud-tab:focus-visible,
+.dv-slider:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--dv-brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
