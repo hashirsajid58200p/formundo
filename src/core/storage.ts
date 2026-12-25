@@ -17,10 +17,13 @@ const KEY_META_KEY = 'formundo_key_meta';
 const SESSION_KEY_JWK = 'formundo_session_key';
 const SESSION_UNLOCKED_AT = 'formundo_session_unlocked_at';
 
+const UI_DEFAULTS_VERSION = 2;
+
 export const DEFAULT_VAULT_CONFIG: VaultConfig = {
   enabled: true,
-  showIndicator: true,
-  showInlineTrigger: true,
+  showIndicator: false,
+  showInlineTrigger: false,
+  uiDefaultsVersion: UI_DEFAULTS_VERSION,
   autoLearnProfile: true,
   enableProfileAutofill: true,
   debounceMs: 1200,
@@ -107,7 +110,7 @@ export async function getVaultConfig(): Promise<VaultConfig> {
   const stored = result[CONFIG_KEY] as Partial<VaultConfig> | undefined;
   if (!stored) return structuredClone(DEFAULT_VAULT_CONFIG);
 
-  return {
+  const merged: VaultConfig = {
     ...DEFAULT_VAULT_CONFIG,
     ...stored,
     exclusions: {
@@ -115,6 +118,16 @@ export async function getVaultConfig(): Promise<VaultConfig> {
       ...(stored.exclusions ?? {}),
     },
   };
+
+  // One-time migration to quiet widget-free defaults (off by default; user can re-enable in Settings)
+  if ((stored.uiDefaultsVersion ?? 1) < UI_DEFAULTS_VERSION) {
+    merged.showIndicator = false;
+    merged.showInlineTrigger = false;
+    merged.uiDefaultsVersion = UI_DEFAULTS_VERSION;
+    await local.set({ [CONFIG_KEY]: merged });
+  }
+
+  return merged;
 }
 
 export async function updateVaultConfig(patch: Partial<VaultConfig>): Promise<VaultConfig> {

@@ -1,3 +1,8 @@
+import type {
+  CloudConnection,
+  CloudSyncPublicStatus,
+  CloudSyncResult,
+} from './cloudSyncTypes';
 import type { RestoreFieldResult, RestoreFormResult } from './restoreEngine';
 import type {
   DraftSession,
@@ -62,7 +67,14 @@ export type BackgroundRequest =
   | { type: 'GET_PENDING_REVIEWS' }
   | { type: 'ACCEPT_PENDING_REVIEW'; ids: string[]; profileId?: string }
   | { type: 'DISMISS_PENDING_REVIEW'; ids: string[] }
-  | { type: 'GET_MIGRATION_STATUS' };
+  | { type: 'GET_MIGRATION_STATUS' }
+  // End-to-end encrypted personal Cloud Sync (Google Drive / Dropbox / WebDAV)
+  | { type: 'CLOUD_GET_STATUS' }
+  | { type: 'CLOUD_CONNECT'; connection: CloudConnection }
+  | { type: 'CLOUD_COMPLETE_SETUP'; passphrase: string }
+  | { type: 'CLOUD_SYNC_NOW' }
+  | { type: 'CLOUD_SET_AUTO_SYNC'; enabled: boolean }
+  | { type: 'CLOUD_DISCONNECT' };
 
 export type BackgroundResponse =
   | { ok: false; error: string }
@@ -109,7 +121,8 @@ export type BackgroundResponse =
   | { ok: true; queued: number; locked?: boolean }
   | { ok: true; accepted: number }
   | { ok: true; dismissed: number }
-  | { ok: true; migration: SchemaMigrationState | null };
+  | { ok: true; migration: SchemaMigrationState | null }
+  | { ok: true; cloudStatus: CloudSyncPublicStatus; remoteFound?: boolean; syncResult?: CloudSyncResult };
 
 export type ContentRequest =
   | { type: 'OPEN_OVERLAY'; focusFieldKey?: string; toast?: string }

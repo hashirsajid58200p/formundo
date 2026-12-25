@@ -69,7 +69,7 @@ export const OVERLAY_STYLES = `
 .dv-toast {
   position: fixed;
   right: 16px;
-  bottom: 60px;
+  bottom: var(--dv-bottom-offset, 16px);
   z-index: 2147483645;
   display: flex;
   align-items: center;
@@ -105,7 +105,7 @@ dialog.dv-dialog:modal {
   overscroll-behavior: contain;
 }
 dialog.dv-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.32);
+  background: rgba(0, 0, 0, 0.36);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -194,7 +194,7 @@ dialog.dv-dialog::backdrop {
 .dv-reload-prompt {
   position: fixed;
   right: 16px;
-  bottom: 60px;
+  bottom: var(--dv-bottom-offset, 16px);
   z-index: 2147483644;
   width: 320px;
   max-width: calc(100vw - 32px);
@@ -234,7 +234,7 @@ dialog.dv-dialog::backdrop {
 .dv-review-popup {
   position: fixed;
   right: 16px;
-  bottom: 60px;
+  bottom: var(--dv-bottom-offset, 16px);
   z-index: 2147483646;
   width: 360px;
   max-width: calc(100vw - 32px);
@@ -697,8 +697,8 @@ export function ContentOverlayHost({
   const [history, setHistory] = useState<FieldSnapshot[]>([]);
   const [countForUrl, setCountForUrl] = useState(0);
   const [focusFieldKey, setFocusFieldKey] = useState<string | undefined>(undefined);
-  const [showIndicator, setShowIndicator] = useState(true);
-  const [showInlineTrigger, setShowInlineTrigger] = useState(true);
+  const [showIndicator, setShowIndicator] = useState(false);
+  const [showInlineTrigger, setShowInlineTrigger] = useState(false);
   const [focusedField, setFocusedField] = useState<InlineFieldTarget | null>(null);
   const [promptBanner, setPromptBanner] = useState<PromptBannerState | null>(null);
   const [reviewItems, setReviewItems] = useState<PendingReviewEntry[] | null>(null);
@@ -860,8 +860,10 @@ export function ContentOverlayHost({
     }
   };
 
+  const bottomOffset = showIndicator && countForUrl > 0 && !open ? '60px' : '16px';
+
   return (
-    <div>
+    <div style={{ ['--dv-bottom-offset' as string]: bottomOffset }}>
       {showInlineTrigger && !open && !locked ? (
         <InlineFieldPopover
           target={focusedField}

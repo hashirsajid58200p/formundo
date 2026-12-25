@@ -61,7 +61,7 @@ function extractProfileValueForElement(element: Element): string {
 
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
-  runAt: 'document_idle',
+  runAt: 'document_end',
   async main(ctx) {
     let config: VaultConfig = structuredClone(DEFAULT_VAULT_CONFIG);
     let controller: OverlayController | null = null;

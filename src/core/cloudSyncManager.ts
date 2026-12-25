@@ -1,0 +1,402 @@
+import { decryptCloudVault, encryptCloudVault, mergeCloudVaults } from './cloudCrypto';
+import { CloudAuthError, createCloudAdapter } from './cloudProviders';
+import type {
+  CloudConnection,
+  CloudSyncPublicStatus,
+  CloudSyncResult,
+  CloudVaultPlaintextV1,
+  StoredCloudSyncState,
+} from './cloudSyncTypes';
+import {
+  PBKDF2_ITERATIONS,
+  deriveKeyFromPassphrase,
+  exportKeyToJwk,
+  generateSaltBase64,
+  importKeyFromJwk,
+} from './crypto';
+import type { VaultDatabase } from './db';
+import { getActiveVaultKey, getVaultConfig, updateVaultConfig } from './storage';
+
+const CLOUD_STATE_KEY = 'formundo_cloud_sync_state';
+
+let syncInFlight: Promise<CloudSyncResult> | null = null;
+
+function getLocalStorage(): {
+  get(key: string): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+  remove(key: string): Promise<void>;
+} {
+  const g = globalThis as unknown as {
+    browser?: { storage?: { local?: ReturnType<typeof getLocalStorage> } };
+    chrome?: { storage?: { local?: ReturnType<typeof getLocalStorage> } };
+  };
+  const area = g.browser?.storage?.local ?? g.chrome?.storage?.local;
+  if (!area) {
+    throw new Error('Extension local storage API is unavailable');
+  }
+  return area;
+}
+
+function generateDeviceId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function readStoredState(): Promise<StoredCloudSyncState | null> {
+  const res = await getLocalStorage().get(CLOUD_STATE_KEY);
+  const raw = res[CLOUD_STATE_KEY] as StoredCloudSyncState | undefined;
+  return raw ?? null;
+}
+
+async function writeStoredState(state: StoredCloudSyncState): Promise<void> {
+  await getLocalStorage().set({ [CLOUD_STATE_KEY]: state });
+}
+
+export async function clearStoredCloudState(): Promise<void> {
+  await getLocalStorage().remove(CLOUD_STATE_KEY);
+}
+
+export function toPublicCloudStatus(
+  state: StoredCloudSyncState | null,
+  syncing: boolean
+): CloudSyncPublicStatus {
+  if (!state) {
+    return {
+      connected: false,
+      ready: false,
+      provider: null,
+      accountLabel: '',
+      autoSync: true,
+      syncing: false,
+      lastSyncedAt: null,
+      lastError: null,
+      needsReconnect: false,
+      pendingRemote: null,
+    };
+  }
+  return {
+    connected: true,
+    ready: Boolean(state.syncKeyJwk && state.salt && !state.pendingRemote),
+    provider: state.connection.provider,
+    accountLabel: state.connection.accountLabel,
+    autoSync: state.autoSync,
+    syncing,
+    lastSyncedAt: state.lastSyncedAt ?? null,
+    lastError: state.lastError ?? null,
+    needsReconnect: Boolean(state.needsReconnect),
+    pendingRemote: state.pendingRemote ? { updatedAt: state.pendingRemote.updatedAt } : null,
+  };
+}
+
+export async function getCloudSyncStatus(): Promise<CloudSyncPublicStatus> {
+  const state = await readStoredState();
+  return toPublicCloudStatus(state, Boolean(syncInFlight));
+}
+
+async function buildLocalPlaintext(db: VaultDatabase, localKey: CryptoKey): Promise<CloudVaultPlaintextV1> {
+  const [vaultPart, config] = await Promise.all([
+    db.exportPlaintextForSync(localKey),
+    getVaultConfig(),
+  ]);
+  return {
+    exportedAt: Date.now(),
+    ...vaultPart,
+    config: {
+      retentionDays: config.retentionDays,
+      maxSnapshotsPerField: config.maxSnapshotsPerField,
+      exclusions: config.exclusions,
+    },
+  };
+}
+
+/**
+ * Step 1 of connecting a user's personal cloud account:
+ * verifies credentials and checks whether an encrypted FormUndo backup already exists.
+ * If reconnecting an already-configured account (e.g. token refresh), preserves syncKeyJwk seamlessly!
+ */
+export async function connectCloudAccount(
+  connection: CloudConnection
+): Promise<{ status: CloudSyncPublicStatus; remoteFound: boolean }> {
+  const existing = await readStoredState();
+  const adapter = createCloudAdapter(connection);
+
+  // Verify access by probing for an existing encrypted vault file
+  const remoteEnvelope = await adapter.download();
+  const effectiveConnection = adapter.getUpdatedConnection?.() ?? connection;
+
+  // If user is simply reconnecting the SAME provider with an already-derived syncKey, resume cleanly!
+  const canReuseExistingKey = Boolean(
+    existing &&
+      existing.connection.provider === effectiveConnection.provider &&
+      existing.syncKeyJwk &&
+      existing.salt &&
+      (!remoteEnvelope || remoteEnvelope.salt === existing.salt)
+  );
+
+  const nextState: StoredCloudSyncState = {
+    connection: effectiveConnection,
+    deviceId: existing?.deviceId ?? generateDeviceId(),
+    autoSync: existing?.autoSync ?? true,
+    syncKeyJwk: canReuseExistingKey ? existing?.syncKeyJwk : undefined,
+    salt: canReuseExistingKey ? existing?.salt : undefined,
+    iterations: canReuseExistingKey ? existing?.iterations : undefined,
+    pendingRemote:
+      !canReuseExistingKey && remoteEnvelope
+        ? {
+            updatedAt: remoteEnvelope.updatedAt,
+            salt: remoteEnvelope.salt,
+            iterations: remoteEnvelope.iterations,
+          }
+        : undefined,
+    lastSyncedAt: canReuseExistingKey ? existing?.lastSyncedAt : undefined,
+    lastError: undefined,
+    needsReconnect: false,
+    dirty: canReuseExistingKey ? true : false,
+  };
+
+  await writeStoredState(nextState);
+  return {
+    status: toPublicCloudStatus(nextState, false),
+    remoteFound: Boolean(remoteEnvelope),
+  };
+}
+
+/**
+ * Step 2 of connecting: unlocks/restores an existing remote backup with the user's Sync Passphrase,
+ * OR encrypts and uploads the user's first backup if the cloud account has no backup yet.
+ */
+export async function completeCloudPassphraseSetup(
+  db: VaultDatabase,
+  passphrase: string
+): Promise<{ status: CloudSyncPublicStatus; result: CloudSyncResult }> {
+  if (!passphrase || passphrase.length < 8) {
+    throw new Error('Sync passphrase must be at least 8 characters');
+  }
+
+  const state = await readStoredState();
+  if (!state) {
+    throw new Error('Connect a cloud account first');
+  }
+
+  const localKey = await getActiveVaultKey();
+  if (!localKey) {
+    throw new Error('Unlock your local vault first before enabling cloud sync');
+  }
+
+  const adapter = createCloudAdapter(state.connection);
+  const remoteEnvelope = await adapter.download();
+  const localPlain = await buildLocalPlaintext(db, localKey);
+
+  if (remoteEnvelope) {
+    // Existing cloud vault found -> derive PBKDF2 key using remote salt & verify decryption!
+    const syncKey = await deriveKeyFromPassphrase(
+      passphrase,
+      remoteEnvelope.salt,
+      remoteEnvelope.iterations
+    );
+    const remotePlain = await decryptCloudVault(remoteEnvelope, syncKey);
+    const merged = mergeCloudVaults(localPlain, remotePlain);
+
+    const applied = await db.applyMergedSyncState(merged, localKey);
+    await updateVaultConfig({
+      retentionDays: merged.config.retentionDays,
+      maxSnapshotsPerField: merged.config.maxSnapshotsPerField,
+      exclusions: merged.config.exclusions,
+    });
+
+    const newEnvelope = await encryptCloudVault(
+      merged,
+      syncKey,
+      remoteEnvelope.salt,
+      state.deviceId,
+      remoteEnvelope.iterations
+    );
+    await adapter.upload(newEnvelope);
+
+    const syncKeyJwk = await exportKeyToJwk(syncKey);
+    const now = Date.now();
+    const updatedState: StoredCloudSyncState = {
+      ...state,
+      connection: adapter.getUpdatedConnection?.() ?? state.connection,
+      syncKeyJwk,
+      salt: remoteEnvelope.salt,
+      iterations: remoteEnvelope.iterations,
+      pendingRemote: undefined,
+      lastSyncedAt: now,
+      lastError: undefined,
+      needsReconnect: false,
+      dirty: false,
+    };
+    await writeStoredState(updatedState);
+
+    const hadLocalData = localPlain.snapshots.length > 0 || localPlain.profileEntries.length > 0;
+    return {
+      status: toPublicCloudStatus(updatedState, false),
+      result: {
+        syncedAt: now,
+        restoredSnapshots: applied.snapshots,
+        restoredProfiles: applied.profiles,
+        restoredProfileEntries: applied.profileEntries,
+        direction: hadLocalData ? 'merged' : 'restored',
+      },
+    };
+  }
+
+  // No remote backup yet -> create fresh PBKDF2 salt & upload first encrypted vault!
+  const salt = generateSaltBase64();
+  const syncKey = await deriveKeyFromPassphrase(passphrase, salt, PBKDF2_ITERATIONS);
+  const envelope = await encryptCloudVault(
+    localPlain,
+    syncKey,
+    salt,
+    state.deviceId,
+    PBKDF2_ITERATIONS
+  );
+  await adapter.upload(envelope);
+
+  const syncKeyJwk = await exportKeyToJwk(syncKey);
+  const now = Date.now();
+  const updatedState: StoredCloudSyncState = {
+    ...state,
+    connection: adapter.getUpdatedConnection?.() ?? state.connection,
+    syncKeyJwk,
+    salt,
+    iterations: PBKDF2_ITERATIONS,
+    pendingRemote: undefined,
+    lastSyncedAt: now,
+    lastError: undefined,
+    needsReconnect: false,
+    dirty: false,
+  };
+  await writeStoredState(updatedState);
+
+  return {
+    status: toPublicCloudStatus(updatedState, false),
+    result: {
+      syncedAt: now,
+      restoredSnapshots: localPlain.snapshots.length,
+      restoredProfiles: localPlain.profiles.length,
+      restoredProfileEntries: localPlain.profileEntries.length,
+      direction: 'uploaded',
+    },
+  };
+}
+
+export async function syncCloudNow(db: VaultDatabase): Promise<CloudSyncResult> {
+  if (syncInFlight) return syncInFlight;
+
+  syncInFlight = (async (): Promise<CloudSyncResult> => {
+    const state = await readStoredState();
+    if (!state || !state.syncKeyJwk || !state.salt) {
+      throw new Error('Cloud sync is not set up yet');
+    }
+
+    const localKey = await getActiveVaultKey();
+    if (!localKey) {
+      throw new Error('Vault is locked');
+    }
+
+    const syncKey = await importKeyFromJwk(state.syncKeyJwk);
+    const adapter = createCloudAdapter(state.connection);
+
+    try {
+      const [localPlain, remoteEnvelope] = await Promise.all([
+        buildLocalPlaintext(db, localKey),
+        adapter.download(),
+      ]);
+
+      let merged = localPlain;
+      let direction: CloudSyncResult['direction'] = 'uploaded';
+
+      if (remoteEnvelope) {
+        const remotePlain = await decryptCloudVault(remoteEnvelope, syncKey);
+        merged = mergeCloudVaults(localPlain, remotePlain);
+        direction = 'merged';
+
+        await db.applyMergedSyncState(merged, localKey);
+        await updateVaultConfig({
+          retentionDays: merged.config.retentionDays,
+          maxSnapshotsPerField: merged.config.maxSnapshotsPerField,
+          exclusions: merged.config.exclusions,
+        });
+      }
+
+      const freshEnvelope = await encryptCloudVault(
+        merged,
+        syncKey,
+        state.salt,
+        state.deviceId,
+        state.iterations ?? PBKDF2_ITERATIONS
+      );
+      await adapter.upload(freshEnvelope);
+
+      const now = Date.now();
+      await writeStoredState({
+        ...state,
+        connection: adapter.getUpdatedConnection?.() ?? state.connection,
+        lastSyncedAt: now,
+        lastError: undefined,
+        needsReconnect: false,
+        dirty: false,
+      });
+
+      return {
+        syncedAt: now,
+        restoredSnapshots: merged.snapshots.length,
+        restoredProfiles: merged.profiles.length,
+        restoredProfileEntries: merged.profileEntries.length,
+        direction,
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Cloud sync failed';
+      await writeStoredState({
+        ...state,
+        lastError: message,
+        needsReconnect: err instanceof CloudAuthError ? true : state.needsReconnect,
+      });
+      throw err;
+    }
+  })();
+
+  try {
+    return await syncInFlight;
+  } finally {
+    syncInFlight = null;
+  }
+}
+
+export async function markCloudDirty(): Promise<boolean> {
+  const state = await readStoredState();
+  if (!state || !state.syncKeyJwk || !state.autoSync || state.needsReconnect) {
+    return false;
+  }
+  if (!state.dirty) {
+    await writeStoredState({ ...state, dirty: true });
+  }
+  return true;
+}
+
+export async function syncIfDirty(db: VaultDatabase): Promise<void> {
+  const state = await readStoredState();
+  if (!state || !state.syncKeyJwk || !state.autoSync || state.needsReconnect) return;
+  try {
+    await syncCloudNow(db);
+  } catch {
+    // Error is recorded cleanly in StoredCloudSyncState.lastError for UI display
+  }
+}
+
+export async function setCloudAutoSync(enabled: boolean): Promise<CloudSyncPublicStatus> {
+  const state = await readStoredState();
+  if (!state) return toPublicCloudStatus(null, false);
+  const next: StoredCloudSyncState = { ...state, autoSync: enabled };
+  await writeStoredState(next);
+  return toPublicCloudStatus(next, Boolean(syncInFlight));
+}
+
+export async function disconnectCloudSync(): Promise<CloudSyncPublicStatus> {
+  await clearStoredCloudState();
+  return toPublicCloudStatus(null, false);
+}

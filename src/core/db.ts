@@ -1,3 +1,8 @@
+import type {
+  CloudPlaintextProfileEntry,
+  CloudPlaintextSnapshot,
+  CloudVaultPlaintextV1,
+} from './cloudSyncTypes';
 import { decryptJson, encryptJson, sha256Hex } from './crypto';
 import { normalizeEmail, normalizePhone, normalizeProfileValue } from './normalizer';
 import type {
@@ -888,6 +893,119 @@ export class VaultDatabase {
       profiles: payload.profiles.length,
       profileEntries: payload.profileEntries.length,
       pendingReviews: payload.pendingReviews.length,
+    };
+  }
+
+  /**
+   * Decrypt local drafts, profiles, and profile entries into an in-memory snapshot
+   * for zero-knowledge E2EE cloud sync (encrypted immediately before leaving browser).
+   */
+  async exportPlaintextForSync(
+    key: CryptoKey
+  ): Promise<Omit<CloudVaultPlaintextV1, 'exportedAt' | 'config'>> {
+    const [rawSnapshots, profiles, activeProfileId, rawEntries] = await Promise.all([
+      this.getRawRecords(),
+      this.listProfiles(),
+      this.getActiveProfileId(),
+      this.getRawProfileEntryRecords(),
+    ]);
+
+    const snapshots: CloudPlaintextSnapshot[] = [];
+    for (const rec of rawSnapshots) {
+      try {
+        const dec = await decryptRecord(rec, key);
+        snapshots.push(dec);
+      } catch {
+        // Skip undecryptable legacy entries cleanly
+      }
+    }
+
+    const profileEntries: CloudPlaintextProfileEntry[] = [];
+    for (const rec of rawEntries) {
+      try {
+        const dec = await decryptProfileEntry(rec, key);
+        profileEntries.push({
+          profileId: dec.profileId ?? rec.profileId,
+          fieldKey: dec.fieldKey,
+          category: dec.category,
+          isCustom: dec.isCustom,
+          updatedAt: dec.updatedAt,
+          payload: {
+            label: dec.label,
+            tokens: dec.tokens,
+            values: dec.values,
+          },
+        });
+      } catch {
+        // Skip undecryptable legacy entries cleanly
+      }
+    }
+
+    return {
+      activeProfileId,
+      profiles,
+      profileEntries,
+      snapshots,
+    };
+  }
+
+  /**
+   * Re-encrypt a merged cloud vault state under the local device vault key
+   * and atomically apply it to IndexedDB (preserving any queued pending reviews).
+   */
+  async applyMergedSyncState(
+    merged: CloudVaultPlaintextV1,
+    localKey: CryptoKey
+  ): Promise<{ snapshots: number; profiles: number; profileEntries: number }> {
+    const existingPending = await this.getRawPendingReviews();
+
+    const encryptedRecords: EncryptedFieldRecord[] = [];
+    for (const snap of merged.snapshots) {
+      const encrypted = await encryptJson(snap.payload, localKey);
+      encryptedRecords.push({
+        id: snap.id,
+        fieldKey: snap.fieldKey,
+        canonicalUrl: snap.canonicalUrl,
+        origin: snap.origin,
+        kind: snap.kind,
+        reason: snap.reason,
+        charCount: snap.charCount,
+        wordCount: snap.wordCount,
+        contentHash: snap.contentHash,
+        createdAt: snap.createdAt,
+        fingerprintMeta: snap.fingerprintMeta,
+        encrypted,
+      });
+    }
+
+    const encryptedEntries: EncryptedProfileEntryRecord[] = [];
+    for (const entry of merged.profileEntries) {
+      const encrypted = await encryptJson(entry.payload, localKey);
+      encryptedEntries.push({
+        id: `${entry.profileId}::${entry.fieldKey}`,
+        profileId: entry.profileId,
+        fieldKey: entry.fieldKey,
+        category: entry.category,
+        isCustom: entry.isCustom,
+        updatedAt: entry.updatedAt,
+        encrypted,
+      });
+    }
+
+    const result = await this.importBackupPayload({
+      formatVersion: 3,
+      encryptionMode: 'auto',
+      records: encryptedRecords,
+      profiles: merged.profiles,
+      profileEntries: encryptedEntries,
+      pendingReviews: existingPending,
+      activeProfileId: merged.activeProfileId,
+    });
+
+    return {
+      snapshots: result.records,
+      profiles: result.profiles,
+      profileEntries: result.profileEntries,
     };
   }
 

@@ -5,16 +5,16 @@
 <h1 align="center">FormUndo — Restore Lost Forms &amp; Encrypted Drafts</h1>
 
 <p align="center">
-  Local-first Manifest V3 browser extension (Chrome &amp; Firefox) that continuously snapshots web forms and rich-text drafts with <strong>AES-256-GCM encryption</strong>, <strong>accidental-wipe protection</strong>, <strong>Shadow DOM &amp; React/Lexical recovery</strong>, and <strong>zero network access</strong>.
+  Local-first Manifest V3 browser extension (Chrome &amp; Firefox) that continuously snapshots web forms and rich-text drafts with <strong>AES-256-GCM encryption</strong>, <strong>accidental-wipe protection</strong>, <strong>Shadow DOM &amp; React/Lexical recovery</strong>, and <strong>optional end-to-end encrypted personal cloud sync</strong> (Google Drive, Dropbox, WebDAV).
 </p>
 
 <p align="center">
-  <a href="https://github.com/hashirsajid58200p/formundo"><img src="https://img.shields.io/badge/repo-formundo-225BFF?style=flat-square" alt="formundo repository" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="License MIT" /></a>
-  <img src="https://img.shields.io/badge/version-1.0.0-225BFF?style=flat-square" alt="Version 1.0.0" />
-  <img src="https://img.shields.io/badge/Manifest-V3%20(Chrome%20%26%20Firefox)-3D87FF?style=flat-square" alt="Manifest V3" />
-  <img src="https://img.shields.io/badge/Network-connect--src%20'none'-111112?style=flat-square" alt="Zero Network Access" />
-  <a href="./PRIVACY.md"><img src="https://img.shields.io/badge/Privacy-Zero%20Data%20Collected-16A34A?style=flat-square" alt="Privacy Policy" /></a>
+  <a href="https://github.com/hashirsajid58200p/formundo"><img src="https://img.shields.io/badge/repo-formundo-F95C4B?style=flat-square" alt="formundo repository" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-000000?style=flat-square" alt="License MIT" /></a>
+  <img src="https://img.shields.io/badge/version-1.0.0-F95C4B?style=flat-square" alt="Version 1.0.0" />
+  <img src="https://img.shields.io/badge/Manifest-V3%20(Chrome%20%26%20Firefox)-000000?style=flat-square" alt="Manifest V3" />
+  <img src="https://img.shields.io/badge/Sync-Optional%20Personal%20E2EE-000000?style=flat-square" alt="Optional Personal E2EE Cloud Sync" />
+  <a href="./PRIVACY.md"><img src="https://img.shields.io/badge/Privacy-Zero%20Data%20Collected-F95C4B?style=flat-square" alt="Privacy Policy" /></a>
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 ## Screenshots
 
-| Post-Reload Recovery Prompt &amp; Floating Pill | Encrypted Drafts Explorer |
+| Post-Reload Recovery Prompt | Encrypted Drafts Explorer |
 | :---: | :---: |
 | <img src="./docs/screenshots/inpage-recovery.png" alt="FormUndo in-page Saved form found recovery prompt restoring lost fields while skipping passwords and cards" /> | <img src="./docs/screenshots/options-drafts.png" alt="FormUndo domain-grouped Drafts explorer with version timeline and 1-click copy" /> |
 | *1-click `Restore all` after crash or reload — passwords, cards, and 2FA codes are never captured.* | *Domain-grouped encrypted draft history with word diffing and instant copy.* |
@@ -47,7 +47,8 @@
 - **Multi-person profiles** with email/name identity anchors and Options people switcher
 - **Link normalization** (LinkedIn / GitHub / X / website) on accept + target-aware autofill formats
 - **Local backup export/import** (`formatVersion` 2 & 3) — no `downloads` permission; file picker + confirm replace
-- **Zero network** — Manifest V3 CSP `connect-src 'none'`
+- **Optional Personal Cloud Sync (E2EE)** — store one `PBKDF2` + `AES-256-GCM` encrypted backup in your own Google Drive (`drive.appdata`), Dropbox (`/Apps/FormUndo`), or WebDAV account so deleting the browser or switching devices restores automatically ([setup guide](./docs/CLOUD_SYNC_SETUP.md))
+- **Quiet by default** — zero floating webpage widgets while typing; clean toolbar badge + `Alt+Shift+R` Time Machine
 
 ---
 

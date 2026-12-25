@@ -95,21 +95,23 @@ test('captures multi-field form + Shadow DOM across hard reload, restores all co
   await page.getByTestId('card-field').fill('4111 1111 1111 1111');
   await page.getByTestId('otp-field').fill('849201');
 
-  // Wait for 1.2s debounce capture -> exactly 4 non-sensitive snapshots saved (0 of the 3 sensitive fields)
-  const pill = page.locator('[data-formundo-ui="true"]').locator('[data-testid="dv-floating-pill"]');
-  await expect(pill).toContainText('4 snapshots', { timeout: 8000 });
+  // Wait for 1.2s debounce capture -> floating pill stays hidden by default (zero webpage clutter)
+  await page.waitForTimeout(1600);
+  const overlayHost = page.locator('[data-formundo-ui="true"]');
+  await expect(overlayHost.getByTestId('dv-floating-pill')).toBeHidden();
 
   // Hard reload the page -> all inputs reset to empty & all framework IDs are newly randomized!
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('full-name')).toHaveValue('');
   await expect(page.getByTestId('cover-letter')).toHaveValue('');
 
-  // Re-open FormUndo overlay from floating pill and click "Restore Entire Form"
-  await expect(pill).toBeVisible({ timeout: 8000 });
-  await pill.click();
+  // Reload prompt appears -> open Browse (Time Machine) and verify all 4 non-sensitive fields were captured
+  const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');
+  await expect(reloadPrompt).toBeVisible({ timeout: 8000 });
+  await expect(reloadPrompt).toContainText('Saved form found');
+  await reloadPrompt.getByRole('button', { name: 'Browse' }).click();
 
-  const overlayHost = page.locator('[data-formundo-ui="true"]');
-  const restoreAllBtn = overlayHost.getByRole('button', { name: /Restore Entire Form/i });
+  const restoreAllBtn = overlayHost.getByRole('button', { name: /Restore Entire Form \(4\)/i });
   await expect(restoreAllBtn).toBeVisible();
 
   // Verify zero sensitive fields appear in the overlay tabs
@@ -194,8 +196,10 @@ test('captures and restores contenteditable rich-text composer via synthetic Cli
   await composer.click();
   await page.keyboard.type('Drafting a rich technical post for Lexical and ProseMirror editors.');
 
-  const pill = page.locator('[data-formundo-ui="true"]').locator('[data-testid="dv-floating-pill"]');
-  await expect(pill).toBeVisible({ timeout: 8000 });
+  await page.waitForTimeout(1600);
+  await expect(
+    page.locator('[data-formundo-ui="true"]').locator('[data-testid="dv-floating-pill"]')
+  ).toBeHidden();
 
   // Hard reload -> composer is empty
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -234,8 +238,8 @@ test('shows post-reload recovery prompt and inline field popover for empty field
   await coverInput.fill('Drafting clean browser recovery workflows.');
 
   const overlayHost = page.locator('[data-formundo-ui="true"]');
-  const pill = overlayHost.getByTestId('dv-floating-pill');
-  await expect(pill).toContainText('2 snapshots', { timeout: 8000 });
+  await page.waitForTimeout(1600);
+  await expect(overlayHost.getByTestId('dv-floating-pill')).toBeHidden();
 
   // Hard reload -> Post-Reload Recovery Prompt appears automatically
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -244,9 +248,30 @@ test('shows post-reload recovery prompt and inline field popover for empty field
   await expect(reloadPrompt).toContainText('Saved form found');
   await expect(reloadPrompt).toContainText('2 fields ready');
 
-  // Dismiss reload prompt and focus an empty field to verify inline field popover
+  // Dismiss reload prompt and verify inline field icon stays hidden by default
   await reloadPrompt.getByRole('button', { name: 'Dismiss recovery prompt' }).click();
   await expect(reloadPrompt).toBeHidden();
+
+  await nameInput.click();
+  await page.waitForTimeout(300);
+  await expect(overlayHost.getByTestId('dv-inline-trigger')).toBeHidden();
+
+  // Opt-in to inline field trigger in Settings and verify it still works when enabled
+  const optPage = await context.newPage();
+  await optPage.goto(`chrome-extension://${extensionId}/options.html`);
+  await optPage.evaluate(async () => {
+    const runtime = (
+      globalThis as unknown as {
+        chrome?: { runtime: { sendMessage: (msg: unknown) => Promise<unknown> } };
+      }
+    ).chrome?.runtime;
+    await runtime?.sendMessage({ type: 'UPDATE_CONFIG', patch: { showInlineTrigger: true } });
+  });
+  await optPage.close();
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(reloadPrompt).toBeVisible({ timeout: 8000 });
+  await reloadPrompt.getByRole('button', { name: 'Dismiss recovery prompt' }).click();
 
   await nameInput.click();
   const inlineTrigger = overlayHost.getByTestId('dv-inline-trigger');
@@ -260,6 +285,19 @@ test('shows post-reload recovery prompt and inline field popover for empty field
 
   await inlinePopover.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(nameInput).toHaveValue('Amina Tariq');
+
+  // Reset opt-in back to quiet default
+  const resetPage = await context.newPage();
+  await resetPage.goto(`chrome-extension://${extensionId}/options.html`);
+  await resetPage.evaluate(async () => {
+    const runtime = (
+      globalThis as unknown as {
+        chrome?: { runtime: { sendMessage: (msg: unknown) => Promise<unknown> } };
+      }
+    ).chrome?.runtime;
+    await runtime?.sendMessage({ type: 'UPDATE_CONFIG', patch: { showInlineTrigger: false } });
+  });
+  await resetPage.close();
 
   // Reload again and verify 1-click Restore all on the recovery prompt
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -357,7 +395,7 @@ test('learns personal profile from Site A and dynamically autofills differently-
 
   // 3. Manually edit email on Site B, wait for draft save, then hard reload -> Page Draft wins over Profile!
   await pageB.getByTestId('b-email').fill('conference-alias@formundo.dev');
-  await expect(overlayHost.getByTestId('dv-floating-pill')).toBeVisible({ timeout: 8000 });
+  await pageB.waitForTimeout(1600);
 
   await pageB.reload({ waitUntil: 'domcontentloaded' });
   const reloadPrompt = overlayHost.getByTestId('dv-reload-prompt');

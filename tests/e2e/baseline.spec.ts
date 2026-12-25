@@ -234,9 +234,7 @@ test('B5 [Phase 7]: late-rendered field (600ms after load) should trigger Reload
   await lateCompany.fill('Acme Systems Corp');
 
   const overlayHost = page.locator('[data-formundo-ui="true"]');
-  await expect(overlayHost.getByTestId('dv-floating-pill')).toContainText('1 snapshot', {
-    timeout: 5000,
-  });
+  await page.waitForTimeout(1600);
 
   // Reload: lateCompany renders at 600ms (after the current 150ms one-shot reload check)
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -259,7 +257,7 @@ test('B6 [Phase 7]: SPA pushState step transition should trigger Reload Recovery
   await page.keyboard.type('Step 2 saved cover letter draft across SPA pushState navigation.');
 
   const overlayHost = page.locator('[data-formundo-ui="true"]');
-  await expect(overlayHost.getByTestId('dv-floating-pill')).toBeVisible({ timeout: 5000 });
+  await page.waitForTimeout(1600);
 
   // Start fresh on Step 1 and advance to Step 2 via SPA history.pushState (no full reload)
   await page.goto(`${baseUrl}/jobs/acme/apply/step-1`);
@@ -307,9 +305,13 @@ test('B8 [Phase 7]: rapid typing followed immediately by failed submit that clea
   await expect(page.getByTestId('fail-banner')).toContainText('HTTP 500');
   await expect(page.getByTestId('fail-answer')).toHaveValue('');
 
-  // Draft should have been flushed on submit click so user can recover it via floating pill or inline popover
+  // Draft should have been flushed on submit click so user can recover it via Alt+Shift+R Time Machine
   const overlayHost = page.locator('[data-formundo-ui="true"]');
-  await expect(overlayHost.getByTestId('dv-floating-pill')).toBeVisible({ timeout: 2500 });
+  await page.keyboard.press('Alt+Shift+R');
+  await expect(overlayHost.getByTestId('dv-snapshot-preview')).toContainText(
+    'Rapidly typed custom motivation answer',
+    { timeout: 3000 }
+  );
 
   await page.close();
 });
@@ -322,9 +324,7 @@ test('B9 [Baseline Control — currently passes]: session-expiry redirect with n
   await page.getByTestId('fail-answer').fill(draftText);
 
   const overlayHost = page.locator('[data-formundo-ui="true"]');
-  await expect(overlayHost.getByTestId('dv-floating-pill')).toContainText('1 snapshot', {
-    timeout: 5000,
-  });
+  await page.waitForTimeout(1600);
 
   // Trigger session expiry -> redirects to ?mode=session-expired -> click return -> ?session_id=reauth_...
   await page.getByTestId('trigger-session-expiry').click();

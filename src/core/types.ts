@@ -102,6 +102,7 @@ export interface VaultConfig {
   enabled: boolean;
   showIndicator: boolean;
   showInlineTrigger: boolean;
+  uiDefaultsVersion?: number;
   autoLearnProfile: boolean;
   enableProfileAutofill: boolean;
   debounceMs: number;

@@ -1,40 +1,53 @@
 :root,
 :host {
   color-scheme: light;
-  --dv-bg: #f8f9fb;
+  --dv-paper: #f6f4f1;
+  --dv-stone: #e4ded2;
+  --dv-coral: #f95c4b;
+  --dv-black: #000000;
+  --dv-bg: #f6f4f1;
   --dv-surface: #ffffff;
-  --dv-surface-2: #f3f4f6;
-  --dv-surface-hover: #eaedf1;
-  --dv-border: rgba(15, 23, 42, 0.08);
-  --dv-border-strong: rgba(15, 23, 42, 0.15);
-  --dv-text: #111827;
-  --dv-text-secondary: #4b5563;
-  --dv-text-muted: #6b7280;
-  --dv-brand: #225bff;
-  --dv-brand-hover: #1b4ae0;
-  --dv-brand-soft: rgba(34, 91, 255, 0.08);
-  --dv-brand-border: rgba(34, 91, 255, 0.22);
-  --dv-cta-bg: #111827;
-  --dv-cta-hover: #1f2937;
-  --dv-cta-ink: #ffffff;
+  --dv-surface-2: #e4ded2;
+  --dv-surface-hover: #dad3c5;
+  --dv-border: rgba(0, 0, 0, 0.1);
+  --dv-border-strong: rgba(0, 0, 0, 0.2);
+  --dv-text: #000000;
+  --dv-text-secondary: #3a3835;
+  --dv-text-muted: #6e6a63;
+  --dv-brand: #f95c4b;
+  --dv-brand-hover: #e54a39;
+  --dv-brand-soft: rgba(249, 92, 75, 0.11);
+  --dv-brand-border: rgba(249, 92, 75, 0.32);
+  --dv-cta-bg: #000000;
+  --dv-cta-hover: #22201e;
+  --dv-cta-ink: #f6f4f1;
   --dv-success: #15803d;
-  --dv-success-bg: rgba(21, 128, 61, 0.09);
+  --dv-success-bg: rgba(21, 128, 61, 0.1);
   --dv-warn: #b45309;
-  --dv-warn-bg: rgba(180, 83, 9, 0.09);
-  --dv-danger: #dc2626;
-  --dv-danger-bg: rgba(220, 38, 38, 0.08);
+  --dv-warn-bg: rgba(180, 83, 9, 0.1);
+  --dv-danger: #d93829;
+  --dv-danger-bg: rgba(217, 56, 41, 0.1);
   --dv-radius-sm: 6px;
   --dv-radius-md: 8px;
   --dv-radius-lg: 12px;
-  --dv-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --dv-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
-  --dv-shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.14);
-  --dv-font: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial,
-    sans-serif;
+  --dv-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --dv-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.09);
+  --dv-shadow-lg: 0 18px 42px rgba(0, 0, 0, 0.16);
+  --dv-font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica,
+    Arial, sans-serif;
   --dv-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
 
-  accent-color: #225bff;
-  scrollbar-color: rgba(15, 23, 42, 0.2) transparent;
+  accent-color: #f95c4b;
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
+
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 *,

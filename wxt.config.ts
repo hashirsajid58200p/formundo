@@ -15,6 +15,15 @@ export default defineConfig({
       'contextMenus',
       'alarms',
     ],
+    optional_permissions: ['identity'],
+    optional_host_permissions: [
+      'https://www.googleapis.com/*',
+      'https://oauth2.googleapis.com/*',
+      'https://api.dropboxapi.com/*',
+      'https://content.dropboxapi.com/*',
+      'https://*/*',
+      'http://127.0.0.1/*',
+    ],
     icons: {
       16: 'icons/icon-16.png',
       32: 'icons/icon-32.png',
@@ -33,7 +42,7 @@ export default defineConfig({
       },
     },
     content_security_policy: {
-      extension_pages: "script-src 'self'; object-src 'self'; connect-src 'none'",
+      extension_pages: "script-src 'self'; object-src 'self'; connect-src 'self' https: http://127.0.0.1:*",
     },
     commands: {
       'open-time-machine': {

@@ -9,7 +9,7 @@
 
 ## Summary
 
-**FormUndo collects zero user data and makes zero network requests.** Everything runs 100% locally inside your browser, enforced by Manifest V3 Content Security Policy (`connect-src 'none'`). There are no accounts, no analytics, no telemetry, no cloud sync, and no external servers.
+**FormUndo collects zero user data and operates 100% locally by default.** There are no FormUndo accounts, no analytics, no telemetry, and no FormUndo backend servers. If you explicitly opt into **Personal Cloud Sync**, FormUndo encrypts your vault end-to-end (`PBKDF2-HMAC-SHA256` 310,000 iterations + `AES-256-GCM`) locally before writing a single encrypted file (`formundo-vault.enc.json`) to **your own** Google Drive hidden app folder (`drive.appdata`), Dropbox App Folder (`/Apps/FormUndo`), or personal WebDAV folder.
 
 ---
 
@@ -55,14 +55,17 @@ FormUndo requests only the minimum permissions required for local form recovery 
 | `unlimitedStorage` | Stores AES-256-GCM encrypted form snapshots and version history locally in IndexedDB without premature eviction. |
 | `tabs` | Matches the active tab URL to its local saved drafts and updates the toolbar badge count for the current page. |
 | `contextMenus` | Adds the optional right-click menu item to open FormUndo's recovery drawer on the current page. |
-| `alarms` | Runs local hourly retention cleanup to purge expired drafts automatically. |
+| `alarms` | Runs local hourly retention cleanup to purge expired drafts automatically and triggers background cloud sync only when you opt in. |
+| `identity` *(optional)* | Requested only when you click Connect Google Drive or Connect Dropbox to authenticate with your own personal cloud account. |
+| Cloud provider hosts *(optional)* | Requested at runtime only for the specific provider you choose (`googleapis.com`, `dropboxapi.com`, or your WebDAV origin) to read/write your encrypted `formundo-vault.enc.json` file. |
 | `http://*/*` & `https://*/*` | Captures non-sensitive form drafts locally on webpages you visit and restores/autofills fields when you click Restore or Fill. |
 
 ---
 
 ## 4. Third-Party Services & Remote Code
 
-- FormUndo contains **zero third-party SDKs, trackers, or external API calls** (`connect-src 'none'`).
+- FormUndo contains **zero third-party analytics SDKs, trackers, or FormUndo backend servers**.
+- Zero network requests are made unless you explicitly enable **Personal Cloud Sync** in Security settings, in which case requests go **only** to your chosen personal cloud storage provider (`drive.appdata`, Dropbox App Folder, or your WebDAV server) carrying AES-256-GCM encrypted ciphertext.
 - All code, icons, and classification rules are packaged directly inside the extension bundle; no remote code is ever downloaded or executed.
 - Optional support and social links inside the extension (Patreon, X, Discord, GitHub) simply open those websites in a new browser tab when clicked and never transmit data from FormUndo.
 

@@ -1,4 +1,14 @@
 import { VaultBackupError, parseVaultBackupJson } from '@/core/backup';
+import {
+  completeCloudPassphraseSetup,
+  connectCloudAccount,
+  disconnectCloudSync,
+  getCloudSyncStatus,
+  markCloudDirty,
+  setCloudAutoSync,
+  syncCloudNow,
+  syncIfDirty,
+} from '@/core/cloudSyncManager';
 import { vaultDb } from '@/core/db';
 import { getCanonicalUrl } from '@/core/fingerprint';
 import type { BackgroundRequest, BackgroundResponse, ContentRequest } from '@/core/messages';
@@ -23,6 +33,37 @@ import {
 
 const CONTEXT_MENU_ID = 'formundo-recover-draft';
 const RETENTION_ALARM = 'formundo-retention-gc';
+const CLOUD_SYNC_ALARM = 'formundo-cloud-sync';
+const CLOUD_SYNC_DEBOUNCE_ALARM = 'formundo-cloud-sync-debounce';
+
+const CLOUD_MUTATING_TYPES = new Set<BackgroundRequest['type']>([
+  'SAVE_SNAPSHOT',
+  'DELETE_SNAPSHOT',
+  'DELETE_URL',
+  'UPDATE_CONFIG',
+  'TOGGLE_SITE_PAUSE',
+  'ADD_BLOCKED_DOMAIN',
+  'REMOVE_BLOCKED_DOMAIN',
+  'SAVE_PROFILE_FIELD',
+  'DELETE_PROFILE_FIELD',
+  'CREATE_PROFILE',
+  'RENAME_PROFILE',
+  'DELETE_PROFILE',
+  'SET_ACTIVE_PROFILE',
+  'ACCEPT_PENDING_REVIEW',
+]);
+
+async function scheduleCloudAutoSync(): Promise<void> {
+  try {
+    const shouldSchedule = await markCloudDirty();
+    if (!shouldSchedule) return;
+    await browser.alarms.create(CLOUD_SYNC_DEBOUNCE_ALARM, {
+      delayInMinutes: 1,
+    });
+  } catch {
+    // Never block local capture on background alarm scheduling
+  }
+}
 
 async function updateBadgeForTab(tabId: number, rawUrl?: string): Promise<void> {
   if (!rawUrl || (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://') && !rawUrl.startsWith('file://'))) {
@@ -33,7 +74,7 @@ async function updateBadgeForTab(tabId: number, rawUrl?: string): Promise<void> 
   try {
     const { canonicalUrl } = getCanonicalUrl(rawUrl);
     const count = await vaultDb.getSnapshotCountForUrl(canonicalUrl);
-    await browser.action.setBadgeBackgroundColor({ tabId, color: '#225BFF' });
+    await browser.action.setBadgeBackgroundColor({ tabId, color: '#F95C4B' });
     await browser.action.setBadgeTextColor?.({ tabId, color: '#FFFFFF' });
     await browser.action.setBadgeText({
       tabId,
@@ -466,6 +507,40 @@ async function handleMessage(
         const migration = await vaultDb.getMigrationState();
         return { ok: true, migration };
       }
+
+      case 'CLOUD_GET_STATUS': {
+        const cloudStatus = await getCloudSyncStatus();
+        return { ok: true, cloudStatus };
+      }
+
+      case 'CLOUD_CONNECT': {
+        const { status: cloudStatus, remoteFound } = await connectCloudAccount(request.connection);
+        return { ok: true, cloudStatus, remoteFound };
+      }
+
+      case 'CLOUD_COMPLETE_SETUP': {
+        const { status: cloudStatus, result: syncResult } = await completeCloudPassphraseSetup(
+          vaultDb,
+          request.passphrase
+        );
+        return { ok: true, cloudStatus, syncResult };
+      }
+
+      case 'CLOUD_SYNC_NOW': {
+        const syncResult = await syncCloudNow(vaultDb);
+        const cloudStatus = await getCloudSyncStatus();
+        return { ok: true, cloudStatus, syncResult };
+      }
+
+      case 'CLOUD_SET_AUTO_SYNC': {
+        const cloudStatus = await setCloudAutoSync(request.enabled);
+        return { ok: true, cloudStatus };
+      }
+
+      case 'CLOUD_DISCONNECT': {
+        const cloudStatus = await disconnectCloudSync();
+        return { ok: true, cloudStatus };
+      }
     }
   } catch (err) {
     return {
@@ -492,15 +567,24 @@ export default defineBackground(() => {
       delayInMinutes: 1,
       periodInMinutes: 360,
     });
+    await browser.alarms.create(CLOUD_SYNC_ALARM, {
+      delayInMinutes: 5,
+      periodInMinutes: 15,
+    });
   });
 
   browser.alarms.onAlarm.addListener(async (alarm) => {
-    if (alarm.name !== RETENTION_ALARM) return;
-    const config = await getVaultConfig();
-    await vaultDb.pruneRetention({
-      retentionDays: config.retentionDays,
-      maxTotalSnapshots: config.maxTotalSnapshots,
-    });
+    if (alarm.name === RETENTION_ALARM) {
+      const config = await getVaultConfig();
+      await vaultDb.pruneRetention({
+        retentionDays: config.retentionDays,
+        maxTotalSnapshots: config.maxTotalSnapshots,
+      });
+      return;
+    }
+    if (alarm.name === CLOUD_SYNC_ALARM || alarm.name === CLOUD_SYNC_DEBOUNCE_ALARM) {
+      await syncIfDirty(vaultDb);
+    }
   });
 
   browser.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -537,7 +621,11 @@ export default defineBackground(() => {
     }
 
     void (async () => {
-      const response = await handleMessage(message as BackgroundRequest, sender.tab?.id);
+      const req = message as BackgroundRequest;
+      const response = await handleMessage(req, sender.tab?.id);
+      if (response.ok && CLOUD_MUTATING_TYPES.has(req.type)) {
+        void scheduleCloudAutoSync();
+      }
       sendResponse(response);
     })();
     return true;

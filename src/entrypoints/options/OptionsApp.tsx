@@ -35,6 +35,7 @@ import {
   XIcon,
 } from '@/ui/Icons';
 import { ToggleSwitch } from '@/ui/ToggleSwitch';
+import { CloudSyncCard } from './CloudSyncCard';
 
 type TabKey = 'explorer' | 'profile' | 'security' | 'rules';
 
@@ -1505,12 +1506,24 @@ export function OptionsApp(): React.ReactElement {
                   />
                   <div className="dv-section-head-copy">
                     <h2>Security</h2>
-                    <p>AES-256-GCM local encryption, passphrase lock, and encrypted backups</p>
+                    <p>Personal E2EE cloud sync, passphrase lock, and encrypted local backups</p>
                   </div>
                 </div>
               </div>
 
               <div className="dv-settings-grid">
+                <CloudSyncCard
+                  vaultLocked={lockState.locked}
+                  onVaultRestored={loadVaultOverview}
+                  onBanner={(msg, isError) => {
+                    if (isError) {
+                      setError(msg);
+                    } else {
+                      flashNotice(msg);
+                    }
+                  }}
+                />
+
                 <section className="dv-panel">
                   <div className="dv-panel-head">
                     <h3>Passphrase lock</h3>
@@ -1709,7 +1722,7 @@ export function OptionsApp(): React.ReactElement {
                       }
                     />
                     <ToggleSwitch
-                      label="Show page indicator"
+                      label="Show floating page widget"
                       checked={config.showIndicator}
                       onChange={(showIndicator) => void handlePatchConfig({ showIndicator })}
                     />
