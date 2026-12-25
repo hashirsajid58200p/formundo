@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { authorizeGoogleDrive } from '@/core/cloudOAuth';
+import type { CloudSyncPublicStatus } from '@/core/cloudSyncTypes';
 import { formatBytes, formatRelativeTime } from '@/core/diff';
 import { getCanonicalUrl } from '@/core/fingerprint';
 import {
@@ -58,6 +60,7 @@ export function PopupApp(): React.ReactElement {
   const [profileFields, setProfileFields] = useState<ProfileFieldEntry[]>([]);
   const [pendingReviews, setPendingReviews] = useState<PendingReviewEntry[]>([]);
   const [selectedPendingIds, setSelectedPendingIds] = useState<Set<string>>(new Set());
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncPublicStatus | null>(null);
   const [sessions, setSessions] = useState<DraftSession[]>([]);
   const [expandedUrl, setExpandedUrl] = useState<string | null>(null);
   const [expandedForms, setExpandedForms] = useState<Record<string, FormSnapshot | null>>({});
@@ -108,7 +111,7 @@ export function PopupApp(): React.ReactElement {
       setCanonicalUrl(urlKey);
       setHostname(host);
 
-      const [cfgRes, listRes, profileRes, pendingRes] = await Promise.all([
+      const [cfgRes, listRes, profileRes, pendingRes, cloudRes] = await Promise.all([
         sendBackgroundMessage<
           Extract<
             BackgroundResponse,
@@ -127,6 +130,9 @@ export function PopupApp(): React.ReactElement {
         sendBackgroundMessage<
           Extract<BackgroundResponse, { ok: true; locked: boolean; pending: PendingReviewEntry[] }>
         >({ type: 'GET_PENDING_REVIEWS' }),
+        sendBackgroundMessage<
+          Extract<BackgroundResponse, { ok: true; cloudStatus: CloudSyncPublicStatus }>
+        >({ type: 'CLOUD_GET_STATUS' }),
       ]);
 
       if (cfgRes.ok) {
@@ -155,6 +161,10 @@ export function PopupApp(): React.ReactElement {
       } else {
         setPendingReviews([]);
         setSelectedPendingIds(new Set());
+      }
+
+      if (cloudRes.ok) {
+        setCloudStatus(cloudRes.cloudStatus);
       }
 
       if (urlKey) {
@@ -344,6 +354,31 @@ export function PopupApp(): React.ReactElement {
     await refresh();
   };
 
+  const handleReconnectCloud = async () => {
+    if (busy || !cloudStatus) return;
+    if (cloudStatus.provider !== 'google-drive') {
+      await browser.runtime.openOptionsPage();
+      window.close();
+      return;
+    }
+    setBusy(true);
+    setErrorMessage('');
+    try {
+      const connection = await authorizeGoogleDrive();
+      const res = await sendBackgroundMessage<BackgroundResponse>({
+        type: 'CLOUD_CONNECT',
+        connection,
+      });
+      if (!res.ok) throw new Error(res.error);
+      setStatusMessage('Reconnected to Google Drive.');
+      await refresh();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Could not reconnect Google Drive');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleLock = async () => {
     await sendBackgroundMessage({ type: 'LOCK_VAULT' });
     await refresh();
@@ -481,6 +516,33 @@ export function PopupApp(): React.ReactElement {
         <div className="dv-banner dv-banner-error" role="alert">
           {errorMessage}
         </div>
+      ) : null}
+
+      {cloudStatus?.connected && cloudStatus.needsReconnect ? (
+        <section
+          className="popup-card"
+          aria-label="Cloud sync reconnect"
+          data-testid="popup-cloud-reconnect"
+        >
+          <div className="popup-card-head">
+            <span className="popup-host">Cloud sync paused</span>
+            <span className="dv-badge dv-badge-warn">Reconnect</span>
+          </div>
+          <p className="dv-muted-note" style={{ margin: '4px 0 8px', fontSize: 12 }}>
+            Your {cloudStatus.provider === 'google-drive' ? 'Google Drive' : 'cloud'} session
+            expired. Reconnect to resume background sync.
+          </p>
+          <div className="popup-cta-row">
+            <button
+              type="button"
+              className="dv-btn dv-btn-brand dv-btn-sm"
+              disabled={busy}
+              onClick={() => void handleReconnectCloud()}
+            >
+              Reconnect
+            </button>
+          </div>
+        </section>
       ) : null}
 
       {!lockState.locked && pendingReviews.length > 0 ? (

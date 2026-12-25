@@ -2,8 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   decryptCloudVault,
   encryptCloudVault,
+  generateRecoveryKey,
+  isRecoveryKeyFormat,
   mergeCloudVaults,
   parseCloudEnvelopeJson,
+  unwrapSyncKeyWithRecoveryKey,
+  wrapSyncKeyWithRecoveryKey,
 } from '@/core/cloudCrypto';
 import {
   CloudAuthError,
@@ -303,5 +307,120 @@ describe('cloudProviders adapters', () => {
 
     const downloaded = await adapter.download();
     expect(downloaded?.ciphertext).toBe(env.ciphertext);
+  });
+
+  it('GoogleDriveAppDataAdapter silently renews expired token on 401 and retries cleanly', async () => {
+    let calls = 0;
+    const mockFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      calls += 1;
+      const auth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? '';
+      if (auth === 'Bearer expired-tok') {
+        return new Response('Unauthorized', { status: 401 });
+      }
+      if (auth === 'Bearer fresh-tok') {
+        return new Response(JSON.stringify({ files: [] }), { status: 200 });
+      }
+      return new Response('Forbidden', { status: 403 });
+    });
+
+    const onTokenExpired = vi.fn(async () => ({
+      accessToken: 'fresh-tok',
+      expiresAt: Date.now() + 3600_000,
+    }));
+
+    const adapter = new GoogleDriveAppDataAdapter(
+      {
+        provider: 'google-drive',
+        accessToken: 'expired-tok',
+        accountLabel: 'Google Drive',
+      },
+      mockFetch as unknown as typeof fetch,
+      onTokenExpired
+    );
+
+    const res = await adapter.download();
+    expect(res).toBeNull();
+    expect(onTokenExpired).toHaveBeenCalledTimes(1);
+    expect(calls).toBe(2);
+    expect(adapter.getUpdatedConnection()).toMatchObject({ accessToken: 'fresh-tok' });
+  });
+});
+
+describe('Phase 6: Recovery key and deletion-safe two-device merge', () => {
+  it('wraps and unwraps the E2EE sync key via a Recovery Key when passphrase is forgotten', async () => {
+    const salt = generateSaltBase64();
+    const syncKey = await deriveKeyFromPassphrase('original-passphrase-2026', salt, 10_000);
+    const recoveryKey = generateRecoveryKey();
+    expect(isRecoveryKeyFormat(recoveryKey)).toBe(true);
+    expect(isRecoveryKeyFormat('ordinary-passphrase')).toBe(false);
+
+    const wrapped = await wrapSyncKeyWithRecoveryKey(syncKey, recoveryKey);
+    const envelope = await encryptCloudVault(
+      makeSampleVault(),
+      syncKey,
+      salt,
+      'dev-1',
+      10_000,
+      wrapped
+    );
+
+    // Wrong recovery key must fail
+    await expect(
+      unwrapSyncKeyWithRecoveryKey(envelope.recoveryWrappedKey!, generateRecoveryKey())
+    ).rejects.toThrow(/recovery key/i);
+
+    // Correct recovery key restores the exact vault without the passphrase!
+    const recoveredKey = await unwrapSyncKeyWithRecoveryKey(
+      envelope.recoveryWrappedKey!,
+      recoveryKey
+    );
+    const restored = await decryptCloudVault(envelope, recoveredKey);
+    expect(restored.profileEntries[0]?.payload.values[0]?.value).toBe('jordan@acmelabs.io');
+  });
+
+  it('merges two devices with tombstones so deletions never resurrect, while newer re-adds win', () => {
+    const deviceB = makeSampleVault({ exportedAt: 5_000 });
+    const deviceA = makeSampleVault({
+      exportedAt: 6_000,
+      profiles: [deviceB.profiles[0]!], // deleted prof-work at t=5500
+      profileEntries: [], // deleted email at t=5500
+      snapshots: [], // deleted snap-1 at t=5500
+      config: {
+        ...deviceB.config,
+        exclusions: {
+          ...deviceB.config.exclusions,
+          blockedDomains: [], // unblocked bank.example.com at t=5500
+        },
+      },
+      deletions: {
+        profiles: { 'prof-work': 5_500 },
+        profileEntries: { 'prof-default-cloud::email': 5_500 },
+        snapshots: { 'https://supabase.com/contact/sales::field-message::hash-abc': 5_500 },
+        urls: {},
+        blockedDomains: { 'bank.example.com': 5_500 },
+        pausedDomains: {},
+      },
+    });
+
+    const merged = mergeCloudVaults(deviceA, deviceB);
+    // Deleted profile, profile field, snapshot, and blocked domain MUST stay deleted!
+    expect(merged.profiles.map((p) => p.id)).toEqual(['prof-default-cloud']);
+    expect(merged.profileEntries).toHaveLength(0);
+    expect(merged.snapshots).toHaveLength(0);
+    expect(merged.config.exclusions.blockedDomains).toEqual([]);
+
+    // Now Device B re-adds email at t=7000 (> tombstone 5500) -> MUST survive!
+    const deviceBReadded = makeSampleVault({
+      exportedAt: 7_000,
+      profileEntries: [
+        {
+          ...deviceB.profileEntries[0]!,
+          updatedAt: 7_000,
+        },
+      ],
+    });
+    const mergedAfterReadd = mergeCloudVaults(merged, deviceBReadded);
+    expect(mergedAfterReadd.profileEntries).toHaveLength(1);
+    expect(mergedAfterReadd.profileEntries[0]?.fieldKey).toBe('email');
   });
 });

@@ -118,26 +118,79 @@ export class WebDavAdapter implements CloudStorageAdapter {
   }
 }
 
-export class GoogleDriveAppDataAdapter implements CloudStorageAdapter {
-  private readonly token: string;
-  private readonly fetchImpl: typeof fetch;
-  private cachedFileId: string | null = null;
+export type GoogleTokenRefresher = (
+  conn: GoogleDriveConnection
+) => Promise<{ accessToken: string; expiresAt?: number } | null>;
 
-  constructor(conn: GoogleDriveConnection, fetchImpl?: typeof fetch) {
-    this.token = conn.accessToken;
+export class GoogleDriveAppDataAdapter implements CloudStorageAdapter {
+  private conn: GoogleDriveConnection;
+  private updated: GoogleDriveConnection | null = null;
+  private readonly fetchImpl: typeof fetch;
+  private readonly onTokenExpired?: GoogleTokenRefresher;
+  private cachedFileId: string | null = null;
+  private attemptedRefresh = false;
+
+  constructor(
+    conn: GoogleDriveConnection,
+    fetchImpl?: typeof fetch,
+    onTokenExpired?: GoogleTokenRefresher
+  ) {
+    this.conn = { ...conn };
     this.fetchImpl = bindFetch(fetchImpl);
+    this.onTokenExpired = onTokenExpired;
+  }
+
+  getUpdatedConnection(): CloudConnection | null {
+    return this.updated;
+  }
+
+  private async tryRefreshToken(): Promise<boolean> {
+    if (this.attemptedRefresh || !this.onTokenExpired) return false;
+    this.attemptedRefresh = true;
+    const refreshed = await this.onTokenExpired(this.conn).catch(() => null);
+    if (!refreshed?.accessToken) return false;
+    this.conn = {
+      ...this.conn,
+      accessToken: refreshed.accessToken,
+      expiresAt: refreshed.expiresAt ?? this.conn.expiresAt,
+    };
+    this.updated = this.conn;
+    return true;
+  }
+
+  private async authedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+    if (
+      this.conn.expiresAt &&
+      Date.now() > this.conn.expiresAt - 60_000 &&
+      !this.attemptedRefresh
+    ) {
+      await this.tryRefreshToken();
+    }
+
+    const run = () =>
+      this.fetchImpl(url, {
+        ...init,
+        headers: {
+          ...(init.headers as Record<string, string> | undefined),
+          Authorization: `Bearer ${this.conn.accessToken}`,
+        },
+      });
+
+    let res = await run();
+    if ((res.status === 401 || res.status === 403) && (await this.tryRefreshToken())) {
+      res = await run();
+    }
+    return res;
   }
 
   private async findFileId(): Promise<string | null> {
     if (this.cachedFileId) return this.cachedFileId;
     const query = encodeURIComponent(`name='${CLOUD_VAULT_FILENAME}' and trashed=false`);
     const url = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${query}&fields=files(id,name,modifiedTime)&pageSize=1`;
-    const res = await this.fetchImpl(url, {
-      headers: { Authorization: `Bearer ${this.token}` },
-    });
+    const res = await this.authedFetch(url);
 
     if (res.status === 401 || res.status === 403) {
-      throw new CloudAuthError('Google Drive session expired. Please reconnect your Google account.');
+      throw new CloudAuthError('Google Drive session expired. Reconnect from the FormUndo toolbar popup.');
     }
     if (!res.ok) {
       throw new CloudProviderError(`Google Drive lookup failed (HTTP ${res.status})`);
@@ -153,9 +206,8 @@ export class GoogleDriveAppDataAdapter implements CloudStorageAdapter {
     const fileId = await this.findFileId();
     if (!fileId) return null;
 
-    const res = await this.fetchImpl(
-      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
-      { headers: { Authorization: `Bearer ${this.token}` } }
+    const res = await this.authedFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`
     );
 
     if (res.status === 404) {
@@ -163,7 +215,7 @@ export class GoogleDriveAppDataAdapter implements CloudStorageAdapter {
       return null;
     }
     if (res.status === 401 || res.status === 403) {
-      throw new CloudAuthError('Google Drive session expired. Please reconnect your Google account.');
+      throw new CloudAuthError('Google Drive session expired. Reconnect from the FormUndo toolbar popup.');
     }
     if (!res.ok) {
       throw new CloudProviderError(`Google Drive download failed (HTTP ${res.status})`);
@@ -179,19 +231,18 @@ export class GoogleDriveAppDataAdapter implements CloudStorageAdapter {
     const jsonBody = JSON.stringify(envelope);
 
     if (fileId) {
-      const res = await this.fetchImpl(
+      const res = await this.authedFetch(
         `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(fileId)}?uploadType=media`,
         {
           method: 'PATCH',
           headers: {
-            Authorization: `Bearer ${this.token}`,
             'Content-Type': 'application/json',
           },
           body: jsonBody,
         }
       );
       if (res.status === 401 || res.status === 403) {
-        throw new CloudAuthError('Google Drive session expired. Please reconnect your Google account.');
+        throw new CloudAuthError('Google Drive session expired. Reconnect from the FormUndo toolbar popup.');
       }
       if (!res.ok) {
         throw new CloudProviderError(`Google Drive update failed (HTTP ${res.status})`);
@@ -217,12 +268,11 @@ export class GoogleDriveAppDataAdapter implements CloudStorageAdapter {
       `--${boundary}--`,
     ].join('\r\n');
 
-    const res = await this.fetchImpl(
+    const res = await this.authedFetch(
       'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
       {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${this.token}`,
           'Content-Type': `multipart/related; boundary=${boundary}`,
         },
         body: multipartBody,
@@ -230,7 +280,7 @@ export class GoogleDriveAppDataAdapter implements CloudStorageAdapter {
     );
 
     if (res.status === 401 || res.status === 403) {
-      throw new CloudAuthError('Google Drive session expired. Please reconnect your Google account.');
+      throw new CloudAuthError('Google Drive session expired. Reconnect from the FormUndo toolbar popup.');
     }
     if (!res.ok) {
       throw new CloudProviderError(`Google Drive upload failed (HTTP ${res.status})`);
@@ -343,11 +393,12 @@ export class DropboxAppFolderAdapter implements CloudStorageAdapter {
 
 export function createCloudAdapter(
   connection: CloudConnection,
-  fetchImpl?: typeof fetch
+  fetchImpl?: typeof fetch,
+  onGoogleTokenExpired?: GoogleTokenRefresher
 ): CloudStorageAdapter {
   switch (connection.provider) {
     case 'google-drive':
-      return new GoogleDriveAppDataAdapter(connection, fetchImpl);
+      return new GoogleDriveAppDataAdapter(connection, fetchImpl, onGoogleTokenExpired);
     case 'dropbox':
       return new DropboxAppFolderAdapter(connection, fetchImpl);
     case 'webdav':

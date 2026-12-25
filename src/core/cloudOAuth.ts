@@ -1,17 +1,123 @@
 import type { DropboxConnection, GoogleDriveConnection, WebDavConnection } from './cloudSyncTypes';
 import { generateRandomBytes } from './crypto';
 
-const DEFAULT_GOOGLE_CLIENT_ID =
-  (import.meta.env?.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
+const GOOGLE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+
+const DEFAULT_GOOGLE_WEB_CLIENT_ID = (
+  (import.meta.env?.VITE_GOOGLE_WEB_CLIENT_ID as string | undefined) ||
+  (import.meta.env?.VITE_GOOGLE_CLIENT_ID as string | undefined) ||
+  ''
+).trim();
+
+const DEFAULT_GOOGLE_CHROME_CLIENT_ID = (
+  (import.meta.env?.VITE_GOOGLE_CHROME_CLIENT_ID as string | undefined) ||
+  (import.meta.env?.VITE_GOOGLE_CLIENT_ID as string | undefined) ||
+  ''
+).trim();
+
 const DEFAULT_DROPBOX_APP_KEY =
   (import.meta.env?.VITE_DROPBOX_APP_KEY as string | undefined)?.trim() ?? '';
 
 export function getDefaultGoogleClientId(): string {
-  return DEFAULT_GOOGLE_CLIENT_ID;
+  return shouldUseChromeGetAuthToken()
+    ? DEFAULT_GOOGLE_CHROME_CLIENT_ID || DEFAULT_GOOGLE_WEB_CLIENT_ID
+    : DEFAULT_GOOGLE_WEB_CLIENT_ID || DEFAULT_GOOGLE_CHROME_CLIENT_ID;
 }
 
 export function getDefaultDropboxAppKey(): string {
   return DEFAULT_DROPBOX_APP_KEY;
+}
+
+function getChromeIdentityApi(): {
+  getAuthToken?: (
+    details: { interactive?: boolean; scopes?: string[] },
+    cb?: (token?: string | { token?: string }) => void
+  ) => Promise<string | { token?: string }> | void;
+  removeCachedAuthToken?: (details: { token: string }, cb?: () => void) => Promise<void> | void;
+} | null {
+  const g = globalThis as unknown as {
+    chrome?: { identity?: ReturnType<typeof getChromeIdentityApi> };
+  };
+  return g.chrome?.identity ?? null;
+}
+
+function getManifestOAuth2ClientId(): string {
+  try {
+    const manifest = (
+      typeof browser !== 'undefined' ? browser.runtime?.getManifest?.() : undefined
+    ) as { oauth2?: { client_id?: string } } | undefined;
+    return manifest?.oauth2?.client_id?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Chrome supports `chrome.identity.getAuthToken` seamlessly when `manifest.oauth2.client_id`
+ * is configured. Edge (Chromium with `Edg/` UA) and Firefox do not support Google's native
+ * Chrome token broker, so they use `launchWebAuthFlow` + silent `prompt=none` renewal.
+ */
+export function shouldUseChromeGetAuthToken(): boolean {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isEdge = /\bEdg\//i.test(ua);
+  const isFirefox = /\bFirefox\//i.test(ua);
+  if (isEdge || isFirefox) return false;
+  const chromeIdentity = getChromeIdentityApi();
+  return Boolean(chromeIdentity?.getAuthToken && getManifestOAuth2ClientId());
+}
+
+function callChromeGetAuthToken(interactive: boolean): Promise<string | null> {
+  const chromeIdentity = getChromeIdentityApi();
+  if (!chromeIdentity?.getAuthToken) return Promise.resolve(null);
+
+  return new Promise((resolve, reject) => {
+    try {
+      const maybePromise = chromeIdentity.getAuthToken!(
+        { interactive, scopes: [GOOGLE_APPDATA_SCOPE] },
+        (result) => {
+          const lastErr = (
+            globalThis as unknown as { chrome?: { runtime?: { lastError?: { message?: string } } } }
+          ).chrome?.runtime?.lastError;
+          if (lastErr?.message) {
+            if (!interactive) resolve(null);
+            else reject(new Error(lastErr.message));
+            return;
+          }
+          const token = typeof result === 'string' ? result : result?.token ?? null;
+          resolve(token);
+        }
+      );
+      if (maybePromise && typeof (maybePromise as Promise<unknown>).then === 'function') {
+        (maybePromise as Promise<string | { token?: string }>)
+          .then((result) => {
+            const token = typeof result === 'string' ? result : result?.token ?? null;
+            resolve(token);
+          })
+          .catch((err) => {
+            if (!interactive) resolve(null);
+            else reject(err);
+          });
+      }
+    } catch (err) {
+      if (!interactive) resolve(null);
+      else reject(err);
+    }
+  });
+}
+
+async function removeChromeCachedToken(token: string): Promise<void> {
+  const chromeIdentity = getChromeIdentityApi();
+  if (!chromeIdentity?.removeCachedAuthToken || !token) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const maybePromise = chromeIdentity.removeCachedAuthToken!({ token }, () => resolve());
+      if (maybePromise && typeof (maybePromise as Promise<unknown>).then === 'function') {
+        (maybePromise as Promise<void>).then(() => resolve()).catch(() => resolve());
+      }
+    } catch {
+      resolve();
+    }
+  });
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -33,7 +139,7 @@ export function getOAuthRedirectUri(): string {
   if (typeof browser !== 'undefined' && browser.identity?.getRedirectURL) {
     return browser.identity.getRedirectURL('oauth2');
   }
-  return 'https://<extension-id>.chromiumapp.org/oauth2';
+  return 'https://ebnmlfhnibdcnghildoilmkaaaiaemca.chromiumapp.org/oauth2';
 }
 
 export async function requestOptionalPermissions(
@@ -61,43 +167,26 @@ export async function requestOptionalPermissions(
   }
 }
 
-/**
- * Interactive Google Drive (drive.appdata) sign-in using cross-browser OAuth2
- * via browser.identity.launchWebAuthFlow (works on Chrome, Edge, Brave, Firefox).
- */
-export async function authorizeGoogleDrive(customClientId?: string): Promise<GoogleDriveConnection> {
-  const clientId = (customClientId?.trim() || DEFAULT_GOOGLE_CLIENT_ID).trim();
-  if (!clientId) {
-    throw new Error(
-      'Google OAuth Client ID is not configured yet. Expand "Custom Client ID" below or set VITE_GOOGLE_CLIENT_ID when building.'
-    );
-  }
-
-  const granted = await requestOptionalPermissions(
-    ['identity'],
-    ['https://www.googleapis.com/*', 'https://oauth2.googleapis.com/*']
-  );
-  if (!granted) {
-    throw new Error('Google Drive permission was declined.');
-  }
-
+async function runGoogleWebAuthFlow(
+  clientId: string,
+  interactive: boolean
+): Promise<{ accessToken: string; expiresAt: number }> {
   if (!browser.identity?.launchWebAuthFlow) {
     throw new Error('Browser identity API is unavailable in this environment.');
   }
-
   const redirectUri = browser.identity.getRedirectURL('oauth2');
   const state = toBase64Url(generateRandomBytes(16));
   const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   authUrl.searchParams.set('client_id', clientId);
   authUrl.searchParams.set('redirect_uri', redirectUri);
   authUrl.searchParams.set('response_type', 'token');
-  authUrl.searchParams.set('scope', 'https://www.googleapis.com/auth/drive.appdata');
-  authUrl.searchParams.set('prompt', 'select_account');
+  authUrl.searchParams.set('scope', GOOGLE_APPDATA_SCOPE);
+  authUrl.searchParams.set('prompt', interactive ? 'select_account' : 'none');
   authUrl.searchParams.set('state', state);
 
   const callbackUrl = await browser.identity.launchWebAuthFlow({
     url: authUrl.toString(),
-    interactive: true,
+    interactive,
   });
 
   if (!callbackUrl) {
@@ -111,17 +200,102 @@ export async function authorizeGoogleDrive(customClientId?: string): Promise<Goo
   }
   const accessToken = params.get('access_token');
   if (!accessToken) {
-    throw new Error(params.get('error_description') || params.get('error') || 'No access token returned');
+    throw new Error(
+      params.get('error_description') || params.get('error') || 'No access token returned'
+    );
   }
 
   const expiresIn = Number(params.get('expires_in') || '3600');
   return {
-    provider: 'google-drive',
     accessToken,
     expiresAt: Date.now() + expiresIn * 1000,
-    clientId,
+  };
+}
+
+/**
+ * Interactive Google Drive (drive.appdata) sign-in:
+ * - On Chrome (with manifest oauth2 client): uses native `chrome.identity.getAuthToken`.
+ * - On Edge & Firefox (or web OAuth builds): uses `browser.identity.launchWebAuthFlow`.
+ */
+export async function authorizeGoogleDrive(): Promise<GoogleDriveConnection> {
+  const useChromeNative = shouldUseChromeGetAuthToken();
+  const webClientId = DEFAULT_GOOGLE_WEB_CLIENT_ID || DEFAULT_GOOGLE_CHROME_CLIENT_ID;
+
+  if (!useChromeNative && !webClientId) {
+    throw new Error(
+      'Google OAuth Client ID is not configured yet in this build. Set VITE_GOOGLE_CHROME_CLIENT_ID / VITE_GOOGLE_WEB_CLIENT_ID before building.'
+    );
+  }
+
+  const granted = await requestOptionalPermissions(
+    ['identity'],
+    ['https://www.googleapis.com/*', 'https://oauth2.googleapis.com/*']
+  );
+  if (!granted) {
+    throw new Error('Google Drive permission was declined.');
+  }
+
+  if (useChromeNative) {
+    const token = await callChromeGetAuthToken(true);
+    if (!token) {
+      throw new Error('Google sign-in was cancelled.');
+    }
+    return {
+      provider: 'google-drive',
+      accessToken: token,
+      expiresAt: Date.now() + 55 * 60 * 1000,
+      clientId: getManifestOAuth2ClientId(),
+      authMethod: 'getAuthToken',
+      accountLabel: 'Google Drive (Hidden App Folder)',
+    };
+  }
+
+  const { accessToken, expiresAt } = await runGoogleWebAuthFlow(webClientId, true);
+  return {
+    provider: 'google-drive',
+    accessToken,
+    expiresAt,
+    clientId: webClientId,
+    authMethod: 'webAuthFlow',
     accountLabel: 'Google Drive (Hidden App Folder)',
   };
+}
+
+/**
+ * Attempts silent, non-interactive Google token renewal when a token expires:
+ * - Chrome (`getAuthToken`): clears cached token and requests a fresh one silently.
+ * - Edge / Firefox (`webAuthFlow`): attempts `launchWebAuthFlow({ interactive: false, prompt: 'none' })`.
+ * Returns null if Google requires interactive sign-in (caller shows reconnect notice in popup only).
+ */
+export async function trySilentRefreshGoogleToken(
+  conn: GoogleDriveConnection
+): Promise<{ accessToken: string; expiresAt?: number } | null> {
+  if (conn.authMethod === 'getAuthToken' || shouldUseChromeGetAuthToken()) {
+    try {
+      if (conn.accessToken) {
+        await removeChromeCachedToken(conn.accessToken);
+      }
+      const freshToken = await callChromeGetAuthToken(false);
+      if (freshToken) {
+        return {
+          accessToken: freshToken,
+          expiresAt: Date.now() + 55 * 60 * 1000,
+        };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  const clientId = (conn.clientId || DEFAULT_GOOGLE_WEB_CLIENT_ID).trim();
+  if (!clientId) return null;
+
+  try {
+    return await runGoogleWebAuthFlow(clientId, false);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -176,7 +350,9 @@ export async function authorizeDropbox(customAppKey?: string): Promise<DropboxCo
   }
   const code = params.get('code');
   if (!code) {
-    throw new Error(params.get('error_description') || params.get('error') || 'No authorization code returned');
+    throw new Error(
+      params.get('error_description') || params.get('error') || 'No authorization code returned'
+    );
   }
 
   const tokenForm = new URLSearchParams({
@@ -237,8 +413,6 @@ export async function prepareWebDavConnection(
     throw new Error('Enter your WebDAV username and app password');
   }
 
-  // WebDAV uses user-hosted servers; avoid requesting blanket https://*/* host permissions.
-  // If the origin is covered by optional_host_permissions we request it; otherwise standard CORS fetch is used.
   const originPattern = `${parsed.origin}/*`;
   try {
     const granted = await requestOptionalPermissions([], [originPattern]);

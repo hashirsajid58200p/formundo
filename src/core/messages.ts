@@ -76,6 +76,7 @@ export type BackgroundRequest =
   | { type: 'CLOUD_COMPLETE_SETUP'; passphrase: string }
   | { type: 'CLOUD_SYNC_NOW' }
   | { type: 'CLOUD_SET_AUTO_SYNC'; enabled: boolean }
+  | { type: 'CLOUD_REGENERATE_RECOVERY_KEY' }
   | { type: 'CLOUD_DISCONNECT' };
 
 export type BackgroundResponse =
@@ -125,7 +126,13 @@ export type BackgroundResponse =
   | { ok: true; accepted: number }
   | { ok: true; dismissed: number }
   | { ok: true; migration: SchemaMigrationState | null }
-  | { ok: true; cloudStatus: CloudSyncPublicStatus; remoteFound?: boolean; syncResult?: CloudSyncResult };
+  | {
+      ok: true;
+      cloudStatus: CloudSyncPublicStatus;
+      remoteFound?: boolean;
+      syncResult?: CloudSyncResult;
+      recoveryKey?: string;
+    };
 
 export type ContentRequest =
   | { type: 'OPEN_OVERLAY'; focusFieldKey?: string; toast?: string }

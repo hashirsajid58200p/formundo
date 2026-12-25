@@ -1,10 +1,13 @@
 import { VaultBackupError, parseVaultBackupJson } from '@/core/backup';
 import {
+  clearCloudDomainTombstone,
   completeCloudPassphraseSetup,
   connectCloudAccount,
   disconnectCloudSync,
   getCloudSyncStatus,
   markCloudDirty,
+  recordCloudTombstone,
+  regenerateCloudRecoveryKey,
   setCloudAutoSync,
   syncCloudNow,
   syncIfDirty,
@@ -25,6 +28,7 @@ import {
   getVaultLockState,
   lockVault,
   removeBlockedDomain,
+  normalizeDomain,
   shouldCaptureHost,
   toggleSitePaused,
   unlockVault,
@@ -61,12 +65,14 @@ const CLOUD_MUTATING_TYPES = new Set<BackgroundRequest['type']>([
   'SAVE_SNAPSHOT',
   'DELETE_SNAPSHOT',
   'DELETE_URL',
+  'CLEAR_ALL',
   'UPDATE_CONFIG',
   'TOGGLE_SITE_PAUSE',
   'ADD_BLOCKED_DOMAIN',
   'REMOVE_BLOCKED_DOMAIN',
   'SAVE_PROFILE_FIELD',
   'DELETE_PROFILE_FIELD',
+  'CLEAR_PROFILE',
   'CREATE_PROFILE',
   'RENAME_PROFILE',
   'DELETE_PROFILE',
@@ -215,17 +221,30 @@ async function handleMessage(
       }
 
       case 'DELETE_SNAPSHOT': {
+        const rawRecords = await vaultDb.getRawRecords();
+        const target = rawRecords.find((r) => r.id === request.id);
         await vaultDb.deleteSnapshot(request.id);
+        if (target) {
+          await recordCloudTombstone((t, now) => {
+            t.snapshots[`${target.canonicalUrl}::${target.fieldKey}::${target.contentHash}`] = now;
+          });
+        }
         return { ok: true };
       }
 
       case 'DELETE_URL': {
         const deleted = await vaultDb.deleteByUrl(request.canonicalUrl);
+        await recordCloudTombstone((t, now) => {
+          t.urls[request.canonicalUrl] = now;
+        });
         return { ok: true, deleted };
       }
 
       case 'CLEAR_ALL': {
         await vaultDb.clearAll();
+        await recordCloudTombstone((t, now) => {
+          t.clearedSnapshotsAt = now;
+        });
         return { ok: true };
       }
 
@@ -253,16 +272,33 @@ async function handleMessage(
 
       case 'TOGGLE_SITE_PAUSE': {
         const { paused, config } = await toggleSitePaused(request.hostname);
+        const cleanHost = normalizeDomain(request.hostname);
+        if (cleanHost) {
+          if (paused) {
+            await clearCloudDomainTombstone('pausedDomains', cleanHost);
+          } else {
+            await recordCloudTombstone((t, now) => {
+              t.pausedDomains[cleanHost] = now;
+            });
+          }
+        }
         return { ok: true, paused, config };
       }
 
       case 'ADD_BLOCKED_DOMAIN': {
         const config = await addBlockedDomain(request.domain);
+        await clearCloudDomainTombstone('blockedDomains', request.domain);
         return { ok: true, config };
       }
 
       case 'REMOVE_BLOCKED_DOMAIN': {
         const config = await removeBlockedDomain(request.domain);
+        const cleanHost = normalizeDomain(request.domain);
+        if (cleanHost) {
+          await recordCloudTombstone((t, now) => {
+            t.blockedDomains[cleanHost] = now;
+          });
+        }
         return { ok: true, config };
       }
 
@@ -444,12 +480,25 @@ async function handleMessage(
       }
 
       case 'DELETE_PROFILE_FIELD': {
-        await vaultDb.deleteProfileField(request.fieldKey, request.profileId);
+        const pid = request.profileId ?? (await vaultDb.getActiveProfileId());
+        await vaultDb.deleteProfileField(request.fieldKey, pid);
+        await recordCloudTombstone((t, now) => {
+          t.profileEntries[`${pid}::${request.fieldKey}`] = now;
+        });
         return { ok: true };
       }
 
       case 'CLEAR_PROFILE': {
-        await vaultDb.clearProfile(request.profileId);
+        const pid = request.profileId ?? (await vaultDb.getActiveProfileId());
+        const existingEntries = (await vaultDb.getRawProfileEntryRecords()).filter(
+          (e) => e.profileId === pid
+        );
+        await vaultDb.clearProfile(pid);
+        await recordCloudTombstone((t, now) => {
+          for (const entry of existingEntries) {
+            t.profileEntries[`${pid}::${entry.fieldKey}`] = now;
+          }
+        });
         return { ok: true };
       }
 
@@ -471,6 +520,9 @@ async function handleMessage(
 
       case 'DELETE_PROFILE': {
         await vaultDb.deleteProfile(request.profileId);
+        await recordCloudTombstone((t, now) => {
+          t.profiles[request.profileId] = now;
+        });
         return { ok: true };
       }
 
@@ -484,11 +536,18 @@ async function handleMessage(
           request.targetProfileId,
           key
         );
+        await recordCloudTombstone((t, now) => {
+          t.profiles[request.sourceProfileId] = now;
+        });
         return { ok: true, mergedFields };
       }
 
       case 'DELETE_EVERYTHING': {
         await vaultDb.deleteEverything();
+        await recordCloudTombstone((t, now) => {
+          t.clearedAllAt = now;
+          t.clearedSnapshotsAt = now;
+        });
         return { ok: true };
       }
 
@@ -607,6 +666,11 @@ async function handleMessage(
       case 'CLOUD_SET_AUTO_SYNC': {
         const cloudStatus = await setCloudAutoSync(request.enabled);
         return { ok: true, cloudStatus };
+      }
+
+      case 'CLOUD_REGENERATE_RECOVERY_KEY': {
+        const { status: cloudStatus, recoveryKey } = await regenerateCloudRecoveryKey(vaultDb);
+        return { ok: true, cloudStatus, recoveryKey };
       }
 
       case 'CLOUD_DISCONNECT': {

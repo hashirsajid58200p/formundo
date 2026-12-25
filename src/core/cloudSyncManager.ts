@@ -1,9 +1,21 @@
-import { decryptCloudVault, encryptCloudVault, mergeCloudVaults } from './cloudCrypto';
+import {
+  decryptCloudVault,
+  emptyTombstones,
+  encryptCloudVault,
+  generateRecoveryKey,
+  isRecoveryKeyFormat,
+  mergeCloudVaults,
+  mergeTombstones,
+  unwrapSyncKeyWithRecoveryKey,
+  wrapSyncKeyWithRecoveryKey,
+} from './cloudCrypto';
+import { trySilentRefreshGoogleToken } from './cloudOAuth';
 import { CloudAuthError, createCloudAdapter } from './cloudProviders';
 import type {
   CloudConnection,
   CloudSyncPublicStatus,
   CloudSyncResult,
+  CloudTombstones,
   CloudVaultPlaintextV1,
   StoredCloudSyncState,
 } from './cloudSyncTypes';
@@ -15,7 +27,7 @@ import {
   importKeyFromJwk,
 } from './crypto';
 import type { VaultDatabase } from './db';
-import { getActiveVaultKey, getVaultConfig, updateVaultConfig } from './storage';
+import { getActiveVaultKey, getVaultConfig, normalizeDomain, updateVaultConfig } from './storage';
 
 const CLOUD_STATE_KEY = 'formundo_cloud_sync_state';
 
@@ -70,6 +82,7 @@ export function toPublicCloudStatus(
       accountLabel: '',
       autoSync: true,
       syncing: false,
+      hasRecoveryKey: false,
       lastSyncedAt: null,
       lastError: null,
       needsReconnect: false,
@@ -83,10 +96,16 @@ export function toPublicCloudStatus(
     accountLabel: state.connection.accountLabel,
     autoSync: state.autoSync,
     syncing,
+    hasRecoveryKey: Boolean(state.recoveryWrappedKey),
     lastSyncedAt: state.lastSyncedAt ?? null,
     lastError: state.lastError ?? null,
     needsReconnect: Boolean(state.needsReconnect),
-    pendingRemote: state.pendingRemote ? { updatedAt: state.pendingRemote.updatedAt } : null,
+    pendingRemote: state.pendingRemote
+      ? {
+          updatedAt: state.pendingRemote.updatedAt,
+          hasRecoveryKey: state.pendingRemote.hasRecoveryKey,
+        }
+      : null,
   };
 }
 
@@ -95,7 +114,41 @@ export async function getCloudSyncStatus(): Promise<CloudSyncPublicStatus> {
   return toPublicCloudStatus(state, Boolean(syncInFlight));
 }
 
-async function buildLocalPlaintext(db: VaultDatabase, localKey: CryptoKey): Promise<CloudVaultPlaintextV1> {
+/**
+ * Record timestamped tombstones whenever the user deletes local drafts, profile entries,
+ * people profiles, or exclusion rules so two-device sync never resurrects deleted items.
+ */
+export async function recordCloudTombstone(
+  updater: (t: CloudTombstones, now: number) => void
+): Promise<void> {
+  try {
+    const state = await readStoredState();
+    if (!state) return;
+    const now = Date.now();
+    const next = mergeTombstones(state.tombstones ?? emptyTombstones(), undefined, now);
+    updater(next, now);
+    await writeStoredState({ ...state, tombstones: next });
+  } catch {
+    // Never block local edits on tombstone storage
+  }
+}
+
+export async function clearCloudDomainTombstone(
+  kind: 'blockedDomains' | 'pausedDomains',
+  domain: string
+): Promise<void> {
+  const clean = normalizeDomain(domain);
+  if (!clean) return;
+  await recordCloudTombstone((t) => {
+    delete t[kind][clean];
+  });
+}
+
+async function buildLocalPlaintext(
+  db: VaultDatabase,
+  localKey: CryptoKey,
+  tombstones?: CloudTombstones
+): Promise<CloudVaultPlaintextV1> {
   const [vaultPart, config] = await Promise.all([
     db.exportPlaintextForSync(localKey),
     getVaultConfig(),
@@ -105,9 +158,11 @@ async function buildLocalPlaintext(db: VaultDatabase, localKey: CryptoKey): Prom
     ...vaultPart,
     config: {
       retentionDays: config.retentionDays,
+      siteRetentionDays: config.siteRetentionDays,
       maxSnapshotsPerField: config.maxSnapshotsPerField,
       exclusions: config.exclusions,
     },
+    deletions: mergeTombstones(tombstones, undefined, Date.now()),
   };
 }
 
@@ -120,13 +175,12 @@ export async function connectCloudAccount(
   connection: CloudConnection
 ): Promise<{ status: CloudSyncPublicStatus; remoteFound: boolean }> {
   const existing = await readStoredState();
-  const adapter = createCloudAdapter(connection);
+  const adapter = createCloudAdapter(connection, undefined, trySilentRefreshGoogleToken);
 
   // Verify access by probing for an existing encrypted vault file
   const remoteEnvelope = await adapter.download();
   const effectiveConnection = adapter.getUpdatedConnection?.() ?? connection;
 
-  // If user is simply reconnecting the SAME provider with an already-derived syncKey, resume cleanly!
   const canReuseExistingKey = Boolean(
     existing &&
       existing.connection.provider === effectiveConnection.provider &&
@@ -142,14 +196,19 @@ export async function connectCloudAccount(
     syncKeyJwk: canReuseExistingKey ? existing?.syncKeyJwk : undefined,
     salt: canReuseExistingKey ? existing?.salt : undefined,
     iterations: canReuseExistingKey ? existing?.iterations : undefined,
+    recoveryWrappedKey: canReuseExistingKey
+      ? (existing?.recoveryWrappedKey ?? remoteEnvelope?.recoveryWrappedKey)
+      : remoteEnvelope?.recoveryWrappedKey,
     pendingRemote:
       !canReuseExistingKey && remoteEnvelope
         ? {
             updatedAt: remoteEnvelope.updatedAt,
             salt: remoteEnvelope.salt,
             iterations: remoteEnvelope.iterations,
+            hasRecoveryKey: Boolean(remoteEnvelope.recoveryWrappedKey),
           }
         : undefined,
+    tombstones: existing?.tombstones,
     lastSyncedAt: canReuseExistingKey ? existing?.lastSyncedAt : undefined,
     lastError: undefined,
     needsReconnect: false,
@@ -164,14 +223,17 @@ export async function connectCloudAccount(
 }
 
 /**
- * Step 2 of connecting: unlocks/restores an existing remote backup with the user's Sync Passphrase,
- * OR encrypts and uploads the user's first backup if the cloud account has no backup yet.
+ * Step 2 of connecting: unlocks/restores an existing remote backup with either the user's
+ * Sync Passphrase OR their one-time Recovery Key, OR encrypts and uploads the user's first
+ * backup (generating a fresh Recovery Key returned once).
  */
 export async function completeCloudPassphraseSetup(
   db: VaultDatabase,
-  passphrase: string
+  passphraseOrRecoveryKey: string
 ): Promise<{ status: CloudSyncPublicStatus; result: CloudSyncResult }> {
-  if (!passphrase || passphrase.length < 8) {
+  const secret = passphraseOrRecoveryKey.trim();
+  const isRecovery = isRecoveryKeyFormat(secret);
+  if (!isRecovery && (!secret || secret.length < 8)) {
     throw new Error('Sync passphrase must be at least 8 characters');
   }
 
@@ -185,33 +247,53 @@ export async function completeCloudPassphraseSetup(
     throw new Error('Unlock your local vault first before enabling cloud sync');
   }
 
-  const adapter = createCloudAdapter(state.connection);
+  const adapter = createCloudAdapter(state.connection, undefined, trySilentRefreshGoogleToken);
   const remoteEnvelope = await adapter.download();
-  const localPlain = await buildLocalPlaintext(db, localKey);
+  const localPlain = await buildLocalPlaintext(db, localKey, state.tombstones);
 
   if (remoteEnvelope) {
-    // Existing cloud vault found -> derive PBKDF2 key using remote salt & verify decryption!
-    const syncKey = await deriveKeyFromPassphrase(
-      passphrase,
-      remoteEnvelope.salt,
-      remoteEnvelope.iterations
-    );
+    let syncKey: CryptoKey;
+    if (isRecovery) {
+      if (!remoteEnvelope.recoveryWrappedKey) {
+        throw new Error('This cloud backup was created before Recovery Keys were enabled.');
+      }
+      syncKey = await unwrapSyncKeyWithRecoveryKey(remoteEnvelope.recoveryWrappedKey, secret);
+    } else {
+      syncKey = await deriveKeyFromPassphrase(
+        secret,
+        remoteEnvelope.salt,
+        remoteEnvelope.iterations
+      );
+    }
+
     const remotePlain = await decryptCloudVault(remoteEnvelope, syncKey);
     const merged = mergeCloudVaults(localPlain, remotePlain);
 
     const applied = await db.applyMergedSyncState(merged, localKey);
     await updateVaultConfig({
       retentionDays: merged.config.retentionDays,
+      ...(merged.config.siteRetentionDays
+        ? { siteRetentionDays: merged.config.siteRetentionDays }
+        : {}),
       maxSnapshotsPerField: merged.config.maxSnapshotsPerField,
       exclusions: merged.config.exclusions,
     });
+
+    // Ensure older backups without a recovery key get one now if desired; preserve existing wrapper otherwise.
+    let recoveryWrappedKey = remoteEnvelope.recoveryWrappedKey;
+    let newlyGeneratedRecoveryKey: string | undefined;
+    if (!recoveryWrappedKey) {
+      newlyGeneratedRecoveryKey = generateRecoveryKey();
+      recoveryWrappedKey = await wrapSyncKeyWithRecoveryKey(syncKey, newlyGeneratedRecoveryKey);
+    }
 
     const newEnvelope = await encryptCloudVault(
       merged,
       syncKey,
       remoteEnvelope.salt,
       state.deviceId,
-      remoteEnvelope.iterations
+      remoteEnvelope.iterations,
+      recoveryWrappedKey
     );
     await adapter.upload(newEnvelope);
 
@@ -223,7 +305,9 @@ export async function completeCloudPassphraseSetup(
       syncKeyJwk,
       salt: remoteEnvelope.salt,
       iterations: remoteEnvelope.iterations,
+      recoveryWrappedKey,
       pendingRemote: undefined,
+      tombstones: merged.deletions,
       lastSyncedAt: now,
       lastError: undefined,
       needsReconnect: false,
@@ -240,19 +324,28 @@ export async function completeCloudPassphraseSetup(
         restoredProfiles: applied.profiles,
         restoredProfileEntries: applied.profileEntries,
         direction: hadLocalData ? 'merged' : 'restored',
+        ...(newlyGeneratedRecoveryKey ? { recoveryKey: newlyGeneratedRecoveryKey } : {}),
       },
     };
   }
 
-  // No remote backup yet -> create fresh PBKDF2 salt & upload first encrypted vault!
+  if (isRecovery) {
+    throw new Error('Create a Sync Passphrase first — a Recovery Key is generated automatically.');
+  }
+
+  // No remote backup yet -> create fresh PBKDF2 salt, generate Recovery Key, & upload first encrypted vault!
   const salt = generateSaltBase64();
-  const syncKey = await deriveKeyFromPassphrase(passphrase, salt, PBKDF2_ITERATIONS);
+  const syncKey = await deriveKeyFromPassphrase(secret, salt, PBKDF2_ITERATIONS);
+  const recoveryKey = generateRecoveryKey();
+  const recoveryWrappedKey = await wrapSyncKeyWithRecoveryKey(syncKey, recoveryKey);
+
   const envelope = await encryptCloudVault(
     localPlain,
     syncKey,
     salt,
     state.deviceId,
-    PBKDF2_ITERATIONS
+    PBKDF2_ITERATIONS,
+    recoveryWrappedKey
   );
   await adapter.upload(envelope);
 
@@ -264,7 +357,9 @@ export async function completeCloudPassphraseSetup(
     syncKeyJwk,
     salt,
     iterations: PBKDF2_ITERATIONS,
+    recoveryWrappedKey,
     pendingRemote: undefined,
+    tombstones: localPlain.deletions,
     lastSyncedAt: now,
     lastError: undefined,
     needsReconnect: false,
@@ -280,7 +375,63 @@ export async function completeCloudPassphraseSetup(
       restoredProfiles: localPlain.profiles.length,
       restoredProfileEntries: localPlain.profileEntries.length,
       direction: 'uploaded',
+      recoveryKey,
     },
+  };
+}
+
+/**
+ * Generates a fresh Recovery Key, re-wraps the current sync key, and uploads the updated envelope.
+ */
+export async function regenerateCloudRecoveryKey(
+  db: VaultDatabase
+): Promise<{ status: CloudSyncPublicStatus; recoveryKey: string }> {
+  const state = await readStoredState();
+  if (!state || !state.syncKeyJwk || !state.salt) {
+    throw new Error('Cloud sync is not set up yet');
+  }
+  const localKey = await getActiveVaultKey();
+  if (!localKey) {
+    throw new Error('Vault is locked');
+  }
+
+  const syncKey = await importKeyFromJwk(state.syncKeyJwk);
+  const recoveryKey = generateRecoveryKey();
+  const recoveryWrappedKey = await wrapSyncKeyWithRecoveryKey(syncKey, recoveryKey);
+
+  const adapter = createCloudAdapter(state.connection, undefined, trySilentRefreshGoogleToken);
+  const localPlain = await buildLocalPlaintext(db, localKey, state.tombstones);
+  const remoteEnvelope = await adapter.download();
+  const merged = remoteEnvelope
+    ? mergeCloudVaults(localPlain, await decryptCloudVault(remoteEnvelope, syncKey))
+    : localPlain;
+
+  const freshEnvelope = await encryptCloudVault(
+    merged,
+    syncKey,
+    state.salt,
+    state.deviceId,
+    state.iterations ?? PBKDF2_ITERATIONS,
+    recoveryWrappedKey
+  );
+  await adapter.upload(freshEnvelope);
+
+  const now = Date.now();
+  const updatedState: StoredCloudSyncState = {
+    ...state,
+    connection: adapter.getUpdatedConnection?.() ?? state.connection,
+    recoveryWrappedKey,
+    tombstones: merged.deletions,
+    lastSyncedAt: now,
+    lastError: undefined,
+    needsReconnect: false,
+    dirty: false,
+  };
+  await writeStoredState(updatedState);
+
+  return {
+    status: toPublicCloudStatus(updatedState, false),
+    recoveryKey,
   };
 }
 
@@ -299,16 +450,17 @@ export async function syncCloudNow(db: VaultDatabase): Promise<CloudSyncResult> 
     }
 
     const syncKey = await importKeyFromJwk(state.syncKeyJwk);
-    const adapter = createCloudAdapter(state.connection);
+    const adapter = createCloudAdapter(state.connection, undefined, trySilentRefreshGoogleToken);
 
     try {
       const [localPlain, remoteEnvelope] = await Promise.all([
-        buildLocalPlaintext(db, localKey),
+        buildLocalPlaintext(db, localKey, state.tombstones),
         adapter.download(),
       ]);
 
       let merged = localPlain;
       let direction: CloudSyncResult['direction'] = 'uploaded';
+      const recoveryWrappedKey = state.recoveryWrappedKey ?? remoteEnvelope?.recoveryWrappedKey;
 
       if (remoteEnvelope) {
         const remotePlain = await decryptCloudVault(remoteEnvelope, syncKey);
@@ -318,6 +470,9 @@ export async function syncCloudNow(db: VaultDatabase): Promise<CloudSyncResult> 
         await db.applyMergedSyncState(merged, localKey);
         await updateVaultConfig({
           retentionDays: merged.config.retentionDays,
+          ...(merged.config.siteRetentionDays
+            ? { siteRetentionDays: merged.config.siteRetentionDays }
+            : {}),
           maxSnapshotsPerField: merged.config.maxSnapshotsPerField,
           exclusions: merged.config.exclusions,
         });
@@ -328,7 +483,8 @@ export async function syncCloudNow(db: VaultDatabase): Promise<CloudSyncResult> 
         syncKey,
         state.salt,
         state.deviceId,
-        state.iterations ?? PBKDF2_ITERATIONS
+        state.iterations ?? PBKDF2_ITERATIONS,
+        recoveryWrappedKey
       );
       await adapter.upload(freshEnvelope);
 
@@ -336,6 +492,8 @@ export async function syncCloudNow(db: VaultDatabase): Promise<CloudSyncResult> 
       await writeStoredState({
         ...state,
         connection: adapter.getUpdatedConnection?.() ?? state.connection,
+        recoveryWrappedKey,
+        tombstones: merged.deletions,
         lastSyncedAt: now,
         lastError: undefined,
         needsReconnect: false,
@@ -353,6 +511,7 @@ export async function syncCloudNow(db: VaultDatabase): Promise<CloudSyncResult> 
       const message = err instanceof Error ? err.message : 'Cloud sync failed';
       await writeStoredState({
         ...state,
+        connection: adapter.getUpdatedConnection?.() ?? state.connection,
         lastError: message,
         needsReconnect: err instanceof CloudAuthError ? true : state.needsReconnect,
       });

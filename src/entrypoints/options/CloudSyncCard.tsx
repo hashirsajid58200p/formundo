@@ -1,16 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { isRecoveryKeyFormat } from '@/core/cloudCrypto';
 import {
   authorizeDropbox,
   authorizeGoogleDrive,
   getDefaultDropboxAppKey,
-  getDefaultGoogleClientId,
   getOAuthRedirectUri,
   prepareWebDavConnection,
 } from '@/core/cloudOAuth';
 import type { CloudProviderId, CloudSyncPublicStatus, CloudSyncResult } from '@/core/cloudSyncTypes';
 import { formatRelativeTime } from '@/core/diff';
 import { sendBackgroundMessage, type BackgroundResponse } from '@/core/messages';
-import { LockIcon, RestoreIcon, ShieldIcon } from '@/ui/Icons';
+import { CopyIcon, DownloadIcon, LockIcon, RestoreIcon, ShieldIcon } from '@/ui/Icons';
 
 interface CloudSyncCardProps {
   vaultLocked: boolean;
@@ -25,6 +25,7 @@ type CloudBgResponse =
       cloudStatus: CloudSyncPublicStatus;
       remoteFound?: boolean;
       syncResult?: CloudSyncResult;
+      recoveryKey?: string;
     };
 
 const PROVIDER_LABELS: Record<CloudProviderId, string> = {
@@ -39,22 +40,25 @@ export function CloudSyncCard({
   onBanner,
 }: CloudSyncCardProps): React.ReactElement {
   const [status, setStatus] = useState<CloudSyncPublicStatus | null>(null);
-  const [providerTab, setProviderTab] = useState<CloudProviderId>('google-drive');
+  const [advancedTab, setAdvancedTab] = useState<'dropbox' | 'webdav'>('webdav');
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState('');
 
-  // Optional custom OAuth keys for dev/unpacked testing
-  const [googleClientId, setGoogleClientId] = useState('');
+  // Optional custom Dropbox app key (Advanced)
   const [dropboxAppKey, setDropboxAppKey] = useState('');
 
-  // WebDAV credentials
+  // WebDAV credentials (Advanced)
   const [davUrl, setDavUrl] = useState('');
   const [davUser, setDavUser] = useState('');
   const [davPass, setDavPass] = useState('');
 
-  // Sync passphrase (Step 2)
+  // Sync passphrase or Recovery Key (Step 2)
   const [syncPass, setSyncPass] = useState('');
   const [syncPassConfirm, setSyncPassConfirm] = useState('');
+
+  // One-time Recovery Key displayed right after initial setup or regeneration
+  const [freshRecoveryKey, setFreshRecoveryKey] = useState<string | null>(null);
+  const [copiedRecovery, setCopiedRecovery] = useState(false);
 
   const loadStatus = useCallback(async () => {
     const res = await sendBackgroundMessage<
@@ -74,7 +78,7 @@ export function CloudSyncCard({
     setBusy(true);
     setLocalError('');
     try {
-      const connection = await authorizeGoogleDrive(googleClientId);
+      const connection = await authorizeGoogleDrive();
       const res = await sendBackgroundMessage<CloudBgResponse>({
         type: 'CLOUD_CONNECT',
         connection,
@@ -86,7 +90,7 @@ export function CloudSyncCard({
       } else if (res.remoteFound) {
         onBanner('Existing encrypted FormUndo backup found in Google Drive.');
       } else {
-        onBanner('Google Drive connected. Set a Sync Passphrase to encrypt your backup.');
+        onBanner('Google Drive connected. Create a Sync Passphrase to encrypt your backup.');
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google Drive connection failed';
@@ -140,9 +144,9 @@ export function CloudSyncCard({
       setStatus(res.cloudStatus);
       setDavPass('');
       if (res.remoteFound) {
-        onBanner('Existing encrypted FormUndo backup found. Enter your Sync Passphrase to restore.');
+        onBanner('Existing encrypted FormUndo backup found. Enter your Sync Passphrase or Recovery Key to restore.');
       } else {
-        onBanner('WebDAV connected. Set a Sync Passphrase to encrypt and upload your vault.');
+        onBanner('WebDAV connected. Create a Sync Passphrase to encrypt and upload your vault.');
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'WebDAV connection failed';
@@ -158,11 +162,13 @@ export function CloudSyncCard({
     if (busy || !status) return;
     setLocalError('');
 
-    if (syncPass.length < 8) {
+    const secret = syncPass.trim();
+    const usingRecoveryKey = Boolean(status.pendingRemote && isRecoveryKeyFormat(secret));
+    if (!usingRecoveryKey && secret.length < 8) {
       setLocalError('Sync passphrase must be at least 8 characters.');
       return;
     }
-    if (!status.pendingRemote && syncPass !== syncPassConfirm) {
+    if (!status.pendingRemote && secret !== syncPassConfirm.trim()) {
       setLocalError('Passphrases do not match.');
       return;
     }
@@ -171,12 +177,15 @@ export function CloudSyncCard({
     try {
       const res = await sendBackgroundMessage<CloudBgResponse>({
         type: 'CLOUD_COMPLETE_SETUP',
-        passphrase: syncPass,
+        passphrase: secret,
       });
       if (!res.ok) throw new Error(res.error);
       setStatus(res.cloudStatus);
       setSyncPass('');
       setSyncPassConfirm('');
+      if (res.syncResult?.recoveryKey) {
+        setFreshRecoveryKey(res.syncResult.recoveryKey);
+      }
       await onVaultRestored();
 
       const r = res.syncResult;
@@ -185,7 +194,7 @@ export function CloudSyncCard({
           `Restored ${r.restoredProfiles} ${r.restoredProfiles === 1 ? 'profile' : 'profiles'} (${r.restoredProfileEntries} fields) & ${r.restoredSnapshots} drafts from cloud.`
         );
       } else {
-        onBanner('Encrypted backup uploaded. Auto-sync is now active.');
+        onBanner('Encrypted backup uploaded. Save your Recovery Key below.');
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not complete cloud setup';
@@ -194,6 +203,62 @@ export function CloudSyncCard({
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleRegenerateRecoveryKey = async () => {
+    if (busy) return;
+    setBusy(true);
+    setLocalError('');
+    try {
+      const res = await sendBackgroundMessage<CloudBgResponse>({
+        type: 'CLOUD_REGENERATE_RECOVERY_KEY',
+      });
+      if (!res.ok) throw new Error(res.error);
+      setStatus(res.cloudStatus);
+      if (res.recoveryKey) {
+        setFreshRecoveryKey(res.recoveryKey);
+        onBanner('Generated a new Recovery Key and updated your cloud backup.');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not generate recovery key';
+      setLocalError(msg);
+      onBanner(msg, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyRecoveryKey = async () => {
+    if (!freshRecoveryKey) return;
+    try {
+      await navigator.clipboard.writeText(freshRecoveryKey);
+      setCopiedRecovery(true);
+      setTimeout(() => setCopiedRecovery(false), 1800);
+    } catch {
+      setLocalError('Could not copy Recovery Key to clipboard.');
+    }
+  };
+
+  const handleDownloadRecoveryKey = () => {
+    if (!freshRecoveryKey) return;
+    const text = [
+      'FormUndo Cloud Sync Recovery Key',
+      '================================',
+      '',
+      `Recovery Key: ${freshRecoveryKey}`,
+      '',
+      'Keep this file in a password manager or offline safe place.',
+      'If you forget your Sync Passphrase, this Recovery Key is the ONLY way',
+      'to decrypt your FormUndo backup stored in your personal cloud account.',
+      '',
+    ].join('\n');
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'formundo-recovery-key.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
   const handleSyncNow = async () => {
@@ -237,6 +302,7 @@ export function CloudSyncCard({
         setStatus(res.cloudStatus);
         setSyncPass('');
         setSyncPassConfirm('');
+        setFreshRecoveryKey(null);
         onBanner('Disconnected cloud sync. Your encrypted backup file remains safe in your account.');
       }
     } finally {
@@ -245,7 +311,6 @@ export function CloudSyncCard({
   };
 
   const redirectUri = getOAuthRedirectUri();
-  const hasBuiltInGoogle = Boolean(getDefaultGoogleClientId());
   const hasBuiltInDropbox = Boolean(getDefaultDropboxAppKey());
 
   return (
@@ -267,12 +332,19 @@ export function CloudSyncCard({
         )}
       </div>
 
-      <p className="dv-panel-sub">
-        Save an end-to-end encrypted copy of your profiles, drafts, and settings in{' '}
-        <strong>your own</strong> cloud account so deleting the browser or switching devices never
-        loses your data. FormUndo runs zero servers — only AES-256-GCM ciphertext ever leaves your
-        device.
-      </p>
+      <div className="dv-muted-note" data-testid="dv-cloud-storage-explainer" style={{ marginBottom: 12, lineHeight: 1.5 }}>
+        <p style={{ margin: '0 0 6px' }}>
+          <strong>Where your data lives:</strong> One AES-256-GCM encrypted file inside{' '}
+          <strong>your own</strong> Google Drive hidden app folder (<code className="dv-mono">drive.appdata</code>).
+          FormUndo runs zero servers and cannot see any of your other Drive files.
+        </p>
+        <p style={{ margin: 0 }}>
+          <strong>What deletes it:</strong> Removing FormUndo or deleting your browser does{' '}
+          <strong>not</strong> delete this backup — reinstall and sign in to restore. Deleting
+          FormUndo&apos;s app data inside Google Drive settings deletes the cloud copy. Changes sync
+          automatically about a minute after edits.
+        </p>
+      </div>
 
       {localError ? (
         <div className="dv-cloud-alert dv-cloud-alert-error" role="alert">
@@ -280,142 +352,189 @@ export function CloudSyncCard({
         </div>
       ) : null}
 
+      {freshRecoveryKey ? (
+        <div className="dv-cloud-found-banner" data-testid="dv-recovery-key-box" style={{ marginBottom: 12 }}>
+          <strong>Save your one-time Recovery Key</strong>
+          <span>
+            A forgotten sync passphrase cannot be recovered. Store this key somewhere safe — it is
+            the only way to restore your backup if you forget your passphrase:
+          </span>
+          <code
+            className="dv-mono"
+            data-testid="dv-recovery-key-value"
+            style={{
+              display: 'block',
+              marginTop: 8,
+              padding: '8px 10px',
+              background: '#fff',
+              border: '1px solid #d6cfc3',
+              borderRadius: 6,
+              fontSize: 12.5,
+              fontWeight: 700,
+              letterSpacing: '0.04em',
+              userSelect: 'all',
+              wordBreak: 'break-all',
+            }}
+          >
+            {freshRecoveryKey}
+          </code>
+          <div className="dv-backup-actions" style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              className="dv-btn dv-btn-sm"
+              onClick={() => void handleCopyRecoveryKey()}
+            >
+              <CopyIcon size={13} />
+              <span>{copiedRecovery ? 'Copied' : 'Copy key'}</span>
+            </button>
+            <button
+              type="button"
+              className="dv-btn dv-btn-sm"
+              onClick={handleDownloadRecoveryKey}
+            >
+              <DownloadIcon size={13} />
+              <span>Download .txt</span>
+            </button>
+            <button
+              type="button"
+              className="dv-btn dv-btn-primary dv-btn-sm"
+              onClick={() => setFreshRecoveryKey(null)}
+            >
+              I&apos;ve saved it
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {vaultLocked ? (
         <div className="dv-cloud-alert">Unlock your local vault first to configure Cloud Sync.</div>
       ) : !status?.connected ? (
         <>
-          <div className="dv-cloud-tabs" role="tablist" aria-label="Cloud provider">
-            {(['google-drive', 'dropbox', 'webdav'] as CloudProviderId[]).map((id) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={providerTab === id}
-                className={`dv-cloud-tab ${providerTab === id ? 'is-active' : ''}`}
-                onClick={() => {
-                  setProviderTab(id);
-                  setLocalError('');
-                }}
-              >
-                {PROVIDER_LABELS[id]}
-              </button>
-            ))}
+          <div className="dv-cloud-box">
+            <button
+              type="button"
+              className="dv-btn dv-btn-brand"
+              data-testid="dv-connect-google"
+              disabled={busy}
+              onClick={() => void handleConnectGoogle()}
+            >
+              <ShieldIcon size={14} />
+              <span>{busy ? 'Connecting…' : 'Connect Google Drive'}</span>
+            </button>
+            <span className="dv-muted-note">
+              Prefer not to use Google? Local encrypted file export stays available below.
+            </span>
           </div>
 
-          {providerTab === 'google-drive' ? (
-            <div className="dv-cloud-box">
-              <p className="dv-muted-note">
-                Stores one encrypted file inside Google Drive&apos;s hidden{' '}
-                <code className="dv-mono">appDataFolder</code>. FormUndo cannot see or access any of
-                your other Drive files.
-              </p>
-              <button
-                type="button"
-                className="dv-btn dv-btn-brand"
-                disabled={busy}
-                onClick={() => void handleConnectGoogle()}
-              >
-                <ShieldIcon size={14} />
-                <span>{busy ? 'Connecting…' : 'Connect Google Drive'}</span>
-              </button>
-              <details className="dv-cloud-details" open={!hasBuiltInGoogle}>
-                <summary>
-                  {hasBuiltInGoogle ? 'Use custom Google OAuth Client ID' : 'Configure Google OAuth Client ID'}
-                </summary>
-                <div className="dv-cloud-details-body">
-                  <input
-                    type="text"
-                    className="dv-input"
-                    placeholder="xxxx.apps.googleusercontent.com"
-                    value={googleClientId}
-                    onChange={(e) => setGoogleClientId(e.target.value)}
-                  />
-                  <span className="dv-muted-note">
-                    Authorized redirect URI:{' '}
-                    <code className="dv-mono">{redirectUri}</code>
-                  </span>
-                </div>
-              </details>
-            </div>
-          ) : providerTab === 'dropbox' ? (
-            <div className="dv-cloud-box">
-              <p className="dv-muted-note">
-                Uses OAuth 2.0 PKCE scoped exclusively to{' '}
-                <code className="dv-mono">/Apps/FormUndo</code> in your Dropbox account with
-                automatic token refresh.
-              </p>
-              <button
-                type="button"
-                className="dv-btn dv-btn-brand"
-                disabled={busy}
-                onClick={() => void handleConnectDropbox()}
-              >
-                <ShieldIcon size={14} />
-                <span>{busy ? 'Connecting…' : 'Connect Dropbox'}</span>
-              </button>
-              <details className="dv-cloud-details" open={!hasBuiltInDropbox}>
-                <summary>
-                  {hasBuiltInDropbox ? 'Use custom Dropbox App Key' : 'Configure Dropbox App Key'}
-                </summary>
-                <div className="dv-cloud-details-body">
-                  <input
-                    type="text"
-                    className="dv-input"
-                    placeholder="Dropbox App Key"
-                    value={dropboxAppKey}
-                    onChange={(e) => setDropboxAppKey(e.target.value)}
-                  />
-                  <span className="dv-muted-note">
-                    Redirect URI: <code className="dv-mono">{redirectUri}</code>
-                  </span>
-                </div>
-              </details>
-            </div>
-          ) : (
-            <form className="dv-cloud-box" onSubmit={handleConnectWebDav}>
-              <p className="dv-muted-note">
-                Works with Nextcloud, Koofr, Synology NAS, Fastmail, or any personal WebDAV folder.
-              </p>
-              <input
-                type="url"
-                className="dv-input"
-                data-testid="dv-webdav-url"
-                placeholder="https://cloud.example.com/remote.php/dav/files/you/FormUndo"
-                value={davUrl}
-                onChange={(e) => setDavUrl(e.target.value)}
-                required
-              />
-              <div className="dv-cloud-row-2">
-                <input
-                  type="text"
-                  className="dv-input"
-                  data-testid="dv-webdav-user"
-                  placeholder="Username"
-                  value={davUser}
-                  onChange={(e) => setDavUser(e.target.value)}
-                  required
-                />
-                <input
-                  type="password"
-                  className="dv-input"
-                  data-testid="dv-webdav-pass"
-                  placeholder="App password"
-                  value={davPass}
-                  onChange={(e) => setDavPass(e.target.value)}
-                  required
-                />
+          <details className="dv-cloud-details" data-testid="dv-cloud-advanced" style={{ marginTop: 12 }}>
+            <summary>Advanced: Dropbox or WebDAV</summary>
+            <div className="dv-cloud-details-body" style={{ marginTop: 10 }}>
+              <div className="dv-cloud-tabs" role="tablist" aria-label="Advanced cloud providers">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={advancedTab === 'webdav'}
+                  className={`dv-cloud-tab ${advancedTab === 'webdav' ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setAdvancedTab('webdav');
+                    setLocalError('');
+                  }}
+                >
+                  WebDAV
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={advancedTab === 'dropbox'}
+                  className={`dv-cloud-tab ${advancedTab === 'dropbox' ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setAdvancedTab('dropbox');
+                    setLocalError('');
+                  }}
+                >
+                  Dropbox
+                </button>
               </div>
-              <button
-                type="submit"
-                className="dv-btn dv-btn-brand"
-                data-testid="dv-webdav-connect"
-                disabled={busy}
-              >
-                <ShieldIcon size={14} />
-                <span>{busy ? 'Checking account…' : 'Connect & Check Backup'}</span>
-              </button>
-            </form>
-          )}
+
+              {advancedTab === 'dropbox' ? (
+                <div className="dv-cloud-box">
+                  <p className="dv-muted-note">
+                    Uses OAuth 2.0 PKCE scoped exclusively to{' '}
+                    <code className="dv-mono">/Apps/FormUndo</code> in your Dropbox account with
+                    automatic token refresh.
+                  </p>
+                  <button
+                    type="button"
+                    className="dv-btn dv-btn-brand"
+                    disabled={busy}
+                    onClick={() => void handleConnectDropbox()}
+                  >
+                    <ShieldIcon size={14} />
+                    <span>{busy ? 'Connecting…' : 'Connect Dropbox'}</span>
+                  </button>
+                  {!hasBuiltInDropbox ? (
+                    <div className="dv-cloud-details-body">
+                      <input
+                        type="text"
+                        className="dv-input"
+                        placeholder="Dropbox App Key"
+                        value={dropboxAppKey}
+                        onChange={(e) => setDropboxAppKey(e.target.value)}
+                      />
+                      <span className="dv-muted-note">
+                        Redirect URI: <code className="dv-mono">{redirectUri}</code>
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <form className="dv-cloud-box" onSubmit={handleConnectWebDav}>
+                  <p className="dv-muted-note">
+                    Works with Nextcloud, Koofr, Synology NAS, Fastmail, or any personal WebDAV
+                    folder.
+                  </p>
+                  <input
+                    type="url"
+                    className="dv-input"
+                    data-testid="dv-webdav-url"
+                    placeholder="https://cloud.example.com/remote.php/dav/files/you/FormUndo"
+                    value={davUrl}
+                    onChange={(e) => setDavUrl(e.target.value)}
+                    required
+                  />
+                  <div className="dv-cloud-row-2">
+                    <input
+                      type="text"
+                      className="dv-input"
+                      data-testid="dv-webdav-user"
+                      placeholder="Username"
+                      value={davUser}
+                      onChange={(e) => setDavUser(e.target.value)}
+                      required
+                    />
+                    <input
+                      type="password"
+                      className="dv-input"
+                      data-testid="dv-webdav-pass"
+                      placeholder="App password"
+                      value={davPass}
+                      onChange={(e) => setDavPass(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="dv-btn dv-btn-brand"
+                    data-testid="dv-webdav-connect"
+                    disabled={busy}
+                  >
+                    <ShieldIcon size={14} />
+                    <span>{busy ? 'Checking account…' : 'Connect & Check Backup'}</span>
+                  </button>
+                </form>
+              )}
+            </div>
+          </details>
         </>
       ) : !status.ready ? (
         <form
@@ -428,25 +547,30 @@ export function CloudSyncCard({
               <strong>Existing encrypted backup found</strong>
               <span>
                 {status.accountLabel} · updated {formatRelativeTime(status.pendingRemote.updatedAt)}.
-                Enter your Sync Passphrase to restore your profiles and drafts automatically.
+                Enter your Sync Passphrase
+                {status.pendingRemote.hasRecoveryKey ? ' or Recovery Key (FU-…)' : ''} to restore
+                your profiles and drafts automatically.
               </span>
             </div>
           ) : (
             <div className="dv-cloud-found-banner">
               <strong>Connected to {status.accountLabel}</strong>
               <span>
-                No backup found yet. Create a Sync Passphrase (min 8 chars) to encrypt and upload
-                your first backup. Remember it — FormUndo never stores or sees this passphrase.
+                No backup found yet. Create a Sync Passphrase (min 8 chars) to encrypt your vault.
+                A forgotten passphrase cannot be recovered, so FormUndo will generate a one-time
+                Recovery Key right after you save.
               </span>
             </div>
           )}
 
           <input
-            type="password"
+            type={status.pendingRemote && isRecoveryKeyFormat(syncPass) ? 'text' : 'password'}
             className="dv-input"
             data-testid="dv-cloud-passphrase"
             placeholder={
-              status.pendingRemote ? 'Enter your Sync Passphrase' : 'New Sync Passphrase (min 8 chars)'
+              status.pendingRemote
+                ? 'Sync Passphrase or Recovery Key (FU-…)'
+                : 'New Sync Passphrase (min 8 chars)'
             }
             value={syncPass}
             onChange={(e) => setSyncPass(e.target.value)}
@@ -514,7 +638,7 @@ export function CloudSyncCard({
           ) : null}
 
           <div className="dv-switch-row">
-            <span className="dv-switch-label">Auto-sync changes in background</span>
+            <span className="dv-switch-label">Auto-sync changes (~1 min after edits)</span>
             <button
               type="button"
               role="switch"
@@ -527,15 +651,36 @@ export function CloudSyncCard({
           </div>
 
           <div className="dv-backup-actions">
+            {status.needsReconnect && status.provider === 'google-drive' ? (
+              <button
+                type="button"
+                className="dv-btn dv-btn-brand"
+                disabled={busy}
+                onClick={() => void handleConnectGoogle()}
+              >
+                <ShieldIcon size={14} />
+                <span>Reconnect Google Drive</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="dv-btn dv-btn-brand"
+                data-testid="dv-cloud-sync-now"
+                disabled={busy || status.syncing}
+                onClick={() => void handleSyncNow()}
+              >
+                <RestoreIcon size={14} />
+                <span>{busy || status.syncing ? 'Syncing…' : 'Sync now'}</span>
+              </button>
+            )}
             <button
               type="button"
-              className="dv-btn dv-btn-brand"
-              data-testid="dv-cloud-sync-now"
-              disabled={busy || status.syncing}
-              onClick={() => void handleSyncNow()}
+              className="dv-btn"
+              data-testid="dv-cloud-regen-recovery"
+              disabled={busy}
+              onClick={() => void handleRegenerateRecoveryKey()}
             >
-              <RestoreIcon size={14} />
-              <span>{busy || status.syncing ? 'Syncing…' : 'Sync now'}</span>
+              New recovery key
             </button>
             <button
               type="button"

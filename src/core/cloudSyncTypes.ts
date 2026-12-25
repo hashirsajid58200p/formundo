@@ -11,6 +11,11 @@ import type {
 
 export type CloudProviderId = 'google-drive' | 'dropbox' | 'webdav';
 
+export interface RecoveryWrappedKey {
+  iv: string;
+  ciphertext: string;
+}
+
 export interface CloudVaultEnvelopeV1 {
   app: 'FormUndo';
   formatVersion: 1;
@@ -21,6 +26,8 @@ export interface CloudVaultEnvelopeV1 {
   iv: string;
   ciphertext: string;
   compressed: boolean;
+  /** Optional AES-GCM wrapped copy of the sync key unlockable via the user's one-time Recovery Key. */
+  recoveryWrappedKey?: RecoveryWrappedKey;
 }
 
 export interface CloudPlaintextSnapshot {
@@ -47,6 +54,29 @@ export interface CloudPlaintextProfileEntry {
   payload: ProfileFieldPayload;
 }
 
+/**
+ * Timestamped deletion tombstones so two-device sync never resurrects deleted items.
+ * Re-creating an item with a newer timestamp (> tombstone) cleanly overrides its tombstone.
+ */
+export interface CloudTombstones {
+  /** key: profileId -> deletedAt ms */
+  profiles: Record<string, number>;
+  /** key: `${profileId}::${fieldKey}` -> deletedAt ms */
+  profileEntries: Record<string, number>;
+  /** key: `${canonicalUrl}::${fieldKey}::${contentHash}` -> deletedAt ms */
+  snapshots: Record<string, number>;
+  /** key: canonicalUrl -> deletedAt ms (suppresses snapshots with createdAt <= deletedAt) */
+  urls: Record<string, number>;
+  /** key: normalized domain -> deletedAt ms */
+  blockedDomains: Record<string, number>;
+  /** key: normalized domain -> deletedAt ms */
+  pausedDomains: Record<string, number>;
+  /** Last full draft wipe timestamp (suppresses older snapshots). */
+  clearedSnapshotsAt?: number;
+  /** Last deleteEverything timestamp (suppresses older snapshots and profile entries). */
+  clearedAllAt?: number;
+}
+
 export interface CloudVaultPlaintextV1 {
   exportedAt: number;
   activeProfileId: string;
@@ -55,9 +85,11 @@ export interface CloudVaultPlaintextV1 {
   snapshots: CloudPlaintextSnapshot[];
   config: {
     retentionDays: number;
+    siteRetentionDays?: Record<string, number>;
     maxSnapshotsPerField: number;
     exclusions: ExclusionRules;
   };
+  deletions?: CloudTombstones;
 }
 
 export interface GoogleDriveConnection {
@@ -65,6 +97,7 @@ export interface GoogleDriveConnection {
   accessToken: string;
   expiresAt?: number;
   clientId?: string;
+  authMethod?: 'getAuthToken' | 'webAuthFlow';
   accountLabel: string;
 }
 
@@ -95,12 +128,15 @@ export interface StoredCloudSyncState {
   syncKeyJwk?: JsonWebKey;
   salt?: string;
   iterations?: number;
+  recoveryWrappedKey?: RecoveryWrappedKey;
   /** Set during initial connect when a remote encrypted vault was detected and awaits passphrase unlock. */
   pendingRemote?: {
     updatedAt: number;
     salt: string;
     iterations: number;
+    hasRecoveryKey?: boolean;
   };
+  tombstones?: CloudTombstones;
   lastSyncedAt?: number;
   lastError?: string;
   needsReconnect?: boolean;
@@ -115,11 +151,13 @@ export interface CloudSyncPublicStatus {
   accountLabel: string;
   autoSync: boolean;
   syncing: boolean;
+  hasRecoveryKey: boolean;
   lastSyncedAt: number | null;
   lastError: string | null;
   needsReconnect: boolean;
   pendingRemote: {
     updatedAt: number;
+    hasRecoveryKey?: boolean;
   } | null;
 }
 
@@ -129,4 +167,6 @@ export interface CloudSyncResult {
   restoredProfiles: number;
   restoredProfileEntries: number;
   direction: 'uploaded' | 'restored' | 'merged';
+  /** Returned ONCE when a brand-new recovery key is created so the user can save it. */
+  recoveryKey?: string;
 }

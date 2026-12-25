@@ -1,5 +1,28 @@
 import { defineConfig } from 'wxt';
 
+/**
+ * Deterministic Chromium public key giving FormUndo a fixed Extension ID:
+ *   ebnmlfhnibdcnghildoilmkaaaiaemca
+ * Redirect URI:
+ *   https://ebnmlfhnibdcnghildoilmkaaaiaemca.chromiumapp.org/oauth2
+ *
+ * For Chrome Web Store release uploads, set STRIP_MANIFEST_KEY=1 so CWS signs
+ * with its store key (or set VITE_CHROME_MANIFEST_KEY to your CWS public key).
+ */
+const DEFAULT_CHROME_MANIFEST_KEY =
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw9vH1MIWi1Ffjy3UKTs/FIxn6qUT7VGwmCnltRcDZjFuVDH43+840p+Pzu0cGjyAXx7LX4/OveGAojQioC+tStXO/53SXgHbaWf8agKp0hIgGHa1pnKTdW/0Qe51be9JjGfs/673WkHmq7uJ2uMSmhTJXCYjs6h+BWTL5X5/Lrg5tVDigeyHWmhLj0W+Ytb0VFOMzjKzDQ4QWMUXhKk2pqPlCerNJRttviD+eTpkQMx9rcMXoLDBZ+nCkBQND4msuO5r1MnWo1DtZfbDDRagkhcIt0u817vyh+7p1wIObEFPm0ASgRocZPQJCSC+OuYz7//ILx5PDLJd8h8UMsDAwQIDAQAB';
+
+const CHROME_MANIFEST_KEY =
+  process.env.STRIP_MANIFEST_KEY === '1'
+    ? ''
+    : (process.env.VITE_CHROME_MANIFEST_KEY?.trim() || DEFAULT_CHROME_MANIFEST_KEY);
+
+const GOOGLE_CHROME_CLIENT_ID = (
+  process.env.VITE_GOOGLE_CHROME_CLIENT_ID ||
+  process.env.VITE_GOOGLE_CLIENT_ID ||
+  ''
+).trim();
+
 export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-react'],
@@ -8,6 +31,15 @@ export default defineConfig({
     short_name: 'FormUndo',
     description:
       'Never retype a form again. Recover lost answers and fill your saved links in one click. Stored in your own space.',
+    ...(browser !== 'firefox' && CHROME_MANIFEST_KEY ? { key: CHROME_MANIFEST_KEY } : {}),
+    ...(browser !== 'firefox' && GOOGLE_CHROME_CLIENT_ID
+      ? {
+          oauth2: {
+            client_id: GOOGLE_CHROME_CLIENT_ID,
+            scopes: ['https://www.googleapis.com/auth/drive.appdata'],
+          },
+        }
+      : {}),
     permissions: [
       'storage',
       'unlimitedStorage',

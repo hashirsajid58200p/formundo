@@ -97,6 +97,7 @@ test('Cloud Sync E2EE survives full browser wipe & reinstall and auto-restores p
   const baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
   const davFolderUrl = `${baseUrl}/dav/FormUndo`;
 
+  let savedRecoveryKey = '';
   // --- BROWSER #1: Create drafts, multi-person profile, and upload E2EE backup ---
   const b1 = await launchExtensionBrowser();
   try {
@@ -125,10 +126,16 @@ test('Cloud Sync E2EE survives full browser wipe & reinstall and auto-restores p
     await opt1.locator('input[placeholder="example.com"]').fill('private-bank.example');
     await opt1.getByRole('button', { name: /^Block$/i }).click();
 
-    // Open Security tab, verify Cloud Sync UI renders cleanly, and connect WebDAV via runtime message
-    // (avoids native OS optional_host_permissions modal which cannot be clicked in headless Chromium)
+    // Open Security tab, verify fixed Extension ID, plain onboarding copy, no client-ID paste box,
+    // and Dropbox/WebDAV tucked under Advanced
+    expect(b1.extensionId).toBe('ebnmlfhnibdcnghildoilmkaaaiaemca');
     await opt1.getByRole('button', { name: /^Security$/i }).click();
     await expect(opt1.getByTestId('dv-cloud-sync-panel')).toBeVisible();
+    await expect(opt1.getByTestId('dv-cloud-storage-explainer')).toContainText('drive.appdata');
+    await expect(opt1.getByTestId('dv-cloud-storage-explainer')).toContainText('not');
+    await expect(opt1.getByPlaceholder('xxxx.apps.googleusercontent.com')).toHaveCount(0);
+
+    await opt1.getByTestId('dv-cloud-advanced').locator('summary').click();
     await opt1.getByRole('tab', { name: 'WebDAV' }).click();
     await expect(opt1.getByTestId('dv-webdav-url')).toBeVisible();
 
@@ -160,6 +167,10 @@ test('Cloud Sync E2EE survives full browser wipe & reinstall and auto-restores p
     await opt1.getByTestId('dv-cloud-complete-btn').click();
 
     await expect(opt1.getByTestId('dv-cloud-connected-box')).toBeVisible({ timeout: 8000 });
+    await expect(opt1.getByTestId('dv-recovery-key-box')).toBeVisible({ timeout: 5000 });
+    const recoveryKey = (await opt1.getByTestId('dv-recovery-key-value').innerText()).trim();
+    expect(recoveryKey).toMatch(/^FU(?:-[0-9A-F]{4}){8}$/);
+    savedRecoveryKey = recoveryKey;
     await opt1.close();
   } finally {
     // COMPLETELY WIPE BROWSER #1 (simulates deleting extension + deleting entire browser!)
@@ -239,10 +250,84 @@ test('Cloud Sync E2EE survives full browser wipe & reinstall and auto-restores p
     await opt2.getByRole('button', { name: /^Settings$/i }).click();
     await expect(opt2.getByText('private-bank.example').first()).toBeVisible({ timeout: 5000 });
 
+    // Verify deletion-safe sync: unblock private-bank.example, sync -> stays deleted (never resurrects!)
+    await opt2.getByLabel('Remove private-bank.example').click();
+    await opt2.getByRole('button', { name: /^Security$/i }).click();
+    await opt2.getByTestId('dv-cloud-sync-now').click();
+    await opt2.waitForTimeout(400);
+    await opt2.getByRole('button', { name: /^Settings$/i }).click();
+    await expect(opt2.getByText('private-bank.example')).toHaveCount(0);
+
+    // Verify reconnect notice appears in toolbar popup when remote returns 401
+    await opt2.evaluate(async (folderUrl: string) => {
+      const rt = (
+        globalThis as unknown as {
+          chrome: { runtime: { sendMessage: (m: unknown) => Promise<unknown> } };
+        }
+      ).chrome.runtime;
+      // Inject bad credentials by overwriting stored connection password, then trigger sync
+      const st = (
+        globalThis as unknown as {
+          chrome: { storage: { local: { get: (k: string) => Promise<Record<string, any>>; set: (o: Record<string, any>) => Promise<void> } } };
+        }
+      ).chrome.storage.local;
+      const raw = await st.get('formundo_cloud_sync_state');
+      if (raw.formundo_cloud_sync_state) {
+        raw.formundo_cloud_sync_state.connection.password = 'expired-wrong-password';
+        raw.formundo_cloud_sync_state.connection.folderUrl = folderUrl;
+        await st.set({ formundo_cloud_sync_state: raw.formundo_cloud_sync_state });
+      }
+      await rt.sendMessage({ type: 'CLOUD_SYNC_NOW' });
+    }, davFolderUrl);
+
+    const popup2 = await b2.context.newPage();
+    await popup2.goto(`chrome-extension://${b2.extensionId}/popup.html`);
+    await expect(popup2.getByTestId('popup-cloud-reconnect')).toBeVisible({ timeout: 3000 });
+    await popup2.close();
+
     await opt2.close();
   } finally {
     await b2.context.close();
     fs.rmSync(b2.userDataDir, { recursive: true, force: true });
+  }
+
+  // --- BROWSER #3: Reinstall with FORGOTTEN passphrase -> restore via Recovery Key! ---
+  const b3 = await launchExtensionBrowser();
+  try {
+    expect(b3.extensionId).toBe('ebnmlfhnibdcnghildoilmkaaaiaemca');
+    const opt3 = await b3.context.newPage();
+    await opt3.goto(`chrome-extension://${b3.extensionId}/options.html`);
+    const connectRes3 = await opt3.evaluate(async (folderUrl: string) => {
+      const rt = (
+        globalThis as unknown as {
+          chrome: { runtime: { sendMessage: (m: unknown) => Promise<unknown> } };
+        }
+      ).chrome.runtime;
+      return await rt.sendMessage({
+        type: 'CLOUD_CONNECT',
+        connection: {
+          provider: 'webdav',
+          folderUrl,
+          username: 'jordan',
+          password: 'cloud-app-pass',
+          accountLabel: 'jordan @ 127.0.0.1',
+        },
+      });
+    }, davFolderUrl);
+    expect(connectRes3).toMatchObject({ ok: true, remoteFound: true });
+
+    await opt3.reload();
+    await opt3.getByRole('button', { name: /^Security$/i }).click();
+    await opt3.getByTestId('dv-cloud-passphrase').fill(savedRecoveryKey);
+    await opt3.getByTestId('dv-cloud-complete-btn').click();
+    await expect(opt3.getByTestId('dv-cloud-connected-box')).toBeVisible({ timeout: 8000 });
+
+    await opt3.getByRole('button', { name: /^Profile$/i }).click();
+    await expect(opt3.getByText('jordan@acmelabs.io').first()).toBeVisible({ timeout: 5000 });
+    await opt3.close();
+  } finally {
+    await b3.context.close();
+    fs.rmSync(b3.userDataDir, { recursive: true, force: true });
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
