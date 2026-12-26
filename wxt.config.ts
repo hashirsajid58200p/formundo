@@ -1,4 +1,30 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { defineConfig } from 'wxt';
+
+function readEnvLocalValue(key: string): string {
+  const fromProc = process.env[key]?.trim();
+  if (fromProc) return fromProc;
+  for (const fname of ['.env.local', '.env']) {
+    try {
+      const fp = path.resolve(process.cwd(), fname);
+      if (!fs.existsSync(fp)) continue;
+      const lines = fs.readFileSync(fp, 'utf-8').split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const eq = trimmed.indexOf('=');
+        if (eq <= 0) continue;
+        if (trimmed.slice(0, eq).trim() === key) {
+          return trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+        }
+      }
+    } catch {
+      // Ignore unreadable env file
+    }
+  }
+  return '';
+}
 
 /**
  * Deterministic Chromium public key giving FormUndo a fixed Extension ID:
@@ -15,12 +41,11 @@ const DEFAULT_CHROME_MANIFEST_KEY =
 const CHROME_MANIFEST_KEY =
   process.env.STRIP_MANIFEST_KEY === '1'
     ? ''
-    : (process.env.VITE_CHROME_MANIFEST_KEY?.trim() || DEFAULT_CHROME_MANIFEST_KEY);
+    : (readEnvLocalValue('VITE_CHROME_MANIFEST_KEY') || DEFAULT_CHROME_MANIFEST_KEY);
 
 const GOOGLE_CHROME_CLIENT_ID = (
-  process.env.VITE_GOOGLE_CHROME_CLIENT_ID ||
-  process.env.VITE_GOOGLE_CLIENT_ID ||
-  ''
+  readEnvLocalValue('VITE_GOOGLE_CHROME_CLIENT_ID') ||
+  readEnvLocalValue('VITE_GOOGLE_CLIENT_ID')
 ).trim();
 
 export default defineConfig({

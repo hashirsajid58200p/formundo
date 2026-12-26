@@ -730,8 +730,12 @@ async function handleMessage(
             error: 'Personal Cloud Sync requires FormUndo Pro. Local encrypted backups remain free.',
           };
         }
-        const { status: cloudStatus, remoteFound } = await connectCloudAccount(request.connection);
-        return { ok: true, cloudStatus, remoteFound };
+        const {
+          status: cloudStatus,
+          remoteFound,
+          syncResult,
+        } = await connectCloudAccount(request.connection, vaultDb);
+        return { ok: true, cloudStatus, remoteFound, ...(syncResult ? { syncResult } : {}) };
       }
 
       case 'CLOUD_COMPLETE_SETUP': {

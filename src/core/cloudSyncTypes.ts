@@ -26,6 +26,10 @@ export interface CloudVaultEnvelopeV1 {
   iv: string;
   ciphertext: string;
   compressed: boolean;
+  /** 'account' = 1-click Google Drive sync (key stored inside user's hidden app folder); 'passphrase' = user-chosen E2EE passphrase. */
+  keyMode?: 'account' | 'passphrase';
+  /** Raw AES-256 key (base64) stored ONLY for 1-click 'account' mode inside the user's own hidden drive.appdata folder. */
+  accountKeyB64?: string;
   /** Optional AES-GCM wrapped copy of the sync key unlockable via the user's one-time Recovery Key. */
   recoveryWrappedKey?: RecoveryWrappedKey;
 }
@@ -124,8 +128,10 @@ export interface StoredCloudSyncState {
   connection: CloudConnection;
   deviceId: string;
   autoSync: boolean;
-  /** Present once passphrase setup / restore has completed. */
+  /** Present once sync setup / restore has completed. */
   syncKeyJwk?: JsonWebKey;
+  keyMode?: 'account' | 'passphrase';
+  accountKeyB64?: string;
   salt?: string;
   iterations?: number;
   recoveryWrappedKey?: RecoveryWrappedKey;
@@ -151,6 +157,7 @@ export interface CloudSyncPublicStatus {
   accountLabel: string;
   autoSync: boolean;
   syncing: boolean;
+  keyMode?: 'account' | 'passphrase';
   hasRecoveryKey: boolean;
   lastSyncedAt: number | null;
   lastError: string | null;

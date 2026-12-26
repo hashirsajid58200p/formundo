@@ -86,9 +86,14 @@ export function CloudSyncCard({
       if (!res.ok) throw new Error(res.error);
       setStatus(res.cloudStatus);
       if (res.cloudStatus.ready) {
-        onBanner('Reconnected to Google Drive.');
+        await onVaultRestored();
+        if (res.remoteFound) {
+          onBanner('Google Drive connected — your saved profile and drafts are back!');
+        } else {
+          onBanner('Google Drive connected — your profile and drafts are now backing up automatically.');
+        }
       } else if (res.remoteFound) {
-        onBanner('Existing encrypted FormUndo backup found in Google Drive.');
+        onBanner('Existing passphrase-protected backup found in Google Drive.');
       } else {
         onBanner('Google Drive connected. Create a Sync Passphrase to encrypt your backup.');
       }
@@ -671,15 +676,17 @@ export function CloudSyncCard({
                 <span>{busy || status.syncing ? 'Syncing…' : 'Sync now'}</span>
               </button>
             )}
-            <button
-              type="button"
-              className="dv-btn"
-              data-testid="dv-cloud-regen-recovery"
-              disabled={busy}
-              onClick={() => void handleRegenerateRecoveryKey()}
-            >
-              New recovery key
-            </button>
+            {status.keyMode !== 'account' ? (
+              <button
+                type="button"
+                className="dv-btn"
+                data-testid="dv-cloud-regen-recovery"
+                disabled={busy}
+                onClick={() => void handleRegenerateRecoveryKey()}
+              >
+                New recovery key
+              </button>
+            ) : null}
             <button
               type="button"
               className="dv-btn"

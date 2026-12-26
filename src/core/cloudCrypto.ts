@@ -192,13 +192,35 @@ async function decompressGzip(input: Uint8Array<ArrayBuffer>): Promise<Uint8Arra
   return new Uint8Array(buffer);
 }
 
+export async function exportRawAesKeyBase64(key: CryptoKey): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new VaultCryptoError('WebCrypto SubtleCrypto API is unavailable');
+  }
+  const raw = await subtle.exportKey('raw', key);
+  return bytesToBase64(new Uint8Array(raw));
+}
+
+export async function importRawAesKeyBase64(b64: string): Promise<CryptoKey> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new VaultCryptoError('WebCrypto SubtleCrypto API is unavailable');
+  }
+  const raw = base64ToBytes(b64);
+  return subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, true, [
+    'encrypt',
+    'decrypt',
+  ]);
+}
+
 export async function encryptCloudVault(
   plaintext: CloudVaultPlaintextV1,
   key: CryptoKey,
   salt: string,
   deviceId: string,
   iterations: number = PBKDF2_ITERATIONS,
-  recoveryWrappedKey?: RecoveryWrappedKey
+  recoveryWrappedKey?: RecoveryWrappedKey,
+  accountKeyMeta?: { keyMode: 'account'; accountKeyB64: string }
 ): Promise<CloudVaultEnvelopeV1> {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) {
@@ -223,6 +245,9 @@ export async function encryptCloudVault(
     iv: bytesToBase64(iv),
     ciphertext: bytesToBase64(new Uint8Array(encryptedBuffer)),
     compressed,
+    ...(accountKeyMeta
+      ? { keyMode: accountKeyMeta.keyMode, accountKeyB64: accountKeyMeta.accountKeyB64 }
+      : { keyMode: 'passphrase' as const }),
     ...(recoveryWrappedKey ? { recoveryWrappedKey } : {}),
   };
 }
@@ -256,6 +281,13 @@ export function parseCloudEnvelopeJson(raw: string): CloudVaultEnvelopeV1 {
       ? { iv: rawWrapped.iv, ciphertext: rawWrapped.ciphertext }
       : undefined;
 
+  const keyMode =
+    parsed.keyMode === 'account' || parsed.keyMode === 'passphrase' ? parsed.keyMode : undefined;
+  const accountKeyB64 =
+    typeof parsed.accountKeyB64 === 'string' && parsed.accountKeyB64.trim()
+      ? parsed.accountKeyB64.trim()
+      : undefined;
+
   return {
     app: 'FormUndo',
     formatVersion: 1,
@@ -266,6 +298,8 @@ export function parseCloudEnvelopeJson(raw: string): CloudVaultEnvelopeV1 {
     iv: parsed.iv,
     ciphertext: parsed.ciphertext,
     compressed: Boolean(parsed.compressed),
+    ...(keyMode ? { keyMode } : {}),
+    ...(accountKeyB64 ? { accountKeyB64 } : {}),
     ...(recoveryWrappedKey ? { recoveryWrappedKey } : {}),
   };
 }

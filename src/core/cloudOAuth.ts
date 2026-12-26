@@ -236,18 +236,26 @@ export async function authorizeGoogleDrive(): Promise<GoogleDriveConnection> {
   }
 
   if (useChromeNative) {
-    const token = await callChromeGetAuthToken(true);
-    if (!token) {
-      throw new Error('Google sign-in was cancelled.');
+    try {
+      const token = await callChromeGetAuthToken(true);
+      if (token) {
+        return {
+          provider: 'google-drive',
+          accessToken: token,
+          expiresAt: Date.now() + 55 * 60 * 1000,
+          clientId: getManifestOAuth2ClientId(),
+          authMethod: 'getAuthToken',
+          accountLabel: 'Google Drive',
+        };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      const userCancelled = /cancel|denied|did not approve/i.test(msg);
+      if (userCancelled || !webClientId) {
+        throw err;
+      }
+      // Fallback cleanly to standard web OAuth flow (covers Brave, Arc, Vivaldi, un-signed-in Chrome profiles)
     }
-    return {
-      provider: 'google-drive',
-      accessToken: token,
-      expiresAt: Date.now() + 55 * 60 * 1000,
-      clientId: getManifestOAuth2ClientId(),
-      authMethod: 'getAuthToken',
-      accountLabel: 'Google Drive (Hidden App Folder)',
-    };
   }
 
   const { accessToken, expiresAt } = await runGoogleWebAuthFlow(webClientId, true);
@@ -257,7 +265,7 @@ export async function authorizeGoogleDrive(): Promise<GoogleDriveConnection> {
     expiresAt,
     clientId: webClientId,
     authMethod: 'webAuthFlow',
-    accountLabel: 'Google Drive (Hidden App Folder)',
+    accountLabel: 'Google Drive',
   };
 }
 

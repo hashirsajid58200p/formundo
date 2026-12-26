@@ -2,7 +2,9 @@ import {
   decryptCloudVault,
   emptyTombstones,
   encryptCloudVault,
+  exportRawAesKeyBase64,
   generateRecoveryKey,
+  importRawAesKeyBase64,
   isRecoveryKeyFormat,
   mergeCloudVaults,
   mergeTombstones,
@@ -24,6 +26,7 @@ import {
   deriveKeyFromPassphrase,
   exportKeyToJwk,
   generateSaltBase64,
+  generateVaultKey,
   importKeyFromJwk,
 } from './crypto';
 import type { VaultDatabase } from './db';
@@ -96,6 +99,7 @@ export function toPublicCloudStatus(
     accountLabel: state.connection.accountLabel,
     autoSync: state.autoSync,
     syncing,
+    keyMode: state.keyMode ?? 'passphrase',
     hasRecoveryKey: Boolean(state.recoveryWrappedKey),
     lastSyncedAt: state.lastSyncedAt ?? null,
     lastError: state.lastError ?? null,
@@ -172,8 +176,9 @@ async function buildLocalPlaintext(
  * If reconnecting an already-configured account (e.g. token refresh), preserves syncKeyJwk seamlessly!
  */
 export async function connectCloudAccount(
-  connection: CloudConnection
-): Promise<{ status: CloudSyncPublicStatus; remoteFound: boolean }> {
+  connection: CloudConnection,
+  db?: VaultDatabase
+): Promise<{ status: CloudSyncPublicStatus; remoteFound: boolean; syncResult?: CloudSyncResult }> {
   const existing = await readStoredState();
   const adapter = createCloudAdapter(connection, undefined, trySilentRefreshGoogleToken);
 
@@ -189,11 +194,129 @@ export async function connectCloudAccount(
       (!remoteEnvelope || remoteEnvelope.salt === existing.salt)
   );
 
+  // True 1-Click Plugin Connect for Google Drive (no forced passphrase for everyday users!)
+  if (effectiveConnection.provider === 'google-drive' && db && !canReuseExistingKey) {
+    const localKey = await getActiveVaultKey();
+    if (localKey) {
+      const deviceId = existing?.deviceId ?? generateDeviceId();
+      const localPlain = await buildLocalPlaintext(db, localKey, existing?.tombstones);
+
+      // Case A: Existing 1-click Google Drive backup -> restore & merge automatically in 1 click!
+      if (remoteEnvelope && remoteEnvelope.keyMode === 'account' && remoteEnvelope.accountKeyB64) {
+        const syncKey = await importRawAesKeyBase64(remoteEnvelope.accountKeyB64);
+        const remotePlain = await decryptCloudVault(remoteEnvelope, syncKey);
+        const merged = mergeCloudVaults(localPlain, remotePlain);
+
+        const applied = await db.applyMergedSyncState(merged, localKey);
+        await updateVaultConfig({
+          retentionDays: merged.config.retentionDays,
+          ...(merged.config.siteRetentionDays
+            ? { siteRetentionDays: merged.config.siteRetentionDays }
+            : {}),
+          maxSnapshotsPerField: merged.config.maxSnapshotsPerField,
+          exclusions: merged.config.exclusions,
+        });
+
+        const freshEnvelope = await encryptCloudVault(
+          merged,
+          syncKey,
+          remoteEnvelope.salt,
+          deviceId,
+          remoteEnvelope.iterations,
+          undefined,
+          { keyMode: 'account', accountKeyB64: remoteEnvelope.accountKeyB64 }
+        );
+        await adapter.upload(freshEnvelope);
+
+        const syncKeyJwk = await exportKeyToJwk(syncKey);
+        const now = Date.now();
+        const readyState: StoredCloudSyncState = {
+          connection: adapter.getUpdatedConnection?.() ?? effectiveConnection,
+          deviceId,
+          autoSync: existing?.autoSync ?? true,
+          syncKeyJwk,
+          keyMode: 'account',
+          accountKeyB64: remoteEnvelope.accountKeyB64,
+          salt: remoteEnvelope.salt,
+          iterations: remoteEnvelope.iterations,
+          tombstones: merged.deletions,
+          lastSyncedAt: now,
+          lastError: undefined,
+          needsReconnect: false,
+          dirty: false,
+        };
+        await writeStoredState(readyState);
+        const hadLocalData =
+          localPlain.snapshots.length > 0 || localPlain.profileEntries.length > 0;
+        return {
+          status: toPublicCloudStatus(readyState, false),
+          remoteFound: true,
+          syncResult: {
+            syncedAt: now,
+            restoredSnapshots: applied.snapshots,
+            restoredProfiles: applied.profiles,
+            restoredProfileEntries: applied.profileEntries,
+            direction: hadLocalData ? 'merged' : 'restored',
+          },
+        };
+      }
+
+      // Case B: Brand-new Google Drive connection -> auto-upload immediately in 1 click!
+      if (!remoteEnvelope) {
+        const syncKey = await generateVaultKey();
+        const accountKeyB64 = await exportRawAesKeyBase64(syncKey);
+        const salt = generateSaltBase64();
+        const envelope = await encryptCloudVault(
+          localPlain,
+          syncKey,
+          salt,
+          deviceId,
+          PBKDF2_ITERATIONS,
+          undefined,
+          { keyMode: 'account', accountKeyB64 }
+        );
+        await adapter.upload(envelope);
+
+        const syncKeyJwk = await exportKeyToJwk(syncKey);
+        const now = Date.now();
+        const readyState: StoredCloudSyncState = {
+          connection: adapter.getUpdatedConnection?.() ?? effectiveConnection,
+          deviceId,
+          autoSync: existing?.autoSync ?? true,
+          syncKeyJwk,
+          keyMode: 'account',
+          accountKeyB64,
+          salt,
+          iterations: PBKDF2_ITERATIONS,
+          tombstones: localPlain.deletions,
+          lastSyncedAt: now,
+          lastError: undefined,
+          needsReconnect: false,
+          dirty: false,
+        };
+        await writeStoredState(readyState);
+        return {
+          status: toPublicCloudStatus(readyState, false),
+          remoteFound: false,
+          syncResult: {
+            syncedAt: now,
+            restoredSnapshots: localPlain.snapshots.length,
+            restoredProfiles: localPlain.profiles.length,
+            restoredProfileEntries: localPlain.profileEntries.length,
+            direction: 'uploaded',
+          },
+        };
+      }
+    }
+  }
+
   const nextState: StoredCloudSyncState = {
     connection: effectiveConnection,
     deviceId: existing?.deviceId ?? generateDeviceId(),
     autoSync: existing?.autoSync ?? true,
     syncKeyJwk: canReuseExistingKey ? existing?.syncKeyJwk : undefined,
+    keyMode: canReuseExistingKey ? existing?.keyMode : undefined,
+    accountKeyB64: canReuseExistingKey ? existing?.accountKeyB64 : undefined,
     salt: canReuseExistingKey ? existing?.salt : undefined,
     iterations: canReuseExistingKey ? existing?.iterations : undefined,
     recoveryWrappedKey: canReuseExistingKey
@@ -478,13 +601,19 @@ export async function syncCloudNow(db: VaultDatabase): Promise<CloudSyncResult> 
         });
       }
 
+      const accountKeyMeta =
+        state.keyMode === 'account' && state.accountKeyB64
+          ? { keyMode: 'account' as const, accountKeyB64: state.accountKeyB64 }
+          : undefined;
+
       const freshEnvelope = await encryptCloudVault(
         merged,
         syncKey,
         state.salt,
         state.deviceId,
         state.iterations ?? PBKDF2_ITERATIONS,
-        recoveryWrappedKey
+        accountKeyMeta ? undefined : recoveryWrappedKey,
+        accountKeyMeta
       );
       await adapter.upload(freshEnvelope);
 
