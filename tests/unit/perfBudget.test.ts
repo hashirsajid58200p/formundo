@@ -18,7 +18,7 @@ describe('Phase 8: Performance budget & i18n translations', () => {
     const tracker = new FormTracker({
       doc: document,
       win: window,
-      config: DEFAULT_VAULT_CONFIG,
+      config: { ...DEFAULT_VAULT_CONFIG, dataConsentAccepted: true },
       onSave: onCapture,
     });
     tracker.start();

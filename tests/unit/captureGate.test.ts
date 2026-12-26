@@ -5,11 +5,16 @@ import { isKnownApplicationPlatform, matchDefaultOffSite } from '@/core/siteList
 import { DEFAULT_VAULT_CONFIG } from '@/core/storage';
 import type { SaveSnapshotInput, VaultConfig } from '@/core/types';
 
+const CONSENTED_CONFIG: VaultConfig = {
+  ...structuredClone(DEFAULT_VAULT_CONFIG),
+  dataConsentAccepted: true,
+};
+
 function withAllowedDomain(domain: string): VaultConfig {
   return {
-    ...structuredClone(DEFAULT_VAULT_CONFIG),
+    ...structuredClone(CONSENTED_CONFIG),
     exclusions: {
-      ...structuredClone(DEFAULT_VAULT_CONFIG.exclusions),
+      ...structuredClone(CONSENTED_CONFIG.exclusions),
       allowedDomains: [domain],
     },
   };
@@ -119,7 +124,7 @@ describe('Smart Capture Phase C: Gates 1 to 4', () => {
         element: document.getElementById(id)!,
         url,
         value: longText,
-        config: DEFAULT_VAULT_CONFIG,
+        config: CONSENTED_CONFIG,
         intent: 'draft',
       });
       expect(dec.allowed, `expected Gate 2 reject for #${id}`).toBe(false);
@@ -182,7 +187,7 @@ describe('Smart Capture Phase C: Gates 1 to 4', () => {
       element: document.getElementById('unmarked')!,
       url: 'https://account.service.example/step-2',
       value: '402819',
-      config: DEFAULT_VAULT_CONFIG,
+      config: CONSENTED_CONFIG,
       intent: 'profile',
     });
     expect(dec.allowed).toBe(false);
@@ -213,7 +218,7 @@ describe('Smart Capture Phase C: Gates 1 to 4', () => {
         element: document.getElementById('why')!,
         url,
         value: longAnswer,
-        config: DEFAULT_VAULT_CONFIG,
+        config: CONSENTED_CONFIG,
         intent: 'draft',
       })
     ).toMatchObject({ allowed: true, reason: 'allow-draft' });
@@ -224,7 +229,7 @@ describe('Smart Capture Phase C: Gates 1 to 4', () => {
         element: document.getElementById('why')!,
         url,
         value: 'Sounds great!',
-        config: DEFAULT_VAULT_CONFIG,
+        config: CONSENTED_CONFIG,
         intent: 'draft',
       })
     ).toMatchObject({ allowed: false, reason: 'reject-draft-too-short' });
@@ -235,7 +240,7 @@ describe('Smart Capture Phase C: Gates 1 to 4', () => {
         element: document.getElementById('diet')!,
         url,
         value: longAnswer,
-        config: DEFAULT_VAULT_CONFIG,
+        config: CONSENTED_CONFIG,
         intent: 'draft',
       })
     ).toMatchObject({ allowed: false, reason: 'reject-draft-not-application-question' });
@@ -246,7 +251,7 @@ describe('Smart Capture Phase C: Gates 1 to 4', () => {
         element: document.getElementById('email')!,
         url,
         value: 'maya.lin@example.com',
-        config: DEFAULT_VAULT_CONFIG,
+        config: CONSENTED_CONFIG,
         intent: 'draft',
       })
     ).toMatchObject({ allowed: false, reason: 'reject-draft-not-long-answer-control' });
@@ -255,7 +260,7 @@ describe('Smart Capture Phase C: Gates 1 to 4', () => {
         element: document.getElementById('email')!,
         url,
         value: 'maya.lin@example.com',
-        config: DEFAULT_VAULT_CONFIG,
+        config: CONSENTED_CONFIG,
         intent: 'profile',
       })
     ).toMatchObject({ allowed: true, reason: 'allow-profile' });

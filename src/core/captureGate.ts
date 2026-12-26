@@ -5,7 +5,7 @@ import {
   type SensitiveBlockReason,
 } from './sensitiveGuard';
 import { isKnownApplicationPlatform, matchDefaultOffSite } from './siteLists';
-import { isHostAllowedAlways, isHostInList } from './storage';
+import { hasDataConsent, isHostAllowedAlways, isHostInList } from './storage';
 import type { VaultConfig } from './types';
 
 export type CaptureIntent = 'draft' | 'profile';
@@ -279,7 +279,7 @@ export function isApplicationQuestionLabel(element: Element): boolean {
  * "Always help on this site" overrides Gate 1 default-off sites, NEVER Gate 3 sensitive URLs.
  */
 export function evaluateSiteGate(url: string, config: VaultConfig): SiteGateDecision {
-  if (!config.enabled) {
+  if (!config.enabled || !hasDataConsent(config)) {
     return { allowed: false, gate: 1, reason: 'reject-gate1-disabled', alwaysAllowed: false };
   }
 

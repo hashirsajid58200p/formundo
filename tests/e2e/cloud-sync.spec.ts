@@ -98,18 +98,24 @@ test('Cloud Sync E2EE survives full browser wipe & reinstall and auto-restores p
   const davFolderUrl = `${baseUrl}/dav/FormUndo`;
 
   let savedRecoveryKey = '';
-  // --- BROWSER #1: Create drafts, multi-person profile, and upload E2EE backup ---
+  // --- BROWSER #1: Accept in-extension data disclosure, create drafts, multi-person profile, and upload E2EE backup ---
   const b1 = await launchExtensionBrowser();
   try {
+    const opt1 = await b1.context.newPage();
+    await opt1.goto(`chrome-extension://${b1.extensionId}/options.html`);
+    const consentBtn = opt1.getByTestId('dv-accept-consent-btn');
+    if (await consentBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
+      await consentBtn.click();
+      await expect(opt1.getByTestId('dv-data-consent-card')).toBeHidden({ timeout: 5000 });
+    }
+
     const formPage = await b1.context.newPage();
     await formPage.goto(`${baseUrl}/demo-form`);
     await formPage.locator('#f-name').fill('Jordan Taylor');
     await formPage.locator('#f-notes').fill('Building encrypted local-first browser recovery tools.');
     await formPage.waitForTimeout(1600);
     await formPage.close();
-
-    const opt1 = await b1.context.newPage();
-    await opt1.goto(`chrome-extension://${b1.extensionId}/options.html`);
+    await opt1.bringToFront();
 
     // Add a Profile field + a second person ("Work") + a blocked domain
     await opt1.getByRole('button', { name: /^Profile$/i }).click();

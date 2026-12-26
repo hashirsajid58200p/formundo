@@ -17,7 +17,7 @@ describe('FormTracker', () => {
   it('debounces typing and flushes pending drafts on pagehide', async () => {
     const saved: SaveSnapshotInput[] = [];
     const tracker = new FormTracker({
-      config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 1200 },
+      config: { ...DEFAULT_VAULT_CONFIG, dataConsentAccepted: true, debounceMs: 1200 },
       onSave: (input) => {
         saved.push(input);
       },
@@ -58,7 +58,7 @@ describe('FormTracker', () => {
     const saved: SaveSnapshotInput[] = [];
     const preWipes: SaveSnapshotInput[] = [];
     const tracker = new FormTracker({
-      config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 1200 },
+      config: { ...DEFAULT_VAULT_CONFIG, dataConsentAccepted: true, debounceMs: 1200 },
       onSave: (input) => {
         saved.push(input);
       },
@@ -94,7 +94,7 @@ describe('FormTracker', () => {
   it('flushes pending drafts on submit before the page can clear values', async () => {
     const saved: SaveSnapshotInput[] = [];
     const tracker = new FormTracker({
-      config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 1200 },
+      config: { ...DEFAULT_VAULT_CONFIG, dataConsentAccepted: true, debounceMs: 1200 },
       onSave: (input) => {
         saved.push(input);
       },
@@ -125,7 +125,7 @@ describe('FormTracker', () => {
   it('saves via max-wait even when debounce keeps resetting', async () => {
     const saved: SaveSnapshotInput[] = [];
     const tracker = new FormTracker({
-      config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 1200 },
+      config: { ...DEFAULT_VAULT_CONFIG, dataConsentAccepted: true, debounceMs: 1200 },
       onSave: (input) => {
         saved.push(input);
       },
@@ -156,7 +156,7 @@ describe('FormTracker', () => {
   it('rejects ARIA combobox controls under Smart Capture Gate 2', async () => {
     const saved: SaveSnapshotInput[] = [];
     const tracker = new FormTracker({
-      config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 1200 },
+      config: { ...DEFAULT_VAULT_CONFIG, dataConsentAccepted: true, debounceMs: 1200 },
       onSave: (input) => {
         saved.push(input);
       },
@@ -196,7 +196,7 @@ describe('FormTracker', () => {
   it('captures qualifying long drafts inside Shadow DOM and never captures password fields', async () => {
     const saved: SaveSnapshotInput[] = [];
     const tracker = new FormTracker({
-      config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 500 },
+      config: { ...DEFAULT_VAULT_CONFIG, dataConsentAccepted: true, debounceMs: 500 },
       onSave: (input) => {
         saved.push(input);
       },
@@ -259,7 +259,7 @@ describe('FormTracker', () => {
   it('flushes dirty drafts on beforeunload and when a form is detached from the DOM', async () => {
     const saved: SaveSnapshotInput[] = [];
     const tracker = new FormTracker({
-      config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 1200 },
+      config: { ...DEFAULT_VAULT_CONFIG, dataConsentAccepted: true, debounceMs: 1200 },
       onSave: (input) => {
         saved.push(input);
       },

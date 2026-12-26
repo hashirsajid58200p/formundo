@@ -13,6 +13,11 @@ import {
   syncIfDirty,
 } from '@/core/cloudSyncManager';
 import { vaultDb } from '@/core/db';
+import {
+  DEFAULT_ENTITLEMENT,
+  canCreateAdditionalProfile,
+  canUseCloudSync,
+} from '@/core/entitlements';
 import { getCanonicalUrl } from '@/core/fingerprint';
 import type { BackgroundRequest, BackgroundResponse, ContentRequest } from '@/core/messages';
 import { isSensitiveUrl, isSensitiveValue } from '@/core/sensitiveGuard';
@@ -28,6 +33,7 @@ import {
   getKeyMetadata,
   getVaultConfig,
   getVaultLockState,
+  hasDataConsent,
   lockVault,
   removeAllowedDomain,
   removeBlockedDomain,
@@ -556,6 +562,13 @@ async function handleMessage(
       }
 
       case 'CREATE_PROFILE': {
+        const existingProfiles = await vaultDb.listProfiles();
+        if (!canCreateAdditionalProfile(DEFAULT_ENTITLEMENT, existingProfiles.length)) {
+          return {
+            ok: false,
+            error: 'Multiple profiles require FormUndo Pro. Your primary profile remains free.',
+          };
+        }
         const profile = await vaultDb.createProfile(request.name);
         return { ok: true, profile };
       }
@@ -615,7 +628,7 @@ async function handleMessage(
 
       case 'QUEUE_PENDING_REVIEW': {
         const config = await getVaultConfig();
-        if (!config.enabled || !config.autoLearnProfile) {
+        if (!config.enabled || !config.autoLearnProfile || !hasDataConsent(config)) {
           return { ok: true, queued: 0 };
         }
         const hostname = new URL(request.fullUrl).hostname;
@@ -711,6 +724,12 @@ async function handleMessage(
       }
 
       case 'CLOUD_CONNECT': {
+        if (!canUseCloudSync(DEFAULT_ENTITLEMENT)) {
+          return {
+            ok: false,
+            error: 'Personal Cloud Sync requires FormUndo Pro. Local encrypted backups remain free.',
+          };
+        }
         const { status: cloudStatus, remoteFound } = await connectCloudAccount(request.connection);
         return { ok: true, cloudStatus, remoteFound };
       }

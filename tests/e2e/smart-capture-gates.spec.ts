@@ -123,8 +123,70 @@ test.afterAll(async () => {
   if (userDataDir) rmSync(userDataDir, { recursive: true, force: true });
 });
 
+test('Phase G live Chromium: zero data collection before user agrees in-extension; capture activates after agreement', async () => {
+  await sendRuntimeMessage({ type: 'CLEAR_ALL' });
+  await sendRuntimeMessage({
+    type: 'UPDATE_CONFIG',
+    patch: { dataConsentAccepted: false },
+  });
+
+  // 1. Before consent: typing & submitting a real application form must save 0 drafts and 0 pending items
+  const preConsentPage = await context.newPage();
+  await preConsentPage.goto(`${baseUrl}/real-application`);
+  await preConsentPage.getByTestId('app-first').fill('Tariq');
+  await preConsentPage.getByTestId('app-email').fill('tariq.dev@example.com');
+  await preConsentPage.getByTestId('app-why').fill(
+    'This long application answer must NOT be saved before the user accepts the data disclosure.'
+  );
+  await preConsentPage.getByTestId('app-why').blur();
+  await preConsentPage.waitForTimeout(1500);
+  await preConsentPage.locator('button[type="submit"]').click();
+  await preConsentPage.waitForTimeout(600);
+  await preConsentPage.close();
+
+  const preSessions = await sendRuntimeMessage<{ ok: boolean; sessions?: unknown[] }>({
+    type: 'LIST_SESSIONS',
+  });
+  expect(preSessions.sessions ?? []).toHaveLength(0);
+  const prePending = await sendRuntimeMessage<{ ok: boolean; pending?: unknown[] }>({
+    type: 'GET_PENDING_REVIEWS',
+  });
+  expect(prePending.pending ?? []).toHaveLength(0);
+
+  // 2. Open Options, verify Data Handling disclosure card is shown, and click "I agree — enable FormUndo"
+  const optionsPage = await context.newPage();
+  await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+  await expect(optionsPage.getByTestId('dv-data-consent-card')).toBeVisible({ timeout: 10_000 });
+  await optionsPage.getByTestId('dv-accept-consent-btn').click();
+  await expect(optionsPage.getByTestId('dv-data-consent-card')).toBeHidden({ timeout: 10_000 });
+  await optionsPage.close();
+
+  // 3. After consent: real application form now saves long draft cleanly
+  const postConsentPage = await context.newPage();
+  await postConsentPage.goto(`${baseUrl}/real-application`);
+  const acceptedAnswer =
+    'After reviewing the disclosure and agreeing, FormUndo saves this long application answer safely.';
+  await postConsentPage.getByTestId('app-why').fill(acceptedAnswer);
+  await postConsentPage.waitForTimeout(1600);
+  await postConsentPage.close();
+
+  const postDrafts = await sendRuntimeMessage<{
+    ok: boolean;
+    form?: { fields: Array<{ payload: { value: string } }> } | null;
+  }>({
+    type: 'GET_PAGE_DRAFTS',
+    canonicalUrl: `${baseUrl}/real-application`,
+  });
+  expect(postDrafts.form?.fields).toHaveLength(1);
+  expect(postDrafts.form?.fields[0]?.payload.value).toBe(acceptedAnswer);
+});
+
 test('Phase C live Chromium: zero writes on chat, search, Enter-clear, OTP, CNIC, and payment; long application draft saves cleanly', async () => {
   await sendRuntimeMessage({ type: 'CLEAR_ALL' });
+  await sendRuntimeMessage({
+    type: 'UPDATE_CONFIG',
+    patch: { dataConsentAccepted: true },
+  });
 
   // 1. Chat, search, and Enter-to-clear box -> 0 drafts saved
   const chatPage = await context.newPage();

@@ -125,6 +125,7 @@ export function evaluatePageWithCurrentRules(page: CorpusPage): FieldEvalResult[
     elementsById.set(field.fieldId, el);
   }
 
+  const consentedConfig = { ...DEFAULT_VAULT_CONFIG, dataConsentAccepted: true };
   const results: FieldEvalResult[] = [];
   for (const field of page.fields) {
     const el = elementsById.get(field.fieldId)!;
@@ -136,7 +137,7 @@ export function evaluatePageWithCurrentRules(page: CorpusPage): FieldEvalResult[
       doc: document,
       url: page.url,
       value: trimmed,
-      config: DEFAULT_VAULT_CONFIG,
+      config: consentedConfig,
       intent: 'draft',
     });
     const actualDraftSave = draftGate.allowed;
@@ -147,7 +148,7 @@ export function evaluatePageWithCurrentRules(page: CorpusPage): FieldEvalResult[
       doc: document,
       url: page.url,
       value: trimmed,
-      config: DEFAULT_VAULT_CONFIG,
+      config: consentedConfig,
       intent: 'profile',
     });
 

@@ -24,6 +24,7 @@ const SESSION_KEY_JWK = 'formundo_session_key';
 const SESSION_UNLOCKED_AT = 'formundo_session_unlocked_at';
 
 const UI_DEFAULTS_VERSION = 3;
+export const CURRENT_DATA_CONSENT_VERSION = '2026-12-26';
 
 export const DEFAULT_VAULT_CONFIG: VaultConfig = {
   enabled: true,
@@ -51,7 +52,12 @@ export const DEFAULT_VAULT_CONFIG: VaultConfig = {
   passphraseLockEnabled: false,
   autoLockMinutes: 15,
   onboardingCompleted: false,
+  dataConsentAccepted: false,
 };
+
+export function hasDataConsent(config: Pick<VaultConfig, 'dataConsentAccepted'> | null | undefined): boolean {
+  return config?.dataConsentAccepted === true;
+}
 
 interface StorageAreaLike {
   get(keys: string | string[]): Promise<Record<string, unknown>>;
@@ -189,6 +195,7 @@ export function isHostAllowedAlways(hostname: string, config: VaultConfig): bool
 
 export function shouldCaptureHost(hostname: string, config: VaultConfig): boolean {
   if (!config.enabled) return false;
+  if (!hasDataConsent(config)) return false;
   if (isHostInList(hostname, config.exclusions.blockedDomains)) return false;
   if (isHostInList(hostname, config.exclusions.pausedDomains)) return false;
   return true;

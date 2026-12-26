@@ -120,6 +120,13 @@ export interface VaultConfig {
   passphraseLockEnabled: boolean;
   autoLockMinutes: number;
   onboardingCompleted?: boolean;
+  /**
+   * Store-policy data handling agreement (Phase G).
+   * FormUndo must not collect drafts or profile items until the user explicitly agrees.
+   */
+  dataConsentAccepted?: boolean;
+  dataConsentAcceptedAt?: number;
+  dataConsentVersion?: string;
 }
 
 export interface VaultKeyMetadata {

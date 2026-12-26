@@ -1,6 +1,6 @@
 # Privacy Policy — FormUndo
 
-**Effective Date:** December 25, 2026  
+**Effective Date:** December 26, 2026  
 **Extension:** FormUndo: Form Saver, Autofill & Form Recovery  
 **Developer:** Hashir Sajid  
 **Source Code:** https://github.com/hashirsajid58200p/formundo
@@ -9,71 +9,84 @@
 
 ## Summary
 
-**FormUndo collects zero user data and operates 100% locally by default.** There are no FormUndo accounts, no analytics, no telemetry, and no FormUndo backend servers. If you explicitly opt into **Personal Cloud Sync**, FormUndo encrypts your vault end-to-end (`PBKDF2-HMAC-SHA256` 310,000 iterations + `AES-256-GCM`) locally before writing a single encrypted file (`formundo-vault.enc.json`) to **your own** Google Drive hidden app folder (`drive.appdata`), Dropbox App Folder (`/Apps/FormUndo`), or personal WebDAV folder.
+**FormUndo collects zero user data on any FormUndo server and operates 100% locally by default.** There are no FormUndo accounts, no analytics, no crash trackers, and no telemetry. FormUndo stays paused after installation until you review the in-extension Data Handling disclosure and explicitly agree to turn it on.
+
+If you explicitly opt into **Personal Cloud Sync**, FormUndo encrypts your vault end-to-end (`PBKDF2-HMAC-SHA256` 310,000 iterations + `AES-256-GCM`) locally before writing a single encrypted file (`formundo-vault.enc.json`) to **your own** Google Drive hidden app folder (`drive.appdata`), Dropbox App Folder (`/Apps/FormUndo`), or personal WebDAV folder.
 
 ---
 
-## 1. Data We Do Not Collect
+## 1. Agreement Before Collection
 
-FormUndo does **not** collect, transmit, store remotely, sell, or share any of the following:
+When you first install FormUndo, form capture and profile suggestions remain **off** until you review what data FormUndo handles inside the extension (Popup or Settings) and click **"I agree — enable FormUndo"**. You can pause, block individual websites (**Never on this site**), or wipe all stored data at any time.
 
-- Form drafts, rich-text content, or saved profile fields
+---
+
+## 2. Data We Do Not Collect
+
+FormUndo does **not** collect, transmit to FormUndo servers, sell, or share any of the following:
+
+- Form drafts, long answers, or saved profile details
 - Browsing history or visited URLs
 - Personal information, IP addresses, or device identifiers
 - Usage analytics, crash reports, or telemetry events
-- Cookies, authentication tokens, passwords, payment cards, or OTP codes
+- Cookies, authentication tokens, passwords, payment cards, OTP / 2FA codes, or national IDs (including CNIC)
 
 ---
 
-## 2. Local Encrypted Storage Only
+## 3. What Stays Locally on Your Device
 
-All data saved by FormUndo stays strictly on your device inside your browser's local IndexedDB (`formundo-db`) and `storage.local` API, encrypted at rest with **AES-256-GCM** (unique 96-bit IV per write):
+All saved items remain strictly inside your browser's local `IndexedDB` (`formundo-db`) and `storage.local`, encrypted at rest with **AES-256-GCM** (unique 96-bit IV per write):
 
-- **Honest Local Key Model:** Without a passphrase enabled, the auto-generated encryption key is stored alongside your local vault data in your browser (`storage.local`). Enabling **Passphrase Vault Lock** derives the key from your passphrase using PBKDF2-HMAC-SHA256 (310,000 iterations) so the key is never stored on disk.
+- **Honest Local Key Model:** Without a passphrase enabled, the auto-generated local encryption key is stored alongside your local vault data in your browser (`storage.local`). Enabling **Passphrase Lock** derives the key from your passphrase using `PBKDF2-HMAC-SHA256` (310,000 iterations) into ephemeral session memory only, so the key is never stored on disk.
+- **Temporary Drafts (Long Answers Only):** Saved only for long answers (30+ characters) typed into real forms (such as job applications or multi-field forms). Drafts expire automatically after **3 days** by default (configurable to 1, 2, 3, 7, 30 days, or a custom window, with per-site overrides) and are never moved into your Profile or reused on other websites.
+- **Permanent Personal Profile (Review Before Save):** Limited to a fixed 16-field personal catalog (name, father's name, mother's name, date of birth, email, phone, and personal social/portfolio links). Items are queued for your explicit confirmation (tick box) before saving — never saved silently. Unanswered pending items are automatically discarded after 24 hours.
+- **Preferences & Exclusions:** Draft retention window, per-site **Never on this site** / **Always help on this site** rules, and optional Passphrase Lock metadata.
 
-- **Page Drafts:** Non-sensitive text inputs, textareas, selects, ARIA comboboxes, and rich-text composers saved to recover accidental wipes, crashes, or reloads.
-- **Review-Before-Save Profiles:** Optional local autofill fields (such as name, email, links) that are queued for your explicit confirmation before saving — never written silently.
-- **Preferences & Exclusions:** Retention period, per-site pause/block lists, and optional PBKDF2-HMAC-SHA256 (310,000 iterations) Passphrase Vault Lock metadata.
+### Hard-Excluded Surfaces & Sensitive Data (Never Saved)
+Even if you enable **Always help on this site**, FormUndo's security boundary **never** captures:
+- Password inputs (`type="password"`, `autocomplete="current-password"` / `"new-password"`)
+- One-time passcodes (OTP / 2FA / verification screens, split one-digit boxes, and `"code sent"` steps)
+- Credit/debit card numbers (attribute and Luhn checks), CVV/CVC, and expiry fields
+- National IDs (including CNIC `00000-0000000-0` / SSN), passport numbers, bank accounts, IBANs, private keys, and API tokens
+- AI chat apps, search engines, webmail, messaging apps, banking sites, code editors, and plain-text search/composer widgets (off by default)
 
-### Hard Sensitive-Data Exclusions
-FormUndo automatically skips and never captures:
-- Password fields (`type="password"`, password-manager ignore attributes)
-- OTP / 2FA / verification codes
-- Credit/debit card numbers (Luhn-validated), CVV/CVC, and expiration fields
-- SSN, IBAN, private keys, and API tokens
-- Search boxes and sensitive login/checkout/banking URLs
-
-You can inspect, delete individual fields/pages, clear your profile, export/import encrypted local JSON backups, or wipe all drafts anytime from **FormUndo Settings**. Uninstalling the extension removes all local storage automatically.
+You can inspect every saved item under **What's saved**, see **"Why was this saved?"** on every entry, click **"Wrong field"** to delete and block a field, export/import encrypted local backups, or use **Delete everything** at any time.
 
 ---
 
-## 3. Permissions Explained
+## 4. Google API Services User Data Policy — Limited Use Disclosure
 
-FormUndo requests only the minimum permissions required for local form recovery and autofill:
+If you choose to connect **Google Drive** for Personal Cloud Sync:
+
+- FormUndo requests only the single non-sensitive scope `https://www.googleapis.com/auth/drive.appdata`. This scope grants access **exclusively** to FormUndo's own hidden app folder inside your Google Drive and cannot read, list, modify, or delete any of your other Google Drive files.
+- Only one end-to-end encrypted ciphertext file (`formundo-vault.enc.json`) is stored there. Your Sync Passphrase and Recovery Key never leave your browser.
+- Uninstalling FormUndo or your browser does **not** delete the encrypted backup in your Google Drive so you can restore it after reinstalling. Deleting FormUndo's app data inside your Google Drive settings permanently deletes the cloud copy.
+- **Limited Use Requirement:** FormUndo's use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
+
+---
+
+## 5. Optional Pro License Verification
+
+FormUndo's local draft recovery and primary personal profile are free. When optional paid **Pro** licensing is enabled through an external Merchant of Record, activating a Pro license key sends **only** the license key to that external payment provider's single verification endpoint to confirm license validity. No drafts, profile fields, URLs, or usage telemetry are ever sent.
+
+---
+
+## 6. Permissions Explained
 
 | Permission | Purpose |
 | :--- | :--- |
-| `storage` | Saves your local preferences, exclusion lists, and optional vault lock verifier on your device. |
-| `unlimitedStorage` | Stores AES-256-GCM encrypted form snapshots and version history locally in IndexedDB without premature eviction. |
-| `activeTab` | Matches the active tab URL to its local saved drafts only when you open the popup or invoke an action (FormUndo does **not** request the broad `tabs` permission). |
-| `contextMenus` | Adds the optional right-click menu item to open FormUndo's recovery drawer on the current page. |
-| `alarms` | Runs local hourly retention cleanup to purge expired drafts automatically and triggers background cloud sync only when you opt in. |
-| `identity` *(optional)* | Requested only when you click Connect Google Drive or Connect Dropbox to authenticate with your own personal cloud account. |
-| Cloud API hosts *(optional)* | Narrowly scoped to `https://www.googleapis.com/*`, `https://oauth2.googleapis.com/*`, `https://api.dropboxapi.com/*`, and `https://content.dropboxapi.com/*` — requested only when you connect that provider to read/write your encrypted `formundo-vault.enc.json` file. |
-| `http://*/*` & `https://*/*` | Captures non-sensitive form drafts locally on webpages you visit and restores/autofills visible fields only after a real user click. |
+| `storage` | Saves your local preferences, consent state, site rules, and optional vault lock verifier on your device. |
+| `unlimitedStorage` | Stores AES-256-GCM encrypted temporary drafts and profile items locally in IndexedDB without premature browser eviction. |
+| `activeTab` | Matches the active tab URL to local saved drafts only when you open the popup or trigger an action (FormUndo does **not** request the broad `tabs` permission). |
+| `contextMenus` | Provides the right-click **Restore lost form with FormUndo** and **Save this to my profile** menu items. |
+| `alarms` | Runs local hourly cleanup to purge expired drafts and pending reviews automatically, and triggers debounced cloud sync (~1 minute after edits) only if you opted into sync. |
+| `identity` *(optional)* | Requested only when you click Connect Google Drive or Connect Dropbox to authenticate with your own cloud account. |
+| Cloud API hosts *(optional)* | Narrowly scoped to `https://www.googleapis.com/*`, `https://oauth2.googleapis.com/*`, `https://api.dropboxapi.com/*`, and `https://content.dropboxapi.com/*` — requested only when you connect that provider. |
+| `http://*/*` & `https://*/*` | Runs Smart Capture locally on real forms (after you agree) and fills visible fields only after a real user click. |
 
 ---
 
-## 4. Third-Party Services & Remote Code
+## 7. Contact
 
-- FormUndo contains **zero third-party analytics SDKs, trackers, or FormUndo backend servers**.
-- Zero network requests are made unless you explicitly enable **Personal Cloud Sync** in Security settings, in which case requests go **only** to your chosen personal cloud storage provider (`drive.appdata`, Dropbox App Folder, or your WebDAV server) carrying AES-256-GCM encrypted ciphertext.
-- All code, icons, and classification rules are packaged directly inside the extension bundle; no remote code is ever downloaded or executed.
-- Optional support and social links inside the extension (Patreon, X, Discord, GitHub) simply open those websites in a new browser tab when clicked and never transmit data from FormUndo.
-
----
-
-## 5. Contact
-
-If you have questions about privacy or security, please open an issue at:  
+If you have questions about privacy, security, or data deletion, open an issue at:  
 https://github.com/hashirsajid58200p/formundo/issues

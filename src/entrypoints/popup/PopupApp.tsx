@@ -9,7 +9,12 @@ import {
   type ContentRequest,
   type ContentResponse,
 } from '@/core/messages';
-import { isHostAllowedAlways, isHostInList } from '@/core/storage';
+import {
+  CURRENT_DATA_CONSENT_VERSION,
+  hasDataConsent,
+  isHostAllowedAlways,
+  isHostInList,
+} from '@/core/storage';
 import { describeWhyDraftSaved, describeWhyProfileSaved } from '@/core/whySaved';
 import type {
   DraftSession,
@@ -504,6 +509,30 @@ export function PopupApp(): React.ReactElement {
     }
   };
 
+  const handleAcceptConsent = async () => {
+    setBusy(true);
+    setErrorMessage('');
+    try {
+      const res = await sendBackgroundMessage<
+        Extract<BackgroundResponse, { ok: true; config: VaultConfig }>
+      >({
+        type: 'UPDATE_CONFIG',
+        patch: {
+          dataConsentAccepted: true,
+          dataConsentAcceptedAt: Date.now(),
+          dataConsentVersion: CURRENT_DATA_CONSENT_VERSION,
+        },
+      });
+      if (res.ok) {
+        setConfig(res.config);
+        setStatusMessage('FormUndo is now active on real forms.');
+        await refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openExplorer = async () => {
     await browser.runtime.openOptionsPage();
     window.close();
@@ -550,6 +579,57 @@ export function PopupApp(): React.ReactElement {
         <div className="dv-banner dv-banner-error" role="alert">
           {errorMessage}
         </div>
+      ) : null}
+
+      {config && !hasDataConsent(config) ? (
+        <section
+          className="popup-card"
+          aria-label="Data handling agreement"
+          data-testid="popup-data-consent-card"
+          style={{ border: '1.5px solid #000000', background: '#F6F4F1' }}
+        >
+          <div className="popup-card-head">
+            <span className="popup-host">Before we start</span>
+            <span className="dv-badge dv-badge-warn">Paused</span>
+          </div>
+          <p className="dv-muted-note" style={{ margin: '6px 0 8px', fontSize: 12, lineHeight: 1.45 }}>
+            FormUndo stays paused until you agree:
+          </p>
+          <ul
+            style={{
+              margin: '0 0 10px',
+              paddingLeft: 16,
+              fontSize: 11.5,
+              lineHeight: 1.45,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <li>Saves long form answers locally (encrypted, 3-day default).</li>
+            <li>Saves profile links only when you tick and confirm.</li>
+            <li>Never saves passwords, OTP codes, cards, CNIC, AI chats, or searches.</li>
+            <li>Zero FormUndo servers or tracking. Optional Google Drive sync uses only your own hidden app folder.</li>
+          </ul>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="dv-btn dv-btn-brand dv-btn-sm"
+              data-testid="popup-accept-consent-btn"
+              disabled={busy}
+              onClick={() => void handleAcceptConsent()}
+            >
+              I agree — enable FormUndo
+            </button>
+            <button
+              type="button"
+              className="dv-btn dv-btn-ghost dv-btn-sm"
+              onClick={openExplorer}
+            >
+              Details
+            </button>
+          </div>
+        </section>
       ) : null}
 
       {cloudStatus?.connected && cloudStatus.needsReconnect ? (

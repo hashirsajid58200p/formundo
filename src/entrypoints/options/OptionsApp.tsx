@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CloudSyncPublicStatus } from '@/core/cloudSyncTypes';
 import { computeWordDiff, formatBytes, formatRelativeTime } from '@/core/diff';
+import { isProPaywallEnforced } from '@/core/entitlements';
 import { sendBackgroundMessage, type BackgroundResponse } from '@/core/messages';
+import { CURRENT_DATA_CONSENT_VERSION, hasDataConsent } from '@/core/storage';
 import { normalizeProfileValue } from '@/core/normalizer';
 import {
   MAX_RETENTION_DAYS,
@@ -1191,7 +1193,87 @@ export function OptionsApp(): React.ReactElement {
             </div>
           ) : null}
 
-          {config && !config.onboardingCompleted ? (
+          {config && !hasDataConsent(config) ? (
+            <section
+              className="dv-panel"
+              data-testid="dv-data-consent-card"
+              role="region"
+              aria-label="Data handling disclosure and agreement"
+              style={{
+                marginBottom: 16,
+                border: '1.5px solid #000000',
+                background: '#F6F4F1',
+              }}
+            >
+              <div className="dv-panel-head" style={{ marginBottom: 8 }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>Before we start — how FormUndo handles your data</h3>
+                  <span className="dv-muted-note">
+                    FormUndo collects nothing until you review and agree below.
+                  </span>
+                </div>
+                <span className="dv-badge dv-badge-warn">Paused until agreed</span>
+              </div>
+              <ul
+                style={{
+                  margin: '0 0 12px',
+                  paddingLeft: 18,
+                  fontSize: 13,
+                  lineHeight: 1.55,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <li>
+                  <strong>Temporary drafts:</strong> Long answers (30+ characters) on real forms are
+                  saved locally on this device, encrypted with AES-256-GCM, and auto-deleted after{' '}
+                  {config.retentionDays} days.
+                </li>
+                <li>
+                  <strong>Personal profile:</strong> Only personal details and links you explicitly
+                  tick and confirm are saved to your Profile. Nothing is saved silently.
+                </li>
+                <li>
+                  <strong>Always ignored:</strong> Passwords, one-time codes (OTP/2FA), payment
+                  cards, national IDs / CNIC, AI chats, search boxes, and messaging apps are never
+                  saved.
+                </li>
+                <li>
+                  <strong>Your storage only:</strong> FormUndo has zero backend servers, zero
+                  analytics, and zero telemetry. Optional Google Drive sync writes only one encrypted
+                  file to your own hidden app folder (<code>drive.appdata</code>) and adheres to the
+                  Google API Services User Data Policy (Limited Use).
+                </li>
+              </ul>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="dv-btn dv-btn-brand"
+                  data-testid="dv-accept-consent-btn"
+                  onClick={() =>
+                    void handlePatchConfig({
+                      dataConsentAccepted: true,
+                      dataConsentAcceptedAt: Date.now(),
+                      dataConsentVersion: CURRENT_DATA_CONSENT_VERSION,
+                    })
+                  }
+                >
+                  I agree — enable FormUndo
+                </button>
+                <a
+                  href="https://github.com/hashirsajid58200p/formundo/blob/main/PRIVACY.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="dv-btn dv-btn-ghost dv-btn-sm"
+                >
+                  Read full Privacy Policy
+                </a>
+              </div>
+            </section>
+          ) : null}
+
+          {config && hasDataConsent(config) && !config.onboardingCompleted ? (
             <OnboardingFlow
               retentionDays={config.retentionDays}
               onSelectRetention={async (days) => {
@@ -2660,6 +2742,43 @@ export function OptionsApp(): React.ReactElement {
                     }
                   }}
                 />
+
+                <section className="dv-panel" data-testid="dv-plan-card">
+                  <div className="dv-panel-head">
+                    <h3>Plan &amp; license</h3>
+                    <span className="dv-badge dv-badge-success">
+                      {isProPaywallEnforced() ? 'Free plan' : 'All features open (beta)'}
+                    </span>
+                  </div>
+                  <p className="dv-panel-sub">
+                    FormUndo keeps local recovery and your personal profile free forever.
+                  </p>
+                  <ul
+                    style={{
+                      margin: '8px 0 0',
+                      paddingLeft: 18,
+                      fontSize: 12.5,
+                      lineHeight: 1.55,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                    }}
+                  >
+                    <li>
+                      <strong>Free:</strong> Temporary form drafts, 1 personal profile, and
+                      encrypted local backup files.
+                    </li>
+                    <li>
+                      <strong>Pro:</strong> Personal Cloud Sync (your own Google Drive / Dropbox /
+                      WebDAV) and multiple people&apos;s profiles.
+                    </li>
+                    <li>
+                      <strong>Privacy rule:</strong> Zero FormUndo servers and zero telemetry. When
+                      Pro billing launches, license checks contact only the external payment
+                      provider with your license key.
+                    </li>
+                  </ul>
+                </section>
 
                 <section className="dv-panel">
                   <div className="dv-panel-head">
