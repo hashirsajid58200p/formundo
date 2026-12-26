@@ -14,6 +14,7 @@ import {
   hasSiteRetentionOverride,
 } from '@/core/retention';
 import { CANONICAL_FIELD_DEFINITIONS, tokenizeSignal } from '@/core/semanticClassifier';
+import type { SmartCaptureCleanupReport } from '@/core/vaultCleanup';
 import type {
   DraftSession,
   FieldSnapshot,
@@ -154,6 +155,7 @@ export function OptionsApp(): React.ReactElement {
   const [addCustomLabel, setAddCustomLabel] = useState('');
   const [addValue, setAddValue] = useState('');
   const [confirmClearProfile, setConfirmClearProfile] = useState(false);
+  const [cleanupReport, setCleanupReport] = useState<SmartCaptureCleanupReport | null>(null);
 
   const flashNotice = (msg: string) => {
     setError('');
@@ -180,7 +182,7 @@ export function OptionsApp(): React.ReactElement {
       setCustomRetentionInput(String(cfgRes.config.retentionDays));
     }
 
-    const [listRes, profileRes, profilesRes, pendingRes, cloudRes] = await Promise.all([
+    const [listRes, profileRes, profilesRes, pendingRes, cloudRes, cleanupRes] = await Promise.all([
       sendBackgroundMessage<
         Extract<
           BackgroundResponse,
@@ -202,7 +204,14 @@ export function OptionsApp(): React.ReactElement {
       sendBackgroundMessage<
         Extract<BackgroundResponse, { ok: true; cloudStatus: CloudSyncPublicStatus }>
       >({ type: 'CLOUD_GET_STATUS' }),
+      sendBackgroundMessage<
+        Extract<BackgroundResponse, { ok: true; cleanupReport: SmartCaptureCleanupReport | null }>
+      >({ type: 'GET_CLEANUP_REPORT' }),
     ]);
+
+    if (cleanupRes.ok) {
+      setCleanupReport(cleanupRes.cleanupReport);
+    }
 
     if (cloudRes.ok) {
       setCloudStatus(cloudRes.cloudStatus);
@@ -1711,6 +1720,121 @@ export function OptionsApp(): React.ReactElement {
                 </form>
               ) : (
                 <>
+                  {cleanupReport &&
+                  !cleanupReport.reviewDismissed &&
+                  cleanupReport.reviewItems.length > 0 ? (
+                    <section className="dv-panel" data-testid="options-cleanup-review">
+                      <div className="dv-panel-head">
+                        <h3>Review saved items from before the update</h3>
+                        <button
+                          type="button"
+                          className="dv-btn dv-btn-ghost dv-btn-sm"
+                          onClick={async () => {
+                            const res = await sendBackgroundMessage<
+                              Extract<
+                                BackgroundResponse,
+                                { ok: true; cleanupReport: SmartCaptureCleanupReport | null }
+                              >
+                            >({ type: 'DISMISS_ALL_CLEANUP_REVIEW' });
+                            if (res.ok) setCleanupReport(res.cleanupReport);
+                            flashNotice('Review marked done');
+                          }}
+                        >
+                          Done reviewing
+                        </button>
+                      </div>
+                      <p className="dv-panel-sub">
+                        {cleanupReport.removedDrafts > 0 || cleanupReport.removedProfileEntries > 0
+                          ? `Removed ${cleanupReport.removedDrafts} old search/chat drafts and ${cleanupReport.removedProfileEntries} code entries automatically. `
+                          : ''}
+                        Check these saved names and custom fields — keep what is yours and remove anything that is not.
+                      </p>
+                      <div className="dv-stack-sm" style={{ marginTop: 10 }}>
+                        {cleanupReport.reviewItems.map((item) => (
+                          <div
+                            key={`${item.profileId}:${item.fieldKey}`}
+                            className="dv-row"
+                            style={{
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              padding: '8px 10px',
+                              border: '1px solid var(--dv-border)',
+                              borderRadius: 'var(--dv-radius-md)',
+                              gap: 10,
+                            }}
+                          >
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ fontWeight: 600, fontSize: 13 }}>
+                                {item.label}{' '}
+                                <span className="dv-muted-note" style={{ fontWeight: 400 }}>
+                                  ({item.reason === 'legacy-custom' ? 'old custom field' : 'saved name'})
+                                </span>
+                              </div>
+                              <div
+                                className="dv-muted-note"
+                                style={{
+                                  fontSize: 12.5,
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {item.value}
+                              </div>
+                            </div>
+                            <div className="dv-row" style={{ gap: 6, flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                className="dv-btn dv-btn-sm"
+                                onClick={async () => {
+                                  const res = await sendBackgroundMessage<
+                                    Extract<
+                                      BackgroundResponse,
+                                      { ok: true; cleanupReport: SmartCaptureCleanupReport | null }
+                                    >
+                                  >({
+                                    type: 'DISMISS_CLEANUP_REVIEW_ITEM',
+                                    profileId: item.profileId,
+                                    fieldKey: item.fieldKey,
+                                  });
+                                  if (res.ok) setCleanupReport(res.cleanupReport);
+                                }}
+                              >
+                                Keep
+                              </button>
+                              <button
+                                type="button"
+                                className="dv-btn dv-btn-danger dv-btn-sm"
+                                onClick={async () => {
+                                  await sendBackgroundMessage({
+                                    type: 'DELETE_PROFILE_FIELD',
+                                    fieldKey: item.fieldKey,
+                                    profileId: item.profileId,
+                                  });
+                                  const res = await sendBackgroundMessage<
+                                    Extract<
+                                      BackgroundResponse,
+                                      { ok: true; cleanupReport: SmartCaptureCleanupReport | null }
+                                    >
+                                  >({
+                                    type: 'DISMISS_CLEANUP_REVIEW_ITEM',
+                                    profileId: item.profileId,
+                                    fieldKey: item.fieldKey,
+                                  });
+                                  if (res.ok) setCleanupReport(res.cleanupReport);
+                                  await loadVaultOverview();
+                                  flashNotice(`Removed ${item.label}`);
+                                }}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null}
+
                   {pendingReviews.length > 0 ? (
                     <section className="dv-panel" data-testid="options-pending-reviews">
                       <div className="dv-panel-head">

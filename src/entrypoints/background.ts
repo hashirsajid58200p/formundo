@@ -17,6 +17,7 @@ import { getCanonicalUrl } from '@/core/fingerprint';
 import type { BackgroundRequest, BackgroundResponse, ContentRequest } from '@/core/messages';
 import { isSensitiveUrl, isSensitiveValue } from '@/core/sensitiveGuard';
 import { isValidProfileValue } from '@/core/semanticClassifier';
+import { runSmartCaptureUpgradeCleanup } from '@/core/vaultCleanup';
 import {
   addAllowedDomain,
   addBlockedDomain,
@@ -45,6 +46,30 @@ const CLOUD_SYNC_DEBOUNCE_ALARM = 'formundo-cloud-sync-debounce';
 
 let lastAutoPruneAt = 0;
 const AUTO_PRUNE_THROTTLE_MS = 60_000;
+
+async function runUpgradeCleanupIfUnlocked(): Promise<void> {
+  try {
+    const key = await getActiveVaultKey();
+    if (!key) return;
+    const result = await runSmartCaptureUpgradeCleanup(vaultDb, key);
+    if (
+      !result.skipped &&
+      (result.removedDrafts > 0 || result.removedProfileEntries > 0)
+    ) {
+      await recordCloudTombstone((t) => {
+        for (const [k, ts] of Object.entries(result.tombstones.snapshots)) {
+          t.snapshots[k] = Math.max(t.snapshots[k] ?? 0, ts);
+        }
+        for (const [k, ts] of Object.entries(result.tombstones.profileEntries)) {
+          t.profileEntries[k] = Math.max(t.profileEntries[k] ?? 0, ts);
+        }
+      });
+      await scheduleCloudAutoSync();
+    }
+  } catch {
+    // Ignore locked/uninitialized vault during startup
+  }
+}
 
 async function pruneExpiredDrafts(force = false): Promise<number> {
   const now = Date.now();
@@ -329,6 +354,9 @@ async function handleMessage(
 
       case 'UNLOCK_VAULT': {
         const unlocked = await unlockVault(request.passphrase);
+        if (unlocked) {
+          void runUpgradeCleanupIfUnlocked();
+        }
         const lockState = await getVaultLockState();
         return { ok: true, unlocked, lockState };
       }
@@ -658,6 +686,25 @@ async function handleMessage(
         return { ok: true, migration };
       }
 
+      case 'GET_CLEANUP_REPORT': {
+        await runUpgradeCleanupIfUnlocked();
+        const cleanupReport = await vaultDb.getCleanupReport();
+        return { ok: true, cleanupReport };
+      }
+
+      case 'DISMISS_CLEANUP_REVIEW_ITEM': {
+        const cleanupReport = await vaultDb.dismissCleanupReviewItem(
+          request.profileId,
+          request.fieldKey
+        );
+        return { ok: true, cleanupReport };
+      }
+
+      case 'DISMISS_ALL_CLEANUP_REVIEW': {
+        const cleanupReport = await vaultDb.dismissAllCleanupReview();
+        return { ok: true, cleanupReport };
+      }
+
       case 'CLOUD_GET_STATUS': {
         const cloudStatus = await getCloudSyncStatus();
         return { ok: true, cloudStatus };
@@ -739,6 +786,12 @@ export default defineBackground(() => {
       }
 
       try {
+        await runUpgradeCleanupIfUnlocked();
+      } catch {
+        // Ignore locked vault on install
+      }
+
+      try {
         await browser.alarms.create(RETENTION_ALARM, {
           delayInMinutes: 1,
           periodInMinutes: 60,
@@ -754,6 +807,7 @@ export default defineBackground(() => {
   });
 
   browser.runtime.onStartup?.addListener(() => {
+    void runUpgradeCleanupIfUnlocked();
     void pruneExpiredDrafts(true).catch(() => undefined);
   });
 

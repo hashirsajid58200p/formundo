@@ -4,6 +4,7 @@ import type {
   CloudSyncResult,
 } from './cloudSyncTypes';
 import type { RestoreFieldResult, RestoreFormResult } from './restoreEngine';
+import type { SmartCaptureCleanupReport } from './vaultCleanup';
 import type {
   DraftSession,
   FieldSnapshot,
@@ -72,6 +73,9 @@ export type BackgroundRequest =
   | { type: 'ACCEPT_PENDING_REVIEW'; ids: string[]; profileId?: string }
   | { type: 'DISMISS_PENDING_REVIEW'; ids: string[] }
   | { type: 'GET_MIGRATION_STATUS' }
+  | { type: 'GET_CLEANUP_REPORT' }
+  | { type: 'DISMISS_CLEANUP_REVIEW_ITEM'; profileId: string; fieldKey: string }
+  | { type: 'DISMISS_ALL_CLEANUP_REVIEW' }
   // End-to-end encrypted personal Cloud Sync (Google Drive / Dropbox / WebDAV)
   | { type: 'CLOUD_GET_STATUS' }
   | { type: 'CLOUD_CONNECT'; connection: CloudConnection }
@@ -128,6 +132,7 @@ export type BackgroundResponse =
   | { ok: true; accepted: number }
   | { ok: true; dismissed: number }
   | { ok: true; migration: SchemaMigrationState | null }
+  | { ok: true; cleanupReport: SmartCaptureCleanupReport | null }
   | {
       ok: true;
       cloudStatus: CloudSyncPublicStatus;

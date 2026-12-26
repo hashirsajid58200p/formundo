@@ -10,6 +10,10 @@ import {
   DEFAULT_MAX_SNAPSHOT_CHARS,
   isDraftExpired,
 } from './retention';
+import {
+  SMART_CAPTURE_CLEANUP_META_KEY,
+  type SmartCaptureCleanupReport,
+} from './vaultCleanup';
 import type {
   DraftSession,
   EncryptedFieldRecord,
@@ -1976,6 +1980,57 @@ export class VaultDatabase {
     await transactionDone(tx);
 
     return updated.length + updatedEntries.length + updatedPending.length + updatedSafety.length;
+  }
+
+  async getCleanupReport(): Promise<SmartCaptureCleanupReport | null> {
+    const db = await this.open();
+    const tx = db.transaction(STORE_META, 'readonly');
+    const rec = (await requestToPromise(
+      tx.objectStore(STORE_META).get(SMART_CAPTURE_CLEANUP_META_KEY)
+    )) as { key: string; value?: SmartCaptureCleanupReport; updatedAt?: number } | undefined;
+    if (!rec || !rec.value || typeof rec.value !== 'object') return null;
+    return rec.value;
+  }
+
+  async saveCleanupReport(report: SmartCaptureCleanupReport): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction(STORE_META, 'readwrite');
+    tx.objectStore(STORE_META).put({
+      key: SMART_CAPTURE_CLEANUP_META_KEY,
+      value: report,
+      updatedAt: Date.now(),
+    });
+    await transactionDone(tx);
+  }
+
+  async dismissCleanupReviewItem(
+    profileId: string,
+    fieldKey: string
+  ): Promise<SmartCaptureCleanupReport | null> {
+    const current = await this.getCleanupReport();
+    if (!current) return null;
+    const remaining = current.reviewItems.filter(
+      (item) => !(item.profileId === profileId && item.fieldKey === fieldKey)
+    );
+    const updated: SmartCaptureCleanupReport = {
+      ...current,
+      reviewItems: remaining,
+      reviewDismissed: remaining.length === 0 ? true : current.reviewDismissed,
+    };
+    await this.saveCleanupReport(updated);
+    return updated;
+  }
+
+  async dismissAllCleanupReview(): Promise<SmartCaptureCleanupReport | null> {
+    const current = await this.getCleanupReport();
+    if (!current) return null;
+    const updated: SmartCaptureCleanupReport = {
+      ...current,
+      reviewItems: [],
+      reviewDismissed: true,
+    };
+    await this.saveCleanupReport(updated);
+    return updated;
   }
 
   async getVaultStats(): Promise<VaultStats> {

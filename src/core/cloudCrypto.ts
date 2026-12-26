@@ -14,6 +14,7 @@ import {
   generateRandomBytes,
 } from './crypto';
 import type { ProfileRecord, ProfileValueEntry } from './types';
+import { isJunkOrSecretProfileEntry, isPollutedDraftRecord } from './vaultCleanup';
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -475,6 +476,20 @@ export function mergeCloudVaults(
     if (!profilesById.has(profileId)) return;
 
     const composite = `${profileId}::${entry.fieldKey}`;
+    if (
+      isJunkOrSecretProfileEntry({
+        fieldKey: entry.fieldKey,
+        label: entry.payload.label,
+        isCustom: entry.isCustom,
+        values: entry.payload.values,
+      })
+    ) {
+      deletions.profileEntries[composite] = Math.max(
+        deletions.profileEntries[composite] ?? 0,
+        mergedNow
+      );
+      return;
+    }
     const deletedAt = Math.max(
       activeDeletions.profileEntries[composite] ?? 0,
       activeDeletions.profiles[profileId] ?? 0,
@@ -519,6 +534,21 @@ export function mergeCloudVaults(
   const snapMap = new Map<string, CloudPlaintextSnapshot>();
   for (const snap of [...remote.snapshots, ...local.snapshots]) {
     const dedupeKey = `${snap.canonicalUrl}::${snap.fieldKey}::${snap.contentHash}`;
+    if (
+      isPollutedDraftRecord({
+        canonicalUrl: snap.canonicalUrl,
+        fullUrl: snap.payload.fullUrl,
+        kind: snap.kind,
+        value: snap.payload.value,
+        label: snap.payload.label,
+        name: snap.payload.name,
+        placeholder: snap.payload.placeholder,
+        autocomplete: snap.fingerprintMeta.autocomplete,
+      })
+    ) {
+      deletions.snapshots[dedupeKey] = Math.max(deletions.snapshots[dedupeKey] ?? 0, mergedNow);
+      continue;
+    }
     const deletedAt = Math.max(
       activeDeletions.snapshots[dedupeKey] ?? 0,
       activeDeletions.urls[snap.canonicalUrl] ?? 0,

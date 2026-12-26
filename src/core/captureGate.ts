@@ -108,7 +108,7 @@ const PERSONAL_FIELD_SIGNAL_RE =
   /\b(full\s*name|first\s*name|given\s*name|middle\s*name|last\s*name|surname|family\s*name|applicant\s*name|candidate\s*name|student\s*name|father(?:'s)?(?:\s*\/\s*husband)?\s*(?:full\s*)?name|mother(?:'s)?\s*(?:full\s*)?name|date\s*of\s*birth|birth\s*date|dob|e[- ]?mail|phone|mobile|linkedin|github|instagram|facebook|discord|twitter|x\s*\(twitter\)|portfolio|personal\s*website)\b/i;
 
 const APPLICATION_QUESTION_LABEL_RE =
-  /\b(tell\s+us\s+about|why\s+(?:do\s+you|are\s+you|this|should|would|join|work|here|us|apply|interested|want)|describe\s+(?:a|your|how|what)|experience|cover\s*letter|statement\s+of\s+purpose|personal\s+(?:statement|essay)|essay|proposal|motivation|academic\s+goals|career\s+goals|leadership|technical\s+project|project\s+you\s+are\s+proud|challenge\s+you\s+overcame|strong\s+fit|complex\s+bug)\b/i;
+  /\b(tell\s+us\s+about|why\s+(?:do\s+you|are\s+you|this|should|would|join|work|here|us|apply|interested|want)|describe\s+(?:a|your|how|what)|experience|cover\s*(?:letter|note)|statement\s+of\s+purpose|personal\s+(?:statement|essay)|essay|proposal|motivation|academic\s+goals|career\s+goals|leadership|technical\s+project|project\s+you\s+are\s+proud|challenge\s+you\s+overcame|strong\s+fit|complex\s+bug)\b/i;
 
 function getCombinedFieldText(element: Element): string {
   const label = extractLabelText(element);
