@@ -136,5 +136,26 @@ describe('normalizer', () => {
     expect(formatDateForTarget('1999-05-14', { part: 'day' })).toBe('14');
     expect(formatDateForTarget('1999-05-14', { part: 'month' })).toBe('05');
     expect(formatDateForTarget('1999-05-14', { part: 'year' })).toBe('1999');
+
+    // Gate 6 strict ambiguity: 03/04/2001 with no clue is NEVER guessed; with explicit clue it parses accurately
+    expect(normalizeDateOfBirth('03/04/2001')).toBeNull();
+    expect(normalizeDateOfBirth('03/04/2001', { placeholder: 'DD/MM/YYYY' })).toBe('2001-04-03');
+    expect(normalizeDateOfBirth('03/04/2001', { placeholder: 'MM/DD/YYYY' })).toBe('2001-03-04');
+    expect(formatDateForTarget('2001-03-04', { inputType: 'text' })).toBe('');
+    expect(formatDateForTarget('2001-03-04', { inputType: 'text', placeholder: 'DD/MM/YYYY' })).toBe(
+      '04/03/2001'
+    );
+  });
+
+  it('rejects wrong-domain URLs in platform link fields and supports Discord handles', () => {
+    expect(normalizeLink('linkedin', 'https://example.com/not-linkedin')).toBeNull();
+    expect(normalizeLink('github', 'https://gitlab.com/someuser')).toBeNull();
+    expect(normalizeLink('instagram', 'https://youtube.com/@notinstagram')).toBeNull();
+    expect(normalizeLink('facebook', 'https://linkedin.com/in/notfacebook')).toBeNull();
+    expect(normalizeLink('twitter', 'https://example.org/random')).toBeNull();
+
+    const dc = normalizeLink('discord', 'kiran.design');
+    expect(dc?.network).toBe('discord');
+    expect(dc?.handle).toBe('kiran.design');
   });
 });

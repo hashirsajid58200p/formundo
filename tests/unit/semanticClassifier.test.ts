@@ -37,16 +37,20 @@ describe('semanticClassifier', () => {
     expect(tokenizeSignal('linked in profile')).toEqual(['linkedin', 'profile']);
   });
 
-  it('classifies inconsistent naming variations into canonical profile keys', () => {
-    const cases: Array<{ attrs: Record<string, string>; label?: string; expected: string }> = [
+  it('classifies inconsistent naming variations into fixed Gate 5 catalog keys and ignores non-catalog/non-user fields', () => {
+    const cases: Array<{ attrs: Record<string, string>; label?: string; expected: string | null }> = [
       { attrs: { name: 'first_name' }, expected: 'firstName' },
       { attrs: { name: 'applicantFirstName' }, expected: 'firstName' },
       { attrs: { autocomplete: 'given-name', id: 'input-94821' }, expected: 'firstName' },
+      { attrs: { name: 'middle_name', autocomplete: 'additional-name' }, expected: 'middleName' },
       { attrs: { name: 'user[lname]' }, expected: 'lastName' },
       { attrs: { id: 'input-88213' }, label: 'Full Name *', expected: 'fullName' },
       { attrs: { name: 'contactEmail', type: 'email' }, expected: 'email' },
       { attrs: { name: 'mobile_num', type: 'tel' }, expected: 'phone' },
-      { attrs: { name: 'company_name' }, expected: 'company' },
+      { attrs: { name: 'company_name' }, expected: null },
+      { attrs: { name: 'recruiter_email', type: 'email' }, label: 'Recruiter Email', expected: null },
+      { attrs: { name: 'spouse_name' }, label: 'Spouse Name', expected: null },
+      { attrs: { name: 'reference_name' }, label: 'Reference Name', expected: null },
       { attrs: { name: 'codeProfile', placeholder: 'GitHub URL' }, expected: 'github' },
       { attrs: { name: 'Linked_In', placeholder: 'in/username' }, label: 'Linked_In', expected: 'linkedin' },
       {
@@ -59,13 +63,14 @@ describe('semanticClassifier', () => {
         expected: 'github',
       },
       { attrs: { name: 'x_handle', placeholder: '@handle' }, label: 'X Handle', expected: 'twitter' },
-      { attrs: { name: 'nation' }, label: 'Country / Region', expected: 'country' },
+      { attrs: { name: 'discord_handle' }, label: 'Discord Handle', expected: 'discord' },
+      { attrs: { name: 'nation' }, label: 'Country / Region', expected: null },
     ];
 
     for (const c of cases) {
       const el = makeInput(c.attrs, c.label);
       const result = classifyElement(el);
-      expect(result?.fieldKey, JSON.stringify(c)).toBe(c.expected);
+      expect(result?.fieldKey ?? null, JSON.stringify(c)).toBe(c.expected);
       el.closest('div')?.remove();
     }
   });
@@ -156,11 +161,13 @@ describe('semanticClassifier', () => {
     lastEl.closest('div')?.remove();
   });
 
-  it('matches custom long-tail fields across synonym variations (Discord Handle <-> discord_username)', () => {
-    const elA = makeInput({ name: 'discord_handle' }, 'Discord Handle');
-    const clsA = classifyElement(elA);
+  it('never auto-creates custom fields by default, but matches user-added custom fields when allowCustom is true', () => {
+    const elA = makeInput({ name: 'behance_handle' }, 'Behance Handle');
+    expect(classifyElement(elA)).toBeNull();
+
+    const clsA = classifyElement(elA, { allowCustom: true });
     expect(clsA?.isCustom).toBe(true);
-    expect(clsA?.fieldKey).toBe('custom:discord_handle');
+    expect(clsA?.fieldKey).toBe('custom:behance_handle');
 
     const profile: ProfileFieldEntry[] = [
       {
@@ -169,14 +176,14 @@ describe('semanticClassifier', () => {
         isCustom: true,
         label: clsA!.label,
         tokens: clsA!.tokens,
-        values: [{ value: 'hashir#4200', updatedAt: 1, useCount: 1 }],
+        values: [{ value: 'behance.net/maya', updatedAt: 1, useCount: 1 }],
         updatedAt: 1,
       },
     ];
 
-    const elB = makeInput({ name: 'discord_username' });
+    const elB = makeInput({ name: 'behance_username' });
     const matchB = resolveProfileSuggestionsForElement(elB, profile);
-    expect(matchB?.suggestions[0]?.value).toBe('hashir#4200');
+    expect(matchB?.suggestions[0]?.value).toBe('behance.net/maya');
 
     elA.closest('div')?.remove();
     elB.closest('div')?.remove();
@@ -203,29 +210,29 @@ describe('semanticClassifier', () => {
     expect(matchSelectOptionValue(levelSelect, 'Senior')).toBe('senior');
   });
 
-  it('validates profile values and blocks sensitive or malformed values', () => {
+  it('validates profile values strictly under Gate 6 and rejects malformed, wrong-domain, or non-catalog values', () => {
     expect(isValidProfileValue('email', 'hashir@example.com')).toBe(true);
     expect(isValidProfileValue('email', 'not-an-email')).toBe(false);
     expect(isValidProfileValue('phone', '+92 300 1234567')).toBe(true);
     expect(isValidProfileValue('phone', '123')).toBe(false);
     expect(isValidProfileValue('firstName', '4111 1111 1111 1111')).toBe(false);
-    expect(isValidProfileValue('custom:discord_handle', 'hashir#42', true)).toBe(true);
-    expect(isValidProfileValue('bio', 'Short blurb under two hundred chars.')).toBe(true);
-    expect(
-      isValidProfileValue(
-        'bio',
-        'I have spent the last eight years building distributed systems, local-first browser extensions, encrypted storage engines, and developer tooling across TypeScript, Rust, and WebCrypto. I enjoy collaborating closely with product teams on resilient UX.'
-      )
-    ).toBe(false);
+    expect(isValidProfileValue('fullName', '9948271')).toBe(false);
+    expect(isValidProfileValue('fullName', "O'Connor-Lee")).toBe(true);
+    expect(isValidProfileValue('linkedin', 'https://example.com/not-linkedin')).toBe(false);
+    expect(isValidProfileValue('linkedin', 'https://linkedin.com/in/hashir')).toBe(true);
+    expect(isValidProfileValue('github', 'https://gitlab.com/someone')).toBe(false);
+    expect(isValidProfileValue('discord', 'sofia_builds')).toBe(true);
+    expect(isValidProfileValue('custom:behance_handle', 'maya_art', true)).toBe(true);
+    expect(isValidProfileValue('bio', 'Long answers stay draft-only.')).toBe(false);
   });
 
-  it('classifies Parent/Guardian Name and Date of Birth and adapts DOB across calendar, text, and split fields', () => {
+  it('classifies Father/Mother separately (ignoring Guardian) and adapts DOB while refusing ambiguous guesses', () => {
     const fatherEl = makeInput({ name: 'father_name' }, "Father's Name");
     const motherEl = makeInput({ name: 'mother_name' }, "Mother's Name");
     const guardianEl = makeInput({ name: 'parent_guardian_name' }, 'Parent / Guardian Name');
-    expect(classifyElement(fatherEl)?.fieldKey).toBe('parentName');
-    expect(classifyElement(motherEl)?.fieldKey).toBe('parentName');
-    expect(classifyElement(guardianEl)?.fieldKey).toBe('parentName');
+    expect(classifyElement(fatherEl)?.fieldKey).toBe('fatherName');
+    expect(classifyElement(motherEl)?.fieldKey).toBe('motherName');
+    expect(classifyElement(guardianEl)).toBeNull();
     fatherEl.closest('div')?.remove();
     motherEl.closest('div')?.remove();
     guardianEl.closest('div')?.remove();
@@ -233,6 +240,7 @@ describe('semanticClassifier', () => {
     const dobCalendar = makeInput({ type: 'date', name: 'dob', autocomplete: 'bday' }, 'Date of Birth');
     const dobUsText = makeInput({ type: 'text', name: 'birth_date', placeholder: 'MM/DD/YYYY' }, 'Date of Birth');
     const dobIntlText = makeInput({ type: 'text', name: 'dob_text', placeholder: 'DD/MM/YYYY' }, 'Birthday');
+    const dobNoClue = makeInput({ type: 'text', name: 'dob_plain' }, 'Date of Birth');
     const dobDayEl = makeInput({ type: 'text', name: 'dob_day', autocomplete: 'bday-day' }, 'Birth Day');
     const dobYearEl = makeInput({ type: 'text', name: 'dob_year', autocomplete: 'bday-year' }, 'Birth Year');
     const dobMonthSelect = document.createElement('select');
@@ -252,13 +260,18 @@ describe('semanticClassifier', () => {
     expect(classifyElement(dobMonthSelect)?.fieldKey).toBe('dobMonth');
     expect(classifyElement(dobYearEl)?.fieldKey).toBe('dobYear');
 
+    // Ambiguous 03/04/2001 rejected when input gives no format clue, accepted when placeholder specifies order
+    expect(isValidProfileValue('dateOfBirth', '03/04/2001', false, dobNoClue)).toBe(false);
+    expect(isValidProfileValue('dateOfBirth', '03/04/2001', false, dobIntlText)).toBe(true);
+    expect(isValidProfileValue('dateOfBirth', '03/04/2001', false, dobUsText)).toBe(true);
+
     const profile: ProfileFieldEntry[] = [
       {
-        fieldKey: 'parentName',
+        fieldKey: 'fatherName',
         category: 'identity',
         isCustom: false,
-        label: 'Parent / Guardian Name',
-        tokens: ['parent', 'name'],
+        label: "Father's Name",
+        tokens: ['father', 'name'],
         values: [{ value: 'David Carter', updatedAt: 1, useCount: 1 }],
         updatedAt: 1,
       },
@@ -281,9 +294,26 @@ describe('semanticClassifier', () => {
     expect(resolveProfileSuggestionsForElement(dobMonthSelect, profile)?.suggestions[0]?.value).toBe('May');
     expect(matchSelectOptionValue(dobMonthSelect, '05')).toBe('5');
 
+    // Ambiguous stored date (2001-03-04) is NOT guessed on plain text field without format clue
+    const ambigProfile: ProfileFieldEntry[] = [
+      {
+        fieldKey: 'dateOfBirth',
+        category: 'identity',
+        isCustom: false,
+        label: 'Date of Birth',
+        tokens: ['date', 'birth'],
+        values: [{ value: '2001-03-04', updatedAt: 1, useCount: 1 }],
+        updatedAt: 1,
+      },
+    ];
+    expect(resolveProfileSuggestionsForElement(dobNoClue, ambigProfile)).toBeNull();
+    expect(resolveProfileSuggestionsForElement(dobIntlText, ambigProfile)?.suggestions[0]?.value).toBe('04/03/2001');
+    expect(resolveProfileSuggestionsForElement(dobUsText, ambigProfile)?.suggestions[0]?.value).toBe('03/04/2001');
+
     dobCalendar.closest('div')?.remove();
     dobUsText.closest('div')?.remove();
     dobIntlText.closest('div')?.remove();
+    dobNoClue.closest('div')?.remove();
     dobDayEl.closest('div')?.remove();
     dobYearEl.closest('div')?.remove();
     dobMonthSelect.remove();

@@ -103,21 +103,21 @@ const LABELLED_100_FIELDS: readonly LabelledFieldCase[] = [
   { id: 67, siteStyle: 'Lever', name: 'contact_number', label: 'Contact Number', type: 'text', expected: 'phone' },
   { id: 68, siteStyle: 'Signup', name: 'mobile', label: 'Mobile', type: 'tel', expected: 'phone' },
 
-  // --- Identity & Work (10) ---
+  // --- Identity & Non-Catalog Fields (10) ---
   { id: 69, siteStyle: 'Greenhouse', name: 'first_name', label: 'First Name', autocomplete: 'given-name', expected: 'firstName' },
   { id: 70, siteStyle: 'Greenhouse', name: 'last_name', label: 'Last Name', autocomplete: 'family-name', expected: 'lastName' },
   { id: 71, siteStyle: 'Lever', name: 'name', label: 'Full Name', autocomplete: 'name', expected: 'fullName' },
   { id: 72, siteStyle: 'Workday', name: 'candidateFullName', label: 'Applicant Name', expected: 'fullName' },
-  { id: 73, siteStyle: 'HubSpot', name: 'company', label: 'Company Name', autocomplete: 'organization', expected: 'company' },
-  { id: 74, siteStyle: 'Lever', name: 'job_title', label: 'Current Title', autocomplete: 'organization-title', expected: 'jobTitle' },
-  { id: 75, siteStyle: 'Address', name: 'city', label: 'City', autocomplete: 'address-level2', expected: 'city' },
-  { id: 76, siteStyle: 'Address', name: 'country', label: 'Country', tag: 'select', autocomplete: 'country', expected: 'country' },
-  { id: 77, siteStyle: 'Address', name: 'postal_code', label: 'ZIP Code', autocomplete: 'postal-code', expected: 'postalCode' },
-  { id: 78, siteStyle: 'University', name: 'university', label: 'University', expected: 'university' },
+  { id: 73, siteStyle: 'HubSpot', name: 'company', label: 'Company Name', autocomplete: 'organization', expected: null },
+  { id: 74, siteStyle: 'Lever', name: 'job_title', label: 'Current Title', autocomplete: 'organization-title', expected: null },
+  { id: 75, siteStyle: 'Address', name: 'city', label: 'City', autocomplete: 'address-level2', expected: null },
+  { id: 76, siteStyle: 'Address', name: 'country', label: 'Country', tag: 'select', autocomplete: 'country', expected: null },
+  { id: 77, siteStyle: 'Address', name: 'postal_code', label: 'ZIP Code', autocomplete: 'postal-code', expected: null },
+  { id: 78, siteStyle: 'University', name: 'university', label: 'University', expected: null },
 
-  // --- Custom Links (2) ---
+  // --- Custom & Discord Links (2) ---
   { id: 79, siteStyle: 'Design Job', name: 'dribbble_url', label: 'Dribbble Profile', type: 'url', expected: 'custom' },
-  { id: 80, siteStyle: 'Community', name: 'discord_handle', label: 'Discord Handle', type: 'text', expected: 'custom' },
+  { id: 80, siteStyle: 'Community', name: 'discord_handle', label: 'Discord Handle', type: 'text', expected: 'discord' },
 
   // --- Negative / Non-Profile Distractors (20) — MUST NOT misclassify into user's personal profile ---
   { id: 81, siteStyle: 'Auth', name: 'password', label: 'Password', type: 'password', expected: null },

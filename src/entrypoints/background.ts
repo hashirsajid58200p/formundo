@@ -38,6 +38,7 @@ import {
 } from '@/core/storage';
 
 const CONTEXT_MENU_ID = 'formundo-recover-draft';
+const CONTEXT_MENU_SAVE_PROFILE_ID = 'formundo-save-field-profile';
 const RETENTION_ALARM = 'formundo-retention-gc';
 const CLOUD_SYNC_ALARM = 'formundo-cloud-sync';
 const CLOUD_SYNC_DEBOUNCE_ALARM = 'formundo-cloud-sync-debounce';
@@ -52,6 +53,7 @@ async function pruneExpiredDrafts(force = false): Promise<number> {
   }
   lastAutoPruneAt = now;
   const config = await getVaultConfig();
+  await vaultDb.pruneExpiredPendingReviews(now).catch(() => 0);
   return vaultDb.pruneRetention(
     {
       retentionDays: config.retentionDays,
@@ -708,24 +710,29 @@ export default defineBackground(() => {
     void (async () => {
       try {
         await browser.contextMenus.removeAll();
-        await new Promise<void>((resolve) => {
-          try {
-            browser.contextMenus.create(
-              {
-                id: CONTEXT_MENU_ID,
-                title: 'Restore lost form with FormUndo',
-                contexts: ['editable', 'page'],
-              },
-              () => {
-                // Consume chrome.runtime.lastError so rapid reloads never log duplicate-id errors
-                const rt = (globalThis as unknown as { chrome?: { runtime?: { lastError?: unknown } } }).chrome?.runtime;
+        const createMenu = (props: Parameters<typeof browser.contextMenus.create>[0]) =>
+          new Promise<void>((resolve) => {
+            try {
+              browser.contextMenus.create(props, () => {
+                const rt = (
+                  globalThis as unknown as { chrome?: { runtime?: { lastError?: unknown } } }
+                ).chrome?.runtime;
                 void rt?.lastError;
                 resolve();
-              }
-            );
-          } catch {
-            resolve();
-          }
+              });
+            } catch {
+              resolve();
+            }
+          });
+        await createMenu({
+          id: CONTEXT_MENU_ID,
+          title: 'Restore lost form with FormUndo',
+          contexts: ['editable', 'page'],
+        });
+        await createMenu({
+          id: CONTEXT_MENU_SAVE_PROFILE_ID,
+          title: 'Save this to my profile',
+          contexts: ['editable'],
         });
       } catch {
         // Ignore context menu race on rapid reloads
@@ -767,8 +774,17 @@ export default defineBackground(() => {
   });
 
   browser.contextMenus.onClicked.addListener((info, tab) => {
-    if (info.menuItemId !== CONTEXT_MENU_ID || typeof tab?.id !== 'number') return;
-    void openOverlayOnTab(tab.id, 'Opened FormUndo recovery drawer').catch(() => undefined);
+    if (typeof tab?.id !== 'number') return;
+    if (info.menuItemId === CONTEXT_MENU_ID) {
+      void openOverlayOnTab(tab.id, 'Opened FormUndo recovery drawer').catch(() => undefined);
+      return;
+    }
+    if (info.menuItemId === CONTEXT_MENU_SAVE_PROFILE_ID) {
+      const sendOpts = typeof info.frameId === 'number' ? { frameId: info.frameId } : undefined;
+      void browser.tabs
+        .sendMessage(tab.id, { type: 'SAVE_FOCUSED_FIELD_TO_PROFILE' } satisfies ContentRequest, sendOpts)
+        .catch(() => undefined);
+    }
   });
 
   browser.commands.onCommand.addListener((command) => {

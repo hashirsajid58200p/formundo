@@ -141,6 +141,7 @@ export type ContentRequest =
   | { type: 'RESTORE_PAGE'; snapshots: FieldSnapshot[] }
   | { type: 'RESTORE_SINGLE'; snapshot: FieldSnapshot }
   | { type: 'AUTOFILL_PROFILE'; fields: ProfileFieldEntry[] }
+  | { type: 'SAVE_FOCUSED_FIELD_TO_PROFILE' }
   | { type: 'PING_CONTENT' };
 
 export type ContentResponse =

@@ -39,6 +39,7 @@ import type {
 
 export const DEFAULT_DB_NAME = 'formundo-db';
 export const DB_VERSION = 3;
+export const PENDING_REVIEW_TTL_MS = 24 * 60 * 60 * 1000;
 
 const STORE_SNAPSHOTS = 'snapshots';
 const STORE_PROFILE_LEGACY = 'profile';
@@ -1809,10 +1810,31 @@ export class VaultDatabase {
     return records.length;
   }
 
+  async pruneExpiredPendingReviews(now = Date.now()): Promise<number> {
+    const db = await this.open();
+    const cutoff = now - PENDING_REVIEW_TTL_MS;
+    const tx = db.transaction(STORE_PENDING, 'readwrite');
+    const store = tx.objectStore(STORE_PENDING);
+    const all = (await requestToPromise(store.getAll())) as EncryptedPendingReviewRecord[];
+    let pruned = 0;
+    for (const rec of all) {
+      if (rec.status === 'pending' && rec.createdAt < cutoff) {
+        store.delete(rec.id);
+        pruned += 1;
+      }
+    }
+    await transactionDone(tx);
+    return pruned;
+  }
+
   async getPendingReviews(
     key: CryptoKey,
-    status: PendingReviewStatus = 'pending'
+    status: PendingReviewStatus = 'pending',
+    now = Date.now()
   ): Promise<PendingReviewEntry[]> {
+    if (status === 'pending') {
+      await this.pruneExpiredPendingReviews(now);
+    }
     const db = await this.open();
     const tx = db.transaction(STORE_PENDING, 'readonly');
     const index = tx.objectStore(STORE_PENDING).index('by_status');

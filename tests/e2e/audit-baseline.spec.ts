@@ -1003,7 +1003,7 @@ test('A20 [Everyday UX]: split 6-box OTP saves zero copies, blur does not spam S
   await sendRuntimeMessage({ type: 'CLEAR_ALL' });
   await seedProfileEntries([
     { fieldKey: 'fullName', category: 'identity', label: 'Full Name', value: 'Maya Lin' },
-    { fieldKey: 'parentName', category: 'identity', label: 'Parent / Guardian Name', value: 'David Lin' },
+    { fieldKey: 'fatherName', category: 'identity', label: "Father's Name", value: 'David Lin' },
     { fieldKey: 'dateOfBirth', category: 'identity', label: 'Date of Birth', value: '1999-05-14' },
   ]);
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { extractElementValue, FormTracker, isSubmitLikeButton } from '@/capture/formTracker';
-import { evaluateCaptureGate, evaluateSiteGate } from '@/core/captureGate';
+import { evaluateCaptureGate, evaluateSiteGate, isVerificationStep } from '@/core/captureGate';
 import {
   collectTrackableElements,
   findMatchingElement,
@@ -15,6 +15,7 @@ import {
   type ContentRequest,
   type ContentResponse,
 } from '@/core/messages';
+import { normalizeDateOfBirth } from '@/core/normalizer';
 import {
   autofillFromProfile,
   fillElementValue,
@@ -24,6 +25,7 @@ import {
 } from '@/core/restoreEngine';
 import {
   classifyElement,
+  extractDateHintsFromElement,
   isValidProfileValue,
   resolveProfileSuggestionsForElement,
   type ProfileSuggestion,
@@ -51,52 +53,6 @@ type LoadedPageDrafts = {
   history: FieldSnapshot[];
   countForUrl: number;
 };
-
-const AUTO_LEARN_CUSTOM_HINT_TOKENS = new Set([
-  'url',
-  'handle',
-  'link',
-  'profile',
-  'site',
-  'channel',
-  'portfolio',
-  'discord',
-  'dribbble',
-  'behance',
-  'youtube',
-  'tiktok',
-  'telegram',
-  'reddit',
-  'medium',
-  'substack',
-  'twitch',
-  'snapchat',
-  'pinterest',
-  'slack',
-  'mastodon',
-  'bluesky',
-  'threads',
-  'kaggle',
-  'leetcode',
-  'codepen',
-  'gitlab',
-  'bitbucket',
-]);
-
-function isAutoLearnableCustomField(
-  element: Element,
-  tokens: readonly string[],
-  value: string
-): boolean {
-  if (element instanceof HTMLInputElement) {
-    const type = (element.getAttribute('type') || element.type || 'text').toLowerCase();
-    if (type === 'url') return true;
-  }
-  if (tokens.some((t) => AUTO_LEARN_CUSTOM_HINT_TOKENS.has(t))) {
-    return true;
-  }
-  return /^https?:\/\/[^\s]+\.[^\s]{2,}$/i.test(value.trim());
-}
 
 function extractProfileValueForElement(element: Element): string {
   if (element instanceof HTMLSelectElement) {
@@ -238,7 +194,7 @@ export default defineContentScript({
       }
     };
 
-    const buildLearnItem = (element: Element, allowCustom: boolean): LearnProfileItem | null => {
+    const buildLearnItem = (element: Element, allowCustom = false): LearnProfileItem | null => {
       if (!canCaptureCurrentPage() || !config.autoLearnProfile) return null;
       const value = extractProfileValueForElement(element);
       if (!value) return null;
@@ -259,18 +215,17 @@ export default defineContentScript({
         allowCustom,
       });
       if (!classification) return null;
-      if (
-        classification.isCustom &&
-        !isAutoLearnableCustomField(element, classification.tokens, value)
-      ) {
-        return null;
-      }
-      if (!isValidProfileValue(classification.fieldKey, value, classification.isCustom)) {
+      if (!isValidProfileValue(classification.fieldKey, value, classification.isCustom, element)) {
         return null;
       }
 
+      const normalizedValue =
+        classification.fieldKey === 'dateOfBirth'
+          ? normalizeDateOfBirth(value, extractDateHintsFromElement(element)) ?? value
+          : value;
+
       const prevLearned = learnedThisPage.get(classification.fieldKey);
-      if (prevLearned === value) return null;
+      if (prevLearned === normalizedValue) return null;
 
       return {
         fieldKey: classification.fieldKey,
@@ -278,7 +233,7 @@ export default defineContentScript({
         isCustom: classification.isCustom,
         label: classification.label,
         tokens: classification.tokens,
-        value,
+        value: normalizedValue,
         sourceOrigin: window.location.origin,
       };
     };
@@ -825,7 +780,7 @@ export default defineContentScript({
     };
     window.addEventListener('focusout', onFocusOutInline, true);
 
-    // Track live editable profile candidates so form disappearance / button-only submit never misses fields
+    // Track live editable profile candidates ONLY after blur/change when value passes Gate 5 & Gate 6 (never half-typed!)
     const rememberProfileCandidate = (el: Element) => {
       if (suppressProfileLearn > 0 || !config.autoLearnProfile || !canCaptureCurrentPage()) return;
       const value = extractProfileValueForElement(el);
@@ -848,24 +803,26 @@ export default defineContentScript({
       }
       const classification = classifyElement(el, {
         rules: config.exclusions,
-        allowCustom: true,
+        allowCustom: false,
       });
       if (
         !classification ||
-        (classification.isCustom &&
-          !isAutoLearnableCustomField(el, classification.tokens, value)) ||
-        !isValidProfileValue(classification.fieldKey, value, classification.isCustom)
+        !isValidProfileValue(classification.fieldKey, value, classification.isCustom, el)
       ) {
         editedProfileCandidates.delete(el);
         return;
       }
+      const normalizedValue =
+        classification.fieldKey === 'dateOfBirth'
+          ? normalizeDateOfBirth(value, extractDateHintsFromElement(el)) ?? value
+          : value;
       editedProfileCandidates.set(el, {
         fieldKey: classification.fieldKey,
         category: classification.category,
         isCustom: classification.isCustom,
         label: classification.label,
         tokens: classification.tokens,
-        value,
+        value: normalizedValue,
         sourceOrigin: window.location.origin,
       });
     };
@@ -883,7 +840,7 @@ export default defineContentScript({
       const items: LearnProfileItem[] = [];
       const seenKeys = new Set<string>();
       for (const el of elements) {
-        const item = buildLearnItem(el, true);
+        const item = buildLearnItem(el, false);
         if (item && !seenKeys.has(item.fieldKey)) {
           seenKeys.add(item.fieldKey);
           learnedThisPage.set(item.fieldKey, item.value);
@@ -969,13 +926,18 @@ export default defineContentScript({
     };
     window.addEventListener('click', onDocumentClick, true);
 
+    let lastContextMenuElement: Element | null = null;
+    const onContextMenu = (ev: MouseEvent) => {
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+      const primaryTarget = path.length > 0 ? path[0] ?? ev.target : ev.target;
+      lastContextMenuElement = resolveEditableRoot(primaryTarget);
+    };
+    window.addEventListener('contextmenu', onContextMenu, true);
+
     const onInlineInput = (ev: Event) => {
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
       const primaryTarget = path.length > 0 ? path[0] ?? ev.target : ev.target;
       const el = resolveEditableRoot(primaryTarget);
-      if (el) {
-        rememberProfileCandidate(el);
-      }
       if (activeInlineElement && el === activeInlineElement && extractElementValue(el).value.trim() !== '') {
         activeInlineElement = null;
         controller?.setFocusedField(null);
@@ -1221,6 +1183,60 @@ export default defineContentScript({
               sendResponse({ ok: true, fieldResult: detail });
               return;
             }
+            case 'SAVE_FOCUSED_FIELD_TO_PROFILE': {
+              const targetEl =
+                (lastContextMenuElement?.isConnected ? lastContextMenuElement : null) ??
+                resolveEditableRoot(document.activeElement);
+              if (!targetEl) {
+                sendResponse({ ok: false, error: 'No editable field selected' });
+                return;
+              }
+              const rawVal = extractProfileValueForElement(targetEl);
+              if (!rawVal) {
+                const ctrl = await ensureOverlayMounted();
+                ctrl?.showToast('Type a value in this field first');
+                sendResponse({ ok: false, error: 'Field is empty' });
+                return;
+              }
+              // Gate 3 safety boundary: manual right-click STILL never saves secrets, OTPs, CNIC, or cards
+              if (
+                checkSensitiveField(targetEl, config.exclusions, rawVal).blocked ||
+                isVerificationStep(targetEl, document, config.exclusions)
+              ) {
+                const ctrl = await ensureOverlayMounted();
+                ctrl?.showToast('FormUndo skips passwords, codes, cards, and IDs for safety');
+                sendResponse({ ok: false, error: 'Sensitive field blocked by Gate 3' });
+                return;
+              }
+              const cls = classifyElement(targetEl, {
+                rules: config.exclusions,
+                allowCustom: true,
+              });
+              if (!cls || !isValidProfileValue(cls.fieldKey, rawVal, cls.isCustom, targetEl)) {
+                const ctrl = await ensureOverlayMounted();
+                ctrl?.showToast('Could not save this field to Profile');
+                sendResponse({ ok: false, error: 'Field value did not pass validation' });
+                return;
+              }
+              const normVal =
+                cls.fieldKey === 'dateOfBirth'
+                  ? normalizeDateOfBirth(rawVal, extractDateHintsFromElement(targetEl)) ?? rawVal
+                  : rawVal;
+              await sendLearnItems([
+                {
+                  fieldKey: cls.fieldKey,
+                  category: cls.category,
+                  isCustom: cls.isCustom,
+                  label: cls.label,
+                  tokens: cls.tokens,
+                  value: normVal,
+                  sourceOrigin: window.location.origin,
+                },
+              ]);
+              await showPendingReviewPopup();
+              sendResponse({ ok: true });
+              return;
+            }
             case 'AUTOFILL_PROFILE': {
               const res = await runSuppressedFillAsync(() =>
                 autofillFromProfile(req.fields, document, {
@@ -1268,6 +1284,7 @@ export default defineContentScript({
       window.removeEventListener('change', onLearnFieldEvent, true);
       window.removeEventListener('submit', onSubmit, true);
       window.removeEventListener('click', onDocumentClick, true);
+      window.removeEventListener('contextmenu', onContextMenu, true);
       window.removeEventListener('input', onInlineInput, true);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('popstate', checkLocationChanged);

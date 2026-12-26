@@ -156,13 +156,11 @@ export function evaluatePageWithCurrentRules(page: CorpusPage): FieldEvalResult[
     if (profileGate.allowed && trimmed.length > 0) {
       const cls = classifyElement(el, {
         rules: DEFAULT_VAULT_CONFIG.exclusions,
-        allowCustom: true,
+        allowCustom: false,
       });
       if (cls) {
         actualClassifierKey = cls.fieldKey;
-        const customAllowed =
-          !cls.isCustom || isCurrentAutoLearnableCustom(el, cls.tokens, trimmed);
-        if (customAllowed && isValidProfileValue(cls.fieldKey, trimmed, cls.isCustom)) {
+        if (isValidProfileValue(cls.fieldKey, trimmed, cls.isCustom, el)) {
           actualProfileKey = cls.fieldKey;
         }
       }

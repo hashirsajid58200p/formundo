@@ -293,4 +293,31 @@ describe('VaultDatabase + encrypted storage lifecycle', () => {
     expect(await db.getPendingReviews(key, 'pending')).toHaveLength(0);
     expect((await db.getVaultStats()).totalSnapshots).toBe(0);
   });
+
+  it('discards unanswered pending review items after 24 hours (Gate 7 TTL)', async () => {
+    const key = (await getActiveVaultKey())!;
+    await db.queuePendingReviews(
+      [
+        {
+          fieldKey: 'linkedin',
+          category: 'links',
+          isCustom: false,
+          label: 'LinkedIn',
+          tokens: ['linkedin'],
+          value: 'https://linkedin.com/in/maya',
+        },
+      ],
+      key,
+      'https://example.com/apply'
+    );
+
+    const now = Date.now();
+    // Still waiting at 23 hours
+    const at23h = await db.getPendingReviews(key, 'pending', now + 23 * 60 * 60 * 1000);
+    expect(at23h).toHaveLength(1);
+
+    // Automatically discarded after 24 hours + 1 second
+    const at24h = await db.getPendingReviews(key, 'pending', now + 24 * 60 * 60 * 1000 + 1000);
+    expect(at24h).toHaveLength(0);
+  });
 });
