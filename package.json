@@ -21,6 +21,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:corpus:integrity": "vitest run --config vitest.corpus.config.ts tests/corpus/corpusIntegrity.test.ts",
+    "test:corpus": "vitest run --config vitest.corpus.config.ts tests/corpus/smartCaptureBaseline.test.ts",
+    "test:corpus:holdout": "vitest run --config vitest.corpus.config.ts tests/corpus/smartCaptureHoldout.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:core": "playwright test tests/e2e/baseline.spec.ts tests/e2e/extension.spec.ts tests/e2e/cloud-sync.spec.ts",
     "test:e2e:audit": "playwright test tests/e2e/audit-baseline.spec.ts"
