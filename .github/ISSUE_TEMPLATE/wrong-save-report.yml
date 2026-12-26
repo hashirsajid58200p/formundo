@@ -1,0 +1,57 @@
+name: Wrong Save / Misclassified Field Report (Beta)
+description: Report a chat, search box, OTP code, secret, or wrong field that FormUndo saved or prompted on.
+title: "[Wrong Save] "
+labels: ["beta", "wrong-save", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **IMPORTANT PRIVACY WARNING:** Never paste real passwords, OTP/2FA codes, credit card numbers, CNIC/national IDs, or private messages into this issue. Replace any personal text with placeholders like `[REDACTED]`.
+  - type: dropdown
+    id: severity
+    attributes:
+      label: What happened?
+      options:
+        - "P0 Blocker: Saved a chat, search query, OTP/verification code, password, card, or national ID/CNIC"
+        - "P1 High: Saved under the wrong profile key (e.g. Father/Mother/Company saved as Your Name)"
+        - "P1 High: Showed an inline icon or popup on a non-form site"
+        - "P2 Normal: Missed a real form field or long answer"
+    validations:
+      required: true
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      options:
+        - Chrome
+        - Microsoft Edge
+        - Firefox
+        - Other Chromium browser
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: Website URL (domain or page path only — remove tokens/query strings)
+      placeholder: "https://example.com/apply"
+    validations:
+      required: true
+  - type: input
+    id: field_label
+    attributes:
+      label: Field label / placeholder shown on the page
+      placeholder: "e.g. Enter the code sent to your email / Father Name / Search..."
+    validations:
+      required: true
+  - type: input
+    id: why_saved
+    attributes:
+      label: What did FormUndo's "Why was this saved?" line say?
+      placeholder: "Copy the plain-English reason shown under the item"
+  - type: textarea
+    id: details
+    attributes:
+      label: Steps to reproduce (sanitized — NO real secrets!)
+      placeholder: "1. Opened page\n2. Typed placeholder text\n3. Observed item in Drafts or Pending Review"
+    validations:
+      required: true

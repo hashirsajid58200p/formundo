@@ -1,6 +1,6 @@
-# FormUndo — Release, Beta & Weekly Monitoring Runbook (Phase 10)
+# FormUndo — Release, Beta & Weekly Monitoring Runbook (Phase H)
 
-> **Important:** Do not submit publicly until you have fixed any remaining owner-flagged issues, registered your Google Cloud OAuth Client IDs (`docs/GOOGLE_OAUTH_SETUP.md`), and verified `A8` passes with a real Google account on Chrome, Edge, and Firefox.
+> **Important:** Do not submit publicly until the 2-week 10–20 person beta (`docs/BETA_PLAYBOOK_PHASE_H.md`) finishes with **zero open reports of any chat, search, code, or secret being saved**, owner approves `docs/PHASE_G_COMMERCIAL_AND_POLICY_PLAN.md`, and Google Cloud OAuth Client IDs (`docs/GOOGLE_OAUTH_SETUP.md`) are verified with a real Google account on Chrome, Edge, and Firefox.
 
 ---
 
@@ -24,11 +24,11 @@
 npm run release:pack
 ```
 
-This creates verified store-ready archives in `release/v1.0.0/`:
-1. `formundo-1.0.0-chrome.zip` — built with `STRIP_MANIFEST_KEY=1` (Chrome Web Store strips/rejects `"key"` in manifest)
-2. `formundo-1.0.0-edge.zip` — Microsoft Edge Add-ons package (`STRIP_MANIFEST_KEY=1`)
-3. `formundo-1.0.0-firefox.zip` — Firefox MV3 package (`formundo@hashirsajid58200p.github.io`, `data_collection_permissions: none`)
-4. `formundo-1.0.0-firefox-source.zip` — clean reproducible source archive + `BUILD_FIREFOX_REVIEWER.md` for AMO reviewers
+This creates verified store-ready archives in `release/v1.1.0/`:
+1. `formundo-1.1.0-chrome.zip` — built with `STRIP_MANIFEST_KEY=1` (Chrome Web Store strips/rejects `"key"` in manifest)
+2. `formundo-1.1.0-edge.zip` — Microsoft Edge Add-ons package (`STRIP_MANIFEST_KEY=1`)
+3. `formundo-1.1.0-firefox.zip` — Firefox MV3 package (`formundo@hashirsajid58200p.github.io`, `data_collection_permissions: none`)
+4. `formundo-1.1.0-firefox-source.zip` — clean reproducible source archive + `BUILD_FIREFOX_REVIEWER.md` for AMO reviewers
 5. `SHA256SUMS.txt` — SHA-256 checksums for every archive
 
 ---

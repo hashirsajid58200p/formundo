@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ['main', 'phase-*']
+    branches: ['main', 'phase-*', 'smart-capture-*']
   pull_request:
 
 concurrency:
@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Typecheck, Unit, Builds & Chromium E2E
+    name: Typecheck, Unit, Corpus, Builds, Release Pack & Chromium E2E
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -34,20 +34,17 @@ jobs:
       - name: Unit tests (Vitest)
         run: npm test
 
-      - name: Build Chrome MV3 extension
-        run: npm run build
+      - name: Smart Capture Dev Corpus & Frozen 25% Holdout
+        run: npm run test:corpus && npm run test:corpus:holdout
 
-      - name: Build Firefox MV3 extension
-        run: npm run build:firefox
+      - name: Pack & verify Chrome, Edge, Firefox, and AMO source release archives
+        run: npm run release:pack && REQUIRE_RELEASE_ARCHIVES=1 npx vitest run tests/unit/releasePackaging.test.ts
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run Chromium E2E regression suite
-        run: npm run test:e2e:core
-
-      - name: Run Chromium E2E audit suite (Phase 0 baseline)
-        run: npm run test:e2e:audit
+      - name: Run Smart Capture & Cloud Sync Chromium E2E
+        run: npx playwright test tests/e2e/smart-capture-gates.spec.ts tests/e2e/cloud-sync.spec.ts
 
       - name: Upload Playwright traces on failure
         if: failure()

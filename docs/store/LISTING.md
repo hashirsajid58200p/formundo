@@ -22,17 +22,19 @@
 You spend twenty minutes writing a job application, support ticket, or detailed reply — then the tab reloads, the session times out, or a form resets blank. FormUndo is a quiet **form saver**, **form recovery** vault, and one-click link **autofill** extension built so you never retype a form again and never lose what you typed.
 
 ### What FormUndo does
-- **Automatic local form recovery:** Encrypts non-sensitive form inputs, textareas, dropdowns, and rich-text editors locally on your device as you type — including inside job-board iframes and single-page apps.
-- **Quiet by design:** Nothing floats on your screen when there is nothing to offer. After a reload, one compact bar appears beside the first empty field (`Restore` / `Dismiss` / `Never on this site`). On empty fields, a small icon appears only when FormUndo has a matching draft or saved link, and disappears the moment you type or blur.
-- **One-click link autofill:** Recognizes LinkedIn, GitHub, Portfolio, Instagram, Facebook, X, email, phone, and custom links — even on a page with just one field — and adapts saved links to full URLs or usernames automatically.
-- **Save only what you tick:** Submitted links queue for your approval in a 12-second save sheet (and wait safely in the toolbar popup if the page navigates away). Keep separate profiles for different people on a shared browser.
+- **Smart local form recovery:** Saves long answers (30+ characters) on real forms locally on your device with AES-256-GCM encryption — including inside job-board iframes and single-page apps — while staying off by default on AI chats, search boxes, webmail, messaging apps, banking sites, and code editors.
+- **Quiet by design:** Nothing floats on your screen when there is nothing to offer. After a reload, one compact bar appears beside the first empty field (`Restore` / `Dismiss` / `Never on this site`). On empty recognised fields, a small icon appears only when FormUndo has a matching draft or saved link, and disappears the moment you type or blur.
+- **One-click personal profile autofill:** Fixed 16-field personal catalog (name, father's name, mother's name, date of birth with smart format detection, email, phone, LinkedIn, GitHub, Instagram, Discord, Facebook, X, and portfolio) — even on a page with just one field — with right-click "Save this to my profile" for intentional additions.
+- **Save only what you tick:** Submitted details queue for your explicit confirmation in a 12-second save sheet (unanswered items wait in the toolbar popup for 24 hours, then auto-discard). Every item shows "Why was this saved?" and a "Wrong field" button.
+- **Agreement before collection:** Stays paused after installation until you review the in-extension disclosure and click "I agree — enable FormUndo".
 - **Temporary drafts, permanent links:** Drafts expire automatically (3 days by default, customizable to 1, 2, 3, 7, 30 days, custom values, or per-site rules). Saved Profile links stay until you edit or delete them.
 - **What is saved about me:** Inspect every stored field, draft expiry date, and site rule in plain English, search drafts with full version history and one-click copy, or wipe everything in two clicks.
 
 ### Stored in your own space (Zero FormUndo servers)
 - **Local first:** Encrypted locally in browser `IndexedDB` with AES-256-GCM. Without a vault passphrase, the local key lives alongside browser data (`storage.local`); turn on Passphrase Lock to derive the key into session memory only.
 - **Optional personal cloud sync:** Connect your own Google Drive hidden app folder (`drive.appdata` — FormUndo cannot see any other Drive files), encrypted end-to-end with your Sync Passphrase and a one-time Recovery Key so reinstalling never loses your data.
-- **Sensitive fields hard-blocked:** Passwords, OTP / 2FA codes, payment cards (including Luhn detection), CVV, SSN/IBAN, API keys, and login or checkout pages are never saved.
+- **Sensitive fields hard-blocked:** Passwords, OTP / 2FA verification codes and split digit boxes, payment cards (including Luhn detection), CVV, national IDs (including CNIC and SSN), IBANs, API keys, AI chats, search engines, and login or checkout pages are never saved.
+- **Google API Limited Use:** FormUndo's use and transfer to any other app of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.
 
 ---
 

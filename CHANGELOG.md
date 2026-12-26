@@ -2,6 +2,27 @@
 
 All notable changes to **FormUndo** are documented here.
 
+## [1.1.0] — 2026-12-26 (Smart Capture Beta & Store-Ready Release)
+
+### Smart Capture: Allow, Do Not Block
+- **Four-gate allowlist pipeline (`captureGate.ts` & `siteLists.ts`):** Every field passes Gate 1 (Site), Gate 2 (Chat & Search), Gate 3 (Secrets & OTP), and Gate 4 (Real Form) in order. One rejection stops capture before anything is written.
+- **Off by default on non-form surfaces:** AI chat apps, search engines, webmail, messaging apps, banking sites, code editors, rich-editor widgets outside forms, and Enter-to-clear chat composers are ignored automatically.
+- **Hardened secrets & OTP protection:** Reads `getAttribute('autocomplete')`, detects split one-digit OTP inputs, `"code sent"` verification steps, and national IDs (including Pakistan CNIC `00000-0000000-0`). Even **"Always help on this site"** never overrides Gate 3.
+- **Long-answer drafts only:** Temporary drafts save only for `>= 30`-character long answers on real application/multi-field forms (default 3-day retention) and never move into your Profile.
+
+### Fixed 16-Key Personal Catalog, Family Keys & Dates
+- **Fixed personal catalog:** Name (`full`, `first`, `middle`, `last`), Family (`father's name`, `mother's name`), Birth (`date of birth`), Contact (`email`, `phone`), and Links (`LinkedIn`, `GitHub`, `Instagram`, `Discord`, `Facebook`, `X`, `website/portfolio`).
+- **Owner isolation:** Father and Mother names map strictly to their own keys and are never saved as the user's name. Non-user owners (`guardian`, `spouse`, `reference`, `emergency`, `referrer`, `recruiter`, `company`) are ignored.
+- **Zero automatic custom fields:** Removed automatic custom field creation; users can opt in explicitly via right-click **"Save this to my profile"**.
+- **Strict value & date validation:** Rejects wrong-domain links, half-typed values (waits for blur/change), and ambiguous dates like `03/04/2001` without format clues. Unanswered pending items auto-discard after 24 hours.
+- **Corpus benchmark:** `100.0%` precision and `100.0%` recall on both the 42-page dev split (`170` fields) and frozen 25% untouched holdout (`14` pages, `60` fields), with `0` zero-write violations.
+
+### Upgrade Cleanup, Transparency & Store Policy
+- **Polluted-vault upgrade cleanup (`vaultCleanup.ts`):** Automatically purges legacy drafts from excluded surfaces and code-like values on upgrade, prompts users to review legacy custom/name entries, and writes cloud tombstones so deleted junk never returns via sync.
+- **"Why was this saved?" & "Wrong field":** Every saved draft, pending item, and profile card explains why it was saved and offers a one-click **Wrong field** action to delete and block that field.
+- **Agreement before collection:** Fresh installs remain paused with zero collection until the user reviews the in-extension **Before we start — how FormUndo handles your data** card and clicks **I agree — enable FormUndo**.
+- **Privacy Policy & Limited Use:** Updated `PRIVACY.md` and `website/src/pages/privacy.astro` with the Google API Services User Data Policy (Limited Use) disclosure and Free vs Pro architecture (`entitlements.ts`).
+
 ## [1.0.0] — 2026-12-25
 
 ### Security & Privacy Hardening
