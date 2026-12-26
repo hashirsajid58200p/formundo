@@ -33,6 +33,7 @@ export interface FieldSnapshotPayload {
   name: string;
   pageTitle: string;
   fullUrl: string;
+  savedReason?: string;
 }
 
 export interface EncryptedPayload {
@@ -152,6 +153,7 @@ export interface SaveSnapshotInput {
   fullUrl: string;
   reason: SnapshotReason;
   createdAt?: number;
+  savedReason?: string;
 }
 
 export type ProfileCategory = 'identity' | 'contact' | 'location' | 'work' | 'links' | 'custom';
@@ -161,6 +163,7 @@ export interface ProfileValueEntry {
   updatedAt: number;
   useCount: number;
   sourceOrigin?: string;
+  savedReason?: string;
 }
 
 export interface ProfileFieldPayload {
@@ -223,6 +226,7 @@ export interface LearnProfileItem {
   value: string;
   sourceOrigin?: string;
   suggestedProfileId?: string;
+  savedReason?: string;
 }
 
 export type PendingReviewStatus = 'pending' | 'accepted' | 'dismissed';
@@ -234,6 +238,7 @@ export interface PendingReviewPayload {
   sourceOrigin?: string;
   fullUrl?: string;
   suggestedProfileId?: string;
+  savedReason?: string;
 }
 
 export interface EncryptedPendingReviewRecord {
@@ -260,6 +265,7 @@ export interface PendingReviewEntry {
   sourceOrigin?: string;
   fullUrl?: string;
   suggestedProfileId?: string;
+  savedReason?: string;
   createdAt: number;
   updatedAt: number;
 }

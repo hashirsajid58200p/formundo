@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { computeWordDiff, formatRelativeTime } from '@/core/diff';
 import type { ProfileSuggestion } from '@/core/semanticClassifier';
 import type { FieldSnapshot, FormSnapshot, PendingReviewEntry } from '@/core/types';
+import { describeWhyProfileSaved } from '@/core/whySaved';
 import {
   CloseIcon,
   CopyIcon,
@@ -1212,8 +1213,9 @@ export function ContentOverlayHost({
           <div className="dv-review-list">
             {reviewItems.map((item) => {
               const checked = selectedReviewIds.has(item.id);
+              const whyText = describeWhyProfileSaved(item);
               return (
-                <label key={item.id} className="dv-review-row">
+                <div key={item.id} className="dv-review-row" style={{ alignItems: 'flex-start' }}>
                   <input
                     type="checkbox"
                     checked={checked}
@@ -1233,8 +1235,32 @@ export function ContentOverlayHost({
                     <span className="dv-review-value">
                       {item.value.length > 100 ? `${item.value.slice(0, 97)}…` : item.value}
                     </span>
+                    <span className="dv-meta" style={{ fontSize: 11, marginTop: 2 }}>
+                      Why was this saved? {whyText}
+                    </span>
                   </span>
-                </label>
+                  <button
+                    type="button"
+                    className="dv-btn dv-btn-ghost dv-btn-sm"
+                    data-testid="dv-wrong-field-btn"
+                    title="Mark as wrong field and discard"
+                    onClick={async (e) => {
+                      if (!isTrustedClick(e)) return;
+                      await onDismissPendingReviews([item.id]);
+                      setReviewItems((prev) => {
+                        const next = (prev ?? []).filter((entry) => entry.id !== item.id);
+                        return next.length > 0 ? next : null;
+                      });
+                      setSelectedReviewIds((prev) => {
+                        const next = new Set(prev);
+                        next.delete(item.id);
+                        return next;
+                      });
+                    }}
+                  >
+                    Wrong field
+                  </button>
+                </div>
               );
             })}
           </div>

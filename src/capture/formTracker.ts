@@ -1,6 +1,8 @@
 import { evaluateCaptureGate } from '../core/captureGate';
 import { fingerprintElement, resolveEditableRoot } from '../core/fingerprint';
 import { checkSensitiveField, isAriaCombobox } from '../core/sensitiveGuard';
+import { isHostAllowedAlways } from '../core/storage';
+import { buildDraftSavedReason } from '../core/whySaved';
 import type { FieldFingerprint, SaveSnapshotInput, SnapshotReason, VaultConfig } from '../core/types';
 
 /** Cap continuous typing so a long uninterrupted session still snapshots (~Phase 7). */
@@ -379,6 +381,12 @@ export class FormTracker {
   ): SaveSnapshotInput {
     const fullUrl = this.win.location?.href ?? 'https://localhost/';
     const fingerprint = fingerprintElement(element, this.doc, fullUrl);
+    let alwaysAllowed = false;
+    try {
+      alwaysAllowed = isHostAllowedAlways(new URL(fullUrl).hostname, this.config);
+    } catch {
+      alwaysAllowed = false;
+    }
 
     return {
       fingerprint,
@@ -390,6 +398,7 @@ export class FormTracker {
       fullUrl,
       reason,
       createdAt: Date.now(),
+      savedReason: buildDraftSavedReason(element, fullUrl, alwaysAllowed),
     };
   }
 

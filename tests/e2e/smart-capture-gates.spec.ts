@@ -204,3 +204,102 @@ test('Phase C live Chromium: zero writes on chat, search, Enter-clear, OTP, CNIC
   });
   expect(otpDrafts.form).toBeNull();
 });
+
+test('Phase F live Chromium: Why was this saved? + Wrong field controls in Options and quiet focus on chat/search', async () => {
+  await sendRuntimeMessage({ type: 'CLEAR_ALL' });
+  await sendRuntimeMessage({ type: 'REMOVE_ALLOWED_DOMAIN', domain: '127.0.0.1' });
+
+  // 1. Real application form: fill profile fields + long answer, blur & submit
+  const appPage = await context.newPage();
+  await appPage.goto(`${baseUrl}/real-application`);
+  const longAnswer =
+    'I enjoy shipping reliable, privacy-first browser tools that stay quiet until genuinely helpful.';
+  await appPage.getByTestId('app-first').fill('Nadia');
+  await appPage.getByTestId('app-email').fill('nadia.khan@example.com');
+  await appPage.getByTestId('app-why').fill(longAnswer);
+  await appPage.getByTestId('app-why').blur();
+  await appPage.waitForTimeout(1600);
+  await appPage.locator('button[type="submit"]').click();
+  await appPage.waitForTimeout(800);
+  await appPage.close();
+
+  // 2. Verify Options page renders "Why was this saved?" and working "Wrong field" actions
+  const optionsPage = await context.newPage();
+  await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+  await optionsPage.waitForLoadState('networkidle');
+
+  // Pending review section on Profile/Overview or Drafts
+  const profileTab = optionsPage.getByRole('button', { name: /Profile/i }).first();
+  if (await profileTab.isVisible()) {
+    await profileTab.click();
+  }
+  await expect(optionsPage.locator('text=Why was this saved?').first()).toBeVisible({
+    timeout: 10_000,
+  });
+
+  // Click "Wrong field" on the first pending review item and verify count decreases
+  const pendingBefore = await sendRuntimeMessage<{ ok: boolean; pending?: unknown[] }>({
+    type: 'GET_PENDING_REVIEWS',
+  });
+  const pendingCountBefore = (pendingBefore.pending ?? []).length;
+  expect(pendingCountBefore).toBeGreaterThanOrEqual(1);
+
+  await optionsPage.getByRole('button', { name: 'Wrong field' }).first().click();
+  await optionsPage.waitForTimeout(500);
+
+  const pendingAfter = await sendRuntimeMessage<{ ok: boolean; pending?: unknown[] }>({
+    type: 'GET_PENDING_REVIEWS',
+  });
+  expect((pendingAfter.pending ?? []).length).toBeLessThan(pendingCountBefore);
+
+  // Switch to Drafts tab, open the saved draft, verify "Why was this saved?" and click "Wrong field"
+  const draftsTab = optionsPage.getByRole('button', { name: /Drafts/i }).first();
+  await draftsTab.click();
+  await optionsPage.waitForTimeout(400);
+  const draftItemBtn = optionsPage.locator('button', { hasText: /Apply — Engineering Role|real-application/i }).first();
+  if (await draftItemBtn.isVisible()) {
+    await draftItemBtn.click();
+    await optionsPage.waitForTimeout(300);
+  }
+  await expect(optionsPage.locator('text=Why was this saved?').first()).toBeVisible({
+    timeout: 10_000,
+  });
+  await optionsPage.getByRole('button', { name: 'Wrong field' }).first().click();
+  await optionsPage.waitForTimeout(600);
+
+  // Confirm draft was removed and the field was added to customFieldPatterns
+  const draftsAfterWrong = await sendRuntimeMessage<{
+    ok: boolean;
+    form?: { fields: unknown[] } | null;
+  }>({
+    type: 'GET_PAGE_DRAFTS',
+    canonicalUrl: `${baseUrl}/real-application`,
+  });
+  expect(draftsAfterWrong.form).toBeNull();
+  const configAfter = await sendRuntimeMessage<{
+    ok: boolean;
+    config?: { exclusions: { customFieldPatterns: string[] } };
+  }>({ type: 'GET_CONFIG' });
+  expect(configAfter.config?.exclusions.customFieldPatterns.length ?? 0).toBeGreaterThanOrEqual(1);
+  await optionsPage.close();
+
+  // 3. Quiet interface on chat/search: focusing a search or AI chat box must mount 0 visible UI hosts
+  const chatPage = await context.newPage();
+  await chatPage.goto(`${baseUrl}/chat-and-search`);
+  await chatPage.getByTestId('plain-search').focus();
+  await chatPage.waitForTimeout(300);
+  await chatPage.getByTestId('ai-prompt').focus();
+  await chatPage.waitForTimeout(300);
+  const visibleOverlayHosts = await chatPage.evaluate(() => {
+    return Array.from(document.querySelectorAll('div')).filter((el) => {
+      const style = window.getComputedStyle(el);
+      return (
+        style.zIndex === '2147483647' &&
+        style.position === 'fixed' &&
+        el.getBoundingClientRect().width > 0
+      );
+    }).length;
+  });
+  expect(visibleOverlayHosts).toBe(0);
+  await chatPage.close();
+});

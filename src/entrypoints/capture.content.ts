@@ -32,6 +32,7 @@ import {
 } from '@/core/semanticClassifier';
 import { checkSensitiveField } from '@/core/sensitiveGuard';
 import { DEFAULT_VAULT_CONFIG } from '@/core/storage';
+import { buildProfileSavedReason } from '@/core/whySaved';
 import type {
   FieldSnapshot,
   FormSnapshot,
@@ -235,6 +236,12 @@ export default defineContentScript({
         tokens: classification.tokens,
         value: normalizedValue,
         sourceOrigin: window.location.origin,
+        savedReason: buildProfileSavedReason(
+          element,
+          classification.label,
+          window.location.href,
+          allowCustom
+        ),
       };
     };
 
@@ -693,6 +700,21 @@ export default defineContentScript({
         return;
       }
 
+      // Phase F quiet focus gating: never show inline suggestions on chat, search, OTP, verification steps, or unrecognized fields
+      const focusProfileGate = evaluateCaptureGate({
+        element: el,
+        doc: document,
+        url: window.location.href,
+        config,
+        intent: 'profile',
+        enterClearedElements: tracker.enterClearedElements,
+      });
+      if (!focusProfileGate.allowed && focusProfileGate.gate !== 4) {
+        activeInlineElement = null;
+        controller?.setFocusedField(null);
+        return;
+      }
+
       void (async () => {
         const [drafts, profile] = await Promise.all([
           cachedDrafts ? Promise.resolve(cachedDrafts) : loadPageDrafts(),
@@ -729,7 +751,10 @@ export default defineContentScript({
         }
 
         const profileMatch =
-          config.enableProfileAutofill && !drafts?.locked && profile.length > 0
+          focusProfileGate.allowed &&
+          config.enableProfileAutofill &&
+          !drafts?.locked &&
+          profile.length > 0
             ? resolveProfileSuggestionsForElement(el, profile, config.exclusions)
             : null;
         const profileSuggestions = profileMatch?.suggestions ?? [];
@@ -824,6 +849,7 @@ export default defineContentScript({
         tokens: classification.tokens,
         value: normalizedValue,
         sourceOrigin: window.location.origin,
+        savedReason: buildProfileSavedReason(el, classification.label, window.location.href, false),
       });
     };
 
@@ -1231,6 +1257,7 @@ export default defineContentScript({
                   tokens: cls.tokens,
                   value: normVal,
                   sourceOrigin: window.location.origin,
+                  savedReason: buildProfileSavedReason(targetEl, cls.label, window.location.href, true),
                 },
               ]);
               await showPendingReviewPopup();

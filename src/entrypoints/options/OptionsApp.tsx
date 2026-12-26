@@ -15,6 +15,7 @@ import {
 } from '@/core/retention';
 import { CANONICAL_FIELD_DEFINITIONS, tokenizeSignal } from '@/core/semanticClassifier';
 import type { SmartCaptureCleanupReport } from '@/core/vaultCleanup';
+import { describeWhyDraftSaved, describeWhyProfileSaved } from '@/core/whySaved';
 import type {
   DraftSession,
   FieldSnapshot,
@@ -519,6 +520,31 @@ export function OptionsApp(): React.ReactElement {
     await loadVaultOverview();
     if (selectedUrl) await loadSelectedPage(selectedUrl);
     flashNotice('Version deleted');
+  };
+
+  const handleMarkWrongDraftField = async (snap: FieldSnapshot) => {
+    await sendBackgroundMessage({ type: 'DELETE_SNAPSHOT', id: snap.id });
+    const rawPattern = (snap.payload.name || snap.payload.label || '').trim();
+    if (rawPattern && config) {
+      const existing = config.exclusions.customFieldPatterns ?? [];
+      if (!existing.includes(rawPattern)) {
+        const res = await sendBackgroundMessage<
+          Extract<BackgroundResponse, { ok: true; config: VaultConfig }>
+        >({
+          type: 'UPDATE_CONFIG',
+          patch: {
+            exclusions: {
+              ...config.exclusions,
+              customFieldPatterns: [...existing, rawPattern],
+            },
+          },
+        });
+        if (res.ok) setConfig(res.config);
+      }
+    }
+    await loadVaultOverview();
+    if (selectedUrl) await loadSelectedPage(selectedUrl);
+    flashNotice('Removed and marked as wrong field');
   };
 
   const handleSaveSelectedPendingReviews = async () => {
@@ -1641,15 +1667,34 @@ export function OptionsApp(): React.ReactElement {
                                   })}
                                 </div>
 
+                                <div
+                                  className="dv-muted-note"
+                                  data-testid="draft-why-saved"
+                                  style={{ fontSize: 12 }}
+                                >
+                                  <strong>Why was this saved?</strong>{' '}
+                                  {describeWhyDraftSaved(currentSnap)}
+                                </div>
+
                                 <div className="dv-row">
-                                  <button
-                                    type="button"
-                                    className="dv-btn dv-btn-danger dv-btn-sm"
-                                    onClick={() => handleDeleteSnapshot(currentSnap.id)}
-                                  >
-                                    <TrashIcon size={14} />
-                                    <span>Delete version</span>
-                                  </button>
+                                  <div className="dv-row" style={{ gap: 6 }}>
+                                    <button
+                                      type="button"
+                                      className="dv-btn dv-btn-danger dv-btn-sm"
+                                      onClick={() => handleDeleteSnapshot(currentSnap.id)}
+                                    >
+                                      <TrashIcon size={14} />
+                                      <span>Delete version</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="dv-btn dv-btn-ghost dv-btn-sm"
+                                      data-testid="draft-wrong-field-btn"
+                                      onClick={() => void handleMarkWrongDraftField(currentSnap)}
+                                    >
+                                      Wrong field
+                                    </button>
+                                  </div>
                                   <button
                                     type="button"
                                     className="dv-btn dv-btn-primary dv-btn-sm"
@@ -1870,6 +1915,9 @@ export function OptionsApp(): React.ReactElement {
                               <span className="dv-muted-note" style={{ wordBreak: 'break-word' }}>
                                 {item.value}
                               </span>
+                              <span className="dv-muted-note" style={{ fontSize: 11 }}>
+                                Why was this saved? {describeWhyProfileSaved(item)}
+                              </span>
                             </div>
                             <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                               <button
@@ -1878,6 +1926,13 @@ export function OptionsApp(): React.ReactElement {
                                 onClick={() => void handleAcceptPendingReviews([item.id])}
                               >
                                 Save
+                              </button>
+                              <button
+                                type="button"
+                                className="dv-btn dv-btn-ghost dv-btn-sm"
+                                onClick={() => void handleDismissPendingReviews([item.id])}
+                              >
+                                Wrong field
                               </button>
                               <button
                                 type="button"
@@ -2024,6 +2079,16 @@ export function OptionsApp(): React.ReactElement {
                                           </button>
                                           <button
                                             type="button"
+                                            className="dv-btn dv-btn-ghost dv-btn-sm"
+                                            data-testid="profile-wrong-field-btn"
+                                            onClick={() =>
+                                              void handleDeleteProfileField(field.fieldKey)
+                                            }
+                                          >
+                                            Wrong field
+                                          </button>
+                                          <button
+                                            type="button"
                                             className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
                                             aria-label={`Delete ${field.label}`}
                                             onClick={() =>
@@ -2060,7 +2125,23 @@ export function OptionsApp(): React.ReactElement {
                                           </button>
                                         </div>
                                       ) : (
-                                        <div className="dv-profile-val">{primary}</div>
+                                        <>
+                                          <div className="dv-profile-val">{primary}</div>
+                                          <div
+                                            className="dv-muted-note"
+                                            data-testid="profile-why-saved"
+                                            style={{ fontSize: 11.5, marginTop: 4 }}
+                                          >
+                                            Why was this saved?{' '}
+                                            {describeWhyProfileSaved({
+                                              fieldKey: field.fieldKey,
+                                              label: field.label,
+                                              isCustom: field.isCustom,
+                                              savedReason: field.values[0]?.savedReason,
+                                              sourceOrigin: field.values[0]?.sourceOrigin,
+                                            })}
+                                          </div>
+                                        </>
                                       )}
 
                                       {alternates.length > 0 && !isEditing ? (

@@ -10,6 +10,7 @@ import {
   type ContentResponse,
 } from '@/core/messages';
 import { isHostAllowedAlways, isHostInList } from '@/core/storage';
+import { describeWhyDraftSaved, describeWhyProfileSaved } from '@/core/whySaved';
 import type {
   DraftSession,
   FieldSnapshot,
@@ -610,6 +611,9 @@ export function PopupApp(): React.ReactElement {
                   <span className="popup-field-preview" title={item.value}>
                     {item.value.length > 60 ? `${item.value.slice(0, 57)}…` : item.value}
                   </span>
+                  <span className="popup-field-meta">
+                    Why: {describeWhyProfileSaved(item)}
+                  </span>
                 </div>
                 <div className="popup-field-actions">
                   <button
@@ -622,12 +626,12 @@ export function PopupApp(): React.ReactElement {
                   </button>
                   <button
                     type="button"
-                    className="dv-btn dv-btn-ghost dv-btn-sm dv-icon-btn"
-                    aria-label={`Discard ${item.label || item.fieldKey}`}
+                    className="dv-btn dv-btn-ghost dv-btn-sm"
+                    aria-label={`Wrong field ${item.label || item.fieldKey}`}
                     disabled={busy}
                     onClick={() => void handleDismissPending([item.id])}
                   >
-                    <CloseIcon size={13} />
+                    Wrong field
                   </button>
                 </div>
               </div>
@@ -779,7 +783,7 @@ export function PopupApp(): React.ReactElement {
                         {field.payload.value.length > 60 ? '…' : ''}
                       </div>
                       <div className="popup-field-meta">
-                        {field.wordCount}w · {formatRelativeTime(field.createdAt)}
+                        Why: {describeWhyDraftSaved(field)}
                       </div>
                     </div>
                     <div className="popup-field-actions">
@@ -799,6 +803,18 @@ export function PopupApp(): React.ReactElement {
                         disabled={busy}
                       >
                         Restore
+                      </button>
+                      <button
+                        type="button"
+                        className="dv-btn dv-btn-ghost dv-btn-sm"
+                        disabled={busy}
+                        onClick={async () => {
+                          await sendBackgroundMessage({ type: 'DELETE_SNAPSHOT', id: field.id });
+                          setStatusMessage('Marked wrong field & removed');
+                          await refresh();
+                        }}
+                      >
+                        Wrong field
                       </button>
                     </div>
                   </div>

@@ -142,6 +142,7 @@ async function decryptPendingReview(
     sourceOrigin: payload.sourceOrigin ?? record.sourceOrigin,
     fullUrl: payload.fullUrl,
     suggestedProfileId: payload.suggestedProfileId,
+    savedReason: payload.savedReason,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -614,6 +615,7 @@ export class VaultDatabase {
       name: input.fingerprint.name,
       pageTitle: input.pageTitle,
       fullUrl: input.fullUrl,
+      savedReason: input.savedReason,
     };
 
     const encrypted = await encryptJson(payload, key);
@@ -1590,12 +1592,14 @@ export class VaultDatabase {
         match.updatedAt = now;
         match.useCount += 1;
         if (item.sourceOrigin) match.sourceOrigin = item.sourceOrigin;
+        if (item.savedReason) match.savedReason = item.savedReason;
       } else {
         const entry: ProfileValueEntry = {
           value: cleanVal,
           updatedAt: now,
           useCount: 1,
           sourceOrigin: item.sourceOrigin,
+          savedReason: item.savedReason,
         };
         active.payload.values.unshift(entry);
       }
@@ -1791,6 +1795,7 @@ export class VaultDatabase {
         sourceOrigin: item.sourceOrigin,
         fullUrl,
         suggestedProfileId,
+        savedReason: item.savedReason,
       };
       const encrypted = await encryptJson(payload, key);
       records.push({
@@ -1892,6 +1897,7 @@ export class VaultDatabase {
         value: payload.value,
         sourceOrigin: payload.sourceOrigin ?? rec.sourceOrigin,
         suggestedProfileId: targetId,
+        savedReason: payload.savedReason,
       });
       byProfile.set(targetId, list);
     }
