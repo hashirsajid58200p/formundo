@@ -81,7 +81,235 @@ export function getShadowHostPath(element: Element): {
   };
 }
 
-export function extractLabelText(element: Element): string {
+const NON_LABEL_TAGS = new Set([
+  'script',
+  'style',
+  'noscript',
+  'svg',
+  'img',
+  'button',
+  'a',
+  'nav',
+  'header',
+  'footer',
+  'ul',
+  'ol',
+  'h1',
+  'h2',
+  'input',
+  'select',
+  'textarea',
+  'form',
+  'table',
+  'hr',
+  'br',
+]);
+
+const FORM_CONTROL_SELECTOR =
+  'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), textarea, select, [contenteditable="true"], [role="combobox"]';
+
+function cleanConciseLabel(raw: string | null | undefined, maxLen = 80): string {
+  if (!raw) return '';
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (!cleaned || cleaned.length > maxLen) return '';
+  // Reject strings that are purely punctuation/symbols
+  if (!/[a-zA-Z0-9\p{L}]/u.test(cleaned)) return '';
+  return cleaned;
+}
+
+function getTextOnlyElementLabel(el: Element | null, maxLen = 80): string {
+  if (!el) return '';
+  const tag = el.tagName.toLowerCase();
+  if (NON_LABEL_TAGS.has(tag)) return '';
+  if (el.querySelector(FORM_CONTROL_SELECTOR)) return '';
+  return cleanConciseLabel(el.textContent, maxLen);
+}
+
+function findStructuralRowLabel(element: Element, maxControlsInWrapper: number): string {
+  // 1. Table cell layout: <tr><td>First Name</td><td><input /></td></tr>
+  const td = element.closest('td');
+  if (td && td.querySelectorAll(FORM_CONTROL_SELECTOR).length <= maxControlsInWrapper) {
+    const prevCell = td.previousElementSibling;
+    const prevCellLabel = getTextOnlyElementLabel(prevCell);
+    if (prevCellLabel) return prevCellLabel;
+
+    // Stacked header table: <thead><tr><th>Email</th></tr></thead><tbody><tr><td><input /></td></tr></tbody>
+    const tr = td.parentElement;
+    if (tr && tr.tagName.toLowerCase() === 'tr') {
+      const colIndex = Array.from(tr.children).indexOf(td);
+      const table = td.closest('table');
+      if (colIndex >= 0 && table) {
+        const headerRow =
+          tr.previousElementSibling?.tagName.toLowerCase() === 'tr'
+            ? tr.previousElementSibling
+            : table.querySelector('thead tr');
+        const headerCell = headerRow?.children[colIndex] ?? null;
+        if (headerCell && headerCell.tagName.toLowerCase() === 'th') {
+          const thLabel = getTextOnlyElementLabel(headerCell);
+          if (thLabel) return thLabel;
+        }
+      }
+    }
+  }
+
+  // 2. Definition list layout: <dl><dt>LinkedIn</dt><dd><input /></dd></dl>
+  const dd = element.closest('dd');
+  if (dd && dd.querySelectorAll(FORM_CONTROL_SELECTOR).length <= maxControlsInWrapper) {
+    const prev = dd.previousElementSibling;
+    if (prev && prev.tagName.toLowerCase() === 'dt') {
+      const dtLabel = getTextOnlyElementLabel(prev);
+      if (dtLabel) return dtLabel;
+    }
+  }
+
+  // 3. Flex / Grid / Bootstrap row wrappers: <div class="row"><div class="col">Label</div><div class="col"><input></div></div>
+  let wrapper: Element | null = element.parentElement;
+  for (let depth = 0; depth < 2 && wrapper; depth += 1) {
+    const wrapperTag = wrapper.tagName.toLowerCase();
+    if (
+      wrapperTag === 'form' ||
+      wrapperTag === 'body' ||
+      wrapperTag === 'html' ||
+      wrapperTag === 'main' ||
+      wrapperTag === 'section' ||
+      wrapperTag === 'table' ||
+      wrapperTag === 'tbody'
+    ) {
+      break;
+    }
+
+    const controlCount = wrapper.querySelectorAll(FORM_CONTROL_SELECTOR).length;
+    if (controlCount > maxControlsInWrapper) {
+      break;
+    }
+
+    const rowParent = wrapper.parentElement;
+    if (rowParent) {
+      const rowTag = rowParent.tagName.toLowerCase();
+      if (rowTag !== 'body' && rowTag !== 'html') {
+        const prevSib = wrapper.previousElementSibling;
+        if (prevSib) {
+          const isCompactRow = rowParent.children.length <= 3;
+          const prevTag = prevSib.tagName.toLowerCase();
+          const prevClass = (prevSib.getAttribute('class') || '').toLowerCase();
+          const looksLikeLabelEl =
+            prevTag === 'label' ||
+            prevTag === 'dt' ||
+            prevTag === 'th' ||
+            /\b(label|caption|title|prompt|col-|field-label)\b/.test(prevClass);
+          if (isCompactRow || looksLikeLabelEl) {
+            const sibLabel = getTextOnlyElementLabel(prevSib);
+            if (sibLabel) return sibLabel;
+          }
+        }
+      }
+    }
+
+    wrapper = wrapper.parentElement;
+  }
+
+  return '';
+}
+
+function findVisualProximityLabel(element: Element): string {
+  if (typeof element.getBoundingClientRect !== 'function') return '';
+  const elRect = element.getBoundingClientRect();
+  if (elRect.width <= 0 || elRect.height <= 0) return '';
+
+  const scope =
+    element.closest('form, [role="form"], fieldset') ??
+    element.parentElement?.parentElement ??
+    null;
+  if (!scope) return '';
+
+  const candidates = scope.querySelectorAll('label, span, div, p, td, th, dt, strong, b, h3, h4, h5, h6');
+  let bestText = '';
+  let bestDistance = Number.POSITIVE_INFINITY;
+  const elCenterY = elRect.top + elRect.height / 2;
+
+  for (const cand of Array.from(candidates)) {
+    if (cand === element || cand.contains(element)) continue;
+    // Skip container wrappers that have child elements with text (prefer leaf text nodes)
+    if (cand.children.length > 2) continue;
+    const text = getTextOnlyElementLabel(cand, 70);
+    if (!text) continue;
+
+    const r = cand.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || r.height > 64) continue;
+
+    const candCenterY = r.top + r.height / 2;
+    const verticalDelta = Math.abs(elCenterY - candCenterY);
+    const horizontalGapLeft = elRect.left - r.right;
+    const verticalGapAbove = elRect.top - r.bottom;
+    const horizontalOverlap =
+      Math.min(elRect.right, r.right) - Math.max(elRect.left, r.left);
+    const leftAligned = Math.abs(elRect.left - r.left) <= 24;
+
+    // Label to the left on the same horizontal row
+    if (
+      verticalDelta <= Math.max(elRect.height, 24) * 0.85 &&
+      horizontalGapLeft >= -4 &&
+      horizontalGapLeft <= 48
+    ) {
+      const dist = horizontalGapLeft + verticalDelta * 0.5;
+      if (dist < bestDistance) {
+        bestDistance = dist;
+        bestText = text;
+      }
+      continue;
+    }
+
+    // Label directly above the input
+    if (
+      verticalGapAbove >= -4 &&
+      verticalGapAbove <= 28 &&
+      (leftAligned || horizontalOverlap > 12)
+    ) {
+      const dist = verticalGapAbove + Math.abs(elRect.left - r.left) * 0.4 + 10;
+      if (dist < bestDistance) {
+        bestDistance = dist;
+        bestText = text;
+      }
+    }
+  }
+
+  return bestText;
+}
+
+/**
+ * Extracts a shared group label for multi-control rows (e.g., "Date Of Birth"
+ * above/beside 3 Month/Day/Year <select> elements, or "Card Expiration Date"
+ * beside 2 expiry <select> elements).
+ */
+export function extractGroupLabelText(element: Element): string {
+  const rowLabel = findStructuralRowLabel(element, 4);
+  if (rowLabel) return rowLabel;
+
+  const fieldset = element.closest('fieldset');
+  const legend = fieldset?.querySelector('legend');
+  const legendText = cleanConciseLabel(legend?.textContent);
+  if (legendText) return legendText;
+
+  // Check first text-only child inside the shared group container (e.g. <div><span>Date of Birth</span><select/><select/><select/></div>)
+  const parent = element.parentElement;
+  if (parent) {
+    const controls = parent.querySelectorAll(FORM_CONTROL_SELECTOR).length;
+    if (controls >= 2 && controls <= 4) {
+      const firstChild = parent.firstElementChild;
+      if (firstChild && firstChild !== element) {
+        const firstLabel = getTextOnlyElementLabel(firstChild);
+        if (firstLabel) return firstLabel;
+      }
+    }
+  }
+
+  return '';
+}
+
+const LABEL_CACHE_TTL_MS = 500;
+const labelTextCache = new WeakMap<Element, { value: string; ts: number }>();
+
+function computeLabelTextUncached(element: Element): string {
   const ariaLabel = element.getAttribute('aria-label');
   if (ariaLabel?.trim()) return ariaLabel.replace(/\s+/g, ' ').trim();
 
@@ -128,13 +356,37 @@ export function extractLabelText(element: Element): string {
     if (text) return text;
   }
 
-  // Common SPA / Shadow DOM pattern: preceding <label> sibling inside wrapper container
+  // Common SPA / Shadow DOM pattern: preceding text-only label/span/div/p sibling
   const prev = element.previousElementSibling;
-  if (prev && prev.tagName.toLowerCase() === 'label' && prev.textContent?.trim()) {
-    return prev.textContent.replace(/\s+/g, ' ').trim();
+  const prevText = getTextOnlyElementLabel(prev);
+  if (prevText) {
+    return prevText;
+  }
+
+  // Structural single-control row layout (<table>, <dl>, Bootstrap/Tailwind flex/grid rows)
+  const structural = findStructuralRowLabel(element, 1);
+  if (structural) {
+    return structural;
+  }
+
+  // Geometric visual proximity fallback (when running in real browser layout engine)
+  const visual = findVisualProximityLabel(element);
+  if (visual) {
+    return visual;
   }
 
   return '';
+}
+
+export function extractLabelText(element: Element): string {
+  const now = Date.now();
+  const cached = labelTextCache.get(element);
+  if (cached && now - cached.ts < LABEL_CACHE_TTL_MS) {
+    return cached.value;
+  }
+  const value = computeLabelTextUncached(element);
+  labelTextCache.set(element, { value, ts: now });
+  return value;
 }
 
 function isInsideFormUndoUi(element: Element): boolean {

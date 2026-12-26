@@ -32,7 +32,16 @@ export type CanonicalFieldKey =
   | 'discord'
   | 'facebook'
   | 'twitter'
-  | 'website';
+  | 'website'
+  // Optional manual-profile Address & Work keys (never auto-learned; used for autofill only when saved by user)
+  | 'company'
+  | 'jobTitle'
+  | 'addressLine1'
+  | 'addressLine2'
+  | 'city'
+  | 'state'
+  | 'country'
+  | 'postalCode';
 
 export interface FieldClassification {
   fieldKey: string;
@@ -64,6 +73,8 @@ interface CanonicalRule {
   allowTextarea?: boolean;
   /** Derived-only target fields (e.g. split DOB day/month/year) hidden from manual add presets. */
   derivedOnly?: boolean;
+  /** Optional manual-only Address & Work fields (never auto-learned; used for autofill when saved manually). */
+  manualOnly?: boolean;
 }
 
 const STOP_WORDS = new Set([
@@ -220,20 +231,28 @@ const CANONICAL_RULES: CanonicalRule[] = [
       ['given', 'name'],
     ],
     singleTokens: ['fname', 'firstname', 'givenname', 'forename'],
-    negativeTokens: ['last', 'family', 'sur', 'middle', 'card', 'parent', 'father', 'mother'],
+    negativeTokens: ['last', 'family', 'sur', 'middle', 'card', 'cc', 'uname', 'username', 'parent', 'father', 'mother'],
   },
   {
     key: 'middleName',
     label: 'Middle Name',
     category: 'identity',
     autocomplete: ['additional-name'],
-    exactPhrases: ['middle name', 'middlename', 'mname', 'additional name'],
+    exactPhrases: [
+      'middle name',
+      'middlename',
+      'mname',
+      'additional name',
+      'middle initial',
+      'middle i',
+    ],
     tokenSets: [
       ['middle', 'name'],
       ['additional', 'name'],
+      ['middle', 'initial'],
     ],
     singleTokens: ['mname', 'middlename'],
-    negativeTokens: ['first', 'last', 'family', 'sur', 'father', 'mother'],
+    negativeTokens: ['first', 'last', 'family', 'sur', 'father', 'mother', 'card', 'cc'],
   },
   {
     key: 'lastName',
@@ -247,7 +266,7 @@ const CANONICAL_RULES: CanonicalRule[] = [
       ['sur', 'name'],
     ],
     singleTokens: ['lname', 'lastname', 'surname', 'familyname'],
-    negativeTokens: ['first', 'given', 'middle', 'card', 'parent', 'father', 'mother'],
+    negativeTokens: ['first', 'given', 'middle', 'card', 'cc', 'uname', 'username', 'parent', 'father', 'mother'],
   },
   {
     key: 'fullName',
@@ -281,6 +300,7 @@ const CANONICAL_RULES: CanonicalRule[] = [
       'family',
       'sur',
       'middle',
+      'initial',
       'parent',
       'father',
       'fathers',
@@ -290,6 +310,10 @@ const CANONICAL_RULES: CanonicalRule[] = [
       'mom',
       'user',
       'username',
+      'uname',
+      'userid',
+      'login',
+      'account',
       'nick',
       'school',
       'university',
@@ -298,8 +322,12 @@ const CANONICAL_RULES: CanonicalRule[] = [
       'product',
       'file',
       'card',
+      'cc',
       'cardholder',
+      'issuer',
       'bank',
+      'title',
+      'position',
       'domain',
       'site',
       'street',
@@ -488,7 +516,25 @@ const CANONICAL_RULES: CanonicalRule[] = [
     ],
     singleTokens: ['phone', 'mobile', 'telephone', 'cellphone', 'whatsapp'],
     inputTypes: ['tel'],
-    negativeTokens: ['country', 'extension', 'ext', 'pin', 'otp', 'verification', 'code', 'challenge', 'office'],
+    negativeTokens: [
+      'country',
+      'extension',
+      'ext',
+      'pin',
+      'otp',
+      'verification',
+      'code',
+      'challenge',
+      'office',
+      'fax',
+      'customer',
+      'service',
+      'support',
+      'bank',
+      'card',
+      'cc',
+      'issuer',
+    ],
   },
 
   // ---- Links (7) ----
@@ -720,6 +766,148 @@ const CANONICAL_RULES: CanonicalRule[] = [
       'issue',
     ],
   },
+
+  // ---- Optional Manual-Only Address & Work (8 — never auto-learned; fill-only when user saves them) ----
+  {
+    key: 'company',
+    label: 'Company',
+    category: 'work',
+    autocomplete: ['organization'],
+    exactPhrases: ['company', 'company name', 'organization', 'organisation', 'employer', 'current company'],
+    tokenSets: [
+      ['company', 'name'],
+      ['current', 'company'],
+    ],
+    singleTokens: ['company', 'organization', 'organisation', 'employer'],
+    negativeTokens: ['email', 'phone', 'website', 'url', 'address', 'size', 'type'],
+    manualOnly: true,
+  },
+  {
+    key: 'jobTitle',
+    label: 'Job Title',
+    category: 'work',
+    autocomplete: ['organization-title'],
+    exactPhrases: ['job title', 'position', 'role', 'current title', 'occupation', 'designation'],
+    tokenSets: [
+      ['job', 'title'],
+      ['current', 'title'],
+      ['job', 'role'],
+    ],
+    singleTokens: ['position', 'occupation', 'designation'],
+    negativeTokens: ['prefix', 'salutation', 'mr', 'mrs', 'project', 'page', 'post'],
+    manualOnly: true,
+  },
+  {
+    key: 'addressLine1',
+    label: 'Address Line 1',
+    category: 'location',
+    autocomplete: ['address-line1', 'street-address'],
+    exactPhrases: [
+      'address line 1',
+      'address 1',
+      'street address',
+      'mailing address',
+      'home address',
+      'residential address',
+      'address',
+    ],
+    tokenSets: [
+      ['address', '1'],
+      ['address', 'line', '1'],
+      ['street', 'address'],
+    ],
+    singleTokens: ['street'],
+    negativeTokens: [
+      '2',
+      'two',
+      'apt',
+      'apartment',
+      'suite',
+      'email',
+      'web',
+      'ip',
+      'mac',
+      'wallet',
+      'city',
+      'state',
+      'province',
+      'country',
+      'zip',
+      'postal',
+    ],
+    manualOnly: true,
+  },
+  {
+    key: 'addressLine2',
+    label: 'Address Line 2',
+    category: 'location',
+    autocomplete: ['address-line2'],
+    exactPhrases: ['address line 2', 'address 2', 'apartment', 'suite', 'apt suite', 'unit'],
+    tokenSets: [
+      ['address', '2'],
+      ['address', 'line', '2'],
+    ],
+    singleTokens: ['apartment', 'suite'],
+    negativeTokens: ['1', 'email', 'web', 'city', 'state', 'country', 'zip'],
+    manualOnly: true,
+  },
+  {
+    key: 'city',
+    label: 'City',
+    category: 'location',
+    autocomplete: ['address-level2'],
+    exactPhrases: ['city', 'town', 'address city', 'current city'],
+    tokenSets: [
+      ['address', 'city'],
+      ['current', 'city'],
+    ],
+    singleTokens: ['city', 'town'],
+    negativeTokens: ['birth', 'place', 'state', 'country', 'zip', 'card', 'bank'],
+    manualOnly: true,
+  },
+  {
+    key: 'state',
+    label: 'State / Province',
+    category: 'location',
+    autocomplete: ['address-level1'],
+    exactPhrases: ['state', 'province', 'state province', 'address state', 'region'],
+    tokenSets: [
+      ['state', 'province'],
+      ['address', 'state'],
+    ],
+    singleTokens: ['state', 'province'],
+    negativeTokens: ['country', 'city', 'zip', 'united', 'card', 'bank'],
+    manualOnly: true,
+  },
+  {
+    key: 'country',
+    label: 'Country',
+    category: 'location',
+    autocomplete: ['country', 'country-name'],
+    exactPhrases: ['country', 'country name', 'country region', 'nation'],
+    tokenSets: [
+      ['country', 'name'],
+      ['country', 'region'],
+    ],
+    singleTokens: ['country'],
+    negativeTokens: ['code', 'phone', 'calling', 'dial', 'birth', 'card', 'bank'],
+    manualOnly: true,
+  },
+  {
+    key: 'postalCode',
+    label: 'Postal / Zip Code',
+    category: 'location',
+    autocomplete: ['postal-code'],
+    exactPhrases: ['zip', 'zip code', 'zipcode', 'postal code', 'postcode', 'address zip'],
+    tokenSets: [
+      ['zip', 'code'],
+      ['postal', 'code'],
+      ['address', 'zip'],
+    ],
+    singleTokens: ['zip', 'zipcode', 'postcode', 'postal'],
+    negativeTokens: ['card', 'billing', 'phone', 'country', 'otp', 'verification'],
+    manualOnly: true,
+  },
 ];
 
 const CANONICAL_BY_KEY = new Map<string, CanonicalRule>(CANONICAL_RULES.map((r) => [r.key, r]));
@@ -728,11 +916,25 @@ export const CANONICAL_FIELD_DEFINITIONS: ReadonlyArray<{
   key: CanonicalFieldKey;
   label: string;
   category: ProfileCategory;
-}> = CANONICAL_RULES.filter((r) => !r.derivedOnly).map(({ key, label, category }) => ({
+}> = CANONICAL_RULES.filter((r) => !r.derivedOnly && !r.manualOnly).map(({ key, label, category }) => ({
   key,
   label,
   category,
 }));
+
+export const MANUAL_PROFILE_FIELD_DEFINITIONS: ReadonlyArray<{
+  key: CanonicalFieldKey;
+  label: string;
+  category: ProfileCategory;
+}> = CANONICAL_RULES.filter((r) => r.manualOnly === true).map(({ key, label, category }) => ({
+  key,
+  label,
+  category,
+}));
+
+export const MANUAL_ONLY_FIELD_KEYS = new Set<string>(
+  MANUAL_PROFILE_FIELD_DEFINITIONS.map((d) => d.key)
+);
 
 const MONTH_ALIASES: Record<string, string[]> = {
   '01': ['1', '01', 'jan', 'january'],
@@ -788,7 +990,7 @@ for (const aliases of Object.values(MONTH_ALIASES)) {
   }
 }
 
-/** Collapse common split brand tokens before stop-word filtering (Linked_In → linkedin). */
+/** Collapse common split brand tokens and expand form-developer shorthand before stop-word filtering. */
 function collapseBrandTokens(text: string): string {
   return text
     .replace(/\blinked[\s_-]*ins?\b/gi, 'linkedin')
@@ -796,19 +998,52 @@ function collapseBrandTokens(text: string): string {
     .replace(/\binsta[\s_-]*grams?\b/gi, 'instagram')
     .replace(/\bface[\s_-]*books?\b/gi, 'facebook')
     .replace(/\byou[\s_-]*tubes?\b/gi, 'youtube')
-    .replace(/\bweb[\s_-]*sites?\b/gi, 'website');
+    .replace(/\bweb[\s_-]*sites?\b/gi, 'website')
+    .replace(/\be[\s_-]+mail\b/gi, 'email');
+}
+
+function expandFieldAbbreviations(text: string): string {
+  return text
+    .replace(/\b(?:frst|fst|firs)name\b/g, 'first name')
+    .replace(/\b(?:frst|fst)\b/g, 'first')
+    .replace(/\b(?:lst|sur)name\b/g, 'last name')
+    .replace(/\blst\b/g, 'last')
+    .replace(/\bmid(?:dle)?name\b/g, 'middle name')
+    .replace(/\bmiddle\s+i\b/g, 'middle initial')
+    .replace(/\bmid\s+i\b/g, 'middle initial')
+    .replace(/\bhome\s*phon(?:e)?\b/g, 'home phone')
+    .replace(/\bwork\s*phon(?:e)?\b/g, 'work phone')
+    .replace(/\bcell\s*phon(?:e)?\b/g, 'cell phone')
+    .replace(/\bfax\s*phon(?:e)?\b/g, 'fax phone')
+    .replace(/\b(?:phon|phn)\b/g, 'phone')
+    .replace(/\bemail\s*(?:adr|addr)\b/g, 'email address')
+    .replace(/\badr\s*state\b/g, 'address state')
+    .replace(/\badr\s*city\b/g, 'address city')
+    .replace(/\b(?:adr|addr)\b/g, 'address')
+    .replace(/\buname\b/g, 'username');
+}
+
+function preprocessSignalText(raw: string): string {
+  // Strip leading numeric ordering prefix commonly used in legacy/RoboForm attributes (e.g. "02frstname", "25web_site", "10address1")
+  const withoutOrderPrefix = raw.trim().replace(/^\d{1,3}[_-]*(?=[a-zA-Z])/, '');
+  const split = withoutOrderPrefix
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/([a-zA-Z])(\d)/g, '$1 $2')
+    .replace(/(\d)([a-zA-Z])/g, '$1 $2')
+    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return expandFieldAbbreviations(collapseBrandTokens(split))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function tokenizeSignal(raw: string): string[] {
   if (!raw) return [];
-  const expanded = collapseBrandTokens(
-    raw
-      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-      .replace(/[^a-zA-Z0-9]+/g, ' ')
-      .toLowerCase()
-      .trim()
-  );
+  const expanded = preprocessSignalText(raw);
 
   if (!expanded) return [];
   return expanded
@@ -817,15 +1052,7 @@ export function tokenizeSignal(raw: string): string[] {
 }
 
 function normalizePhrase(raw: string): string {
-  return collapseBrandTokens(
-    raw
-      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-      .replace(/[^a-zA-Z0-9]+/g, ' ')
-      .toLowerCase()
-      .replace(/\s+/g, ' ')
-      .trim()
-  );
+  return preprocessSignalText(raw);
 }
 
 function canonicalizeCustomTokens(tokens: string[]): string[] {
@@ -856,6 +1083,20 @@ export function extractDateHintsFromElement(element?: Element): DateTargetHints 
   };
 }
 
+function matchesPhraseAtWordBoundary(phrase: string, candidate: string): boolean {
+  if (!phrase || !candidate) return false;
+  // Bare "name" must ONLY match an exact standalone "name" (never a substring of another field)
+  if (candidate === 'name') {
+    return phrase === 'name';
+  }
+  if (phrase === candidate) return true;
+  return (
+    phrase.startsWith(`${candidate} `) ||
+    phrase.endsWith(` ${candidate}`) ||
+    phrase.includes(` ${candidate} `)
+  );
+}
+
 function scoreSignalAgainstRule(
   phrase: string,
   tokens: string[],
@@ -875,7 +1116,7 @@ function scoreSignalAgainstRule(
 
   let score = 0;
 
-  if (phrase && rule.exactPhrases.some((p) => phrase === p || phrase.includes(p))) {
+  if (phrase && rule.exactPhrases.some((p) => matchesPhraseAtWordBoundary(phrase, p))) {
     score = Math.max(score, 2.6 * weight);
   }
 
@@ -896,13 +1137,23 @@ function scoreSignalAgainstRule(
   return score;
 }
 
+const COMPANY_OWNER_TOKENS = new Set([
+  'company',
+  'employer',
+  'organization',
+  'organisation',
+  'org',
+]);
+
 export function classifyElement(
   element: Element,
-  options?: { rules?: Partial<ExclusionRules>; allowCustom?: boolean }
+  options?: { rules?: Partial<ExclusionRules>; allowCustom?: boolean; allowManualOnly?: boolean }
 ): FieldClassification | null {
   if (checkSensitiveField(element, options?.rules).blocked) {
     return null;
   }
+
+  const allowManualOnly = options?.allowManualOnly === true;
 
   const tag = element.tagName.toLowerCase();
   const isTextareaOrRich = tag === 'textarea' || (tag !== 'input' && tag !== 'select');
@@ -934,13 +1185,18 @@ export function classifyElement(
 
   const hasFatherOwner = primaryTokens.some((t) => FATHER_OWNER_TOKENS.has(t));
   const hasMotherOwner = primaryTokens.some((t) => MOTHER_OWNER_TOKENS.has(t));
+  const hasCompanyOwner = primaryTokens.some((t) => COMPANY_OWNER_TOKENS.has(t));
 
   // Gate 5 non-user owner rejection: guardian, spouse, reference, emergency, referrer, recruiter, company, etc.
-  // Special case for Pakistan forms: "Father / Husband Name" maps to fatherName when `father` is present.
-  const hasNonUserOwner =
-    primaryTokens.some((t) => NON_USER_OWNER_TOKENS.has(t)) ||
+  // Special case 1 (Pakistan forms): "Father / Husband Name" maps to fatherName when `father` is present.
+  // Special case 2 (Manual Address & Work fill mode): `company` may ONLY match the `company` rule (never user name/email/phone).
+  const hasStrictNonUserOwner =
+    primaryTokens.some(
+      (t) =>
+        NON_USER_OWNER_TOKENS.has(t) && !(allowManualOnly && COMPANY_OWNER_TOKENS.has(t))
+    ) ||
     (primaryTokenSet.has('husband') && !hasFatherOwner);
-  if (hasNonUserOwner) {
+  if (hasStrictNonUserOwner) {
     return null;
   }
 
@@ -948,6 +1204,8 @@ export function classifyElement(
   if (autocompleteTokens.length > 0 && !hasFatherOwner && !hasMotherOwner) {
     for (const rule of CANONICAL_RULES) {
       if (isTextareaOrRich && !rule.allowTextarea) continue;
+      if (rule.manualOnly && !allowManualOnly) continue;
+      if (hasCompanyOwner && rule.key !== 'company') continue;
       if (rule.autocomplete.some((t) => autocompleteTokens.includes(t))) {
         // Don't blindly map autocomplete="url" to website if another platform token is present
         if (
@@ -973,10 +1231,12 @@ export function classifyElement(
 
   for (const rule of CANONICAL_RULES) {
     if (isTextareaOrRich && !rule.allowTextarea) continue;
+    if (rule.manualOnly && !allowManualOnly) continue;
 
-    // Family owner isolation: Father/Mother fields may ONLY match fatherName/motherName (never user fields)
+    // Family & company owner isolation: Father/Mother/Company fields may ONLY match their dedicated key
     if (hasFatherOwner && rule.key !== 'fatherName') continue;
     if (hasMotherOwner && rule.key !== 'motherName') continue;
+    if (hasCompanyOwner && rule.key !== 'company') continue;
 
     let score = 0;
     let blockedByNegative = false;
@@ -1153,6 +1413,15 @@ export function isValidProfileValue(
       const norm = normalizeLink('website', value);
       return norm !== null;
     }
+    case 'company':
+    case 'jobTitle':
+    case 'addressLine1':
+    case 'addressLine2':
+    case 'city':
+    case 'state':
+    case 'country':
+    case 'postalCode':
+      return value.length >= 1 && value.length <= 140 && !/[\r\n]/.test(value);
     default:
       return false;
   }
@@ -1239,13 +1508,22 @@ export function resolveProfileSuggestionsForClassification(
     }
   } else if (classification.fieldKey === 'firstName' || classification.fieldKey === 'lastName') {
     const fullEntry = byKey.get('fullName')?.values[0];
+    const middleSaved = byKey.get('middleName')?.values[0]?.value.trim().toLowerCase() ?? '';
     const parts = fullEntry?.value.trim().split(/\s+/) ?? [];
-    const derivedVal =
-      parts.length >= 2
-        ? classification.fieldKey === 'firstName'
-          ? parts[0]!
-          : parts.slice(1).join(' ')
-        : '';
+    let derivedVal = '';
+    if (parts.length >= 2) {
+      if (classification.fieldKey === 'firstName') {
+        derivedVal = parts[0]!;
+      } else if (
+        parts.length >= 3 &&
+        middleSaved &&
+        parts.slice(1, -1).join(' ').toLowerCase() === middleSaved
+      ) {
+        derivedVal = parts[parts.length - 1]!;
+      } else {
+        derivedVal = parts.slice(1).join(' ');
+      }
+    }
     const derivedNewer = Boolean(derivedVal && fullEntry && fullEntry.updatedAt > directTopUpdatedAt);
 
     if (derivedNewer && derivedVal) {
@@ -1266,6 +1544,21 @@ export function resolveProfileSuggestionsForClassification(
         category: 'identity',
         derived: true,
       });
+    }
+  } else if (classification.fieldKey === 'middleName') {
+    pushDirect();
+    if (suggestions.length === 0) {
+      const fullEntry = byKey.get('fullName')?.values[0];
+      const parts = fullEntry?.value.trim().split(/\s+/) ?? [];
+      if (parts.length >= 3) {
+        pushUnique({
+          fieldKey: 'middleName',
+          label: 'Middle Name',
+          value: parts.slice(1, -1).join(' '),
+          category: 'identity',
+          derived: true,
+        });
+      }
     }
   } else if (
     classification.fieldKey === 'dobDay' ||
@@ -1326,14 +1619,39 @@ export function resolveProfileSuggestionsForClassification(
   return suggestions;
 }
 
+export function isMiddleInitialField(element: Element): boolean {
+  if (element instanceof HTMLInputElement && element.maxLength === 1) {
+    return true;
+  }
+  const combined = [
+    extractLabelText(element),
+    element.getAttribute('name') || '',
+    element.getAttribute('id') || '',
+    element.getAttribute('placeholder') || '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const norm = normalizePhrase(combined);
+  return /\bmiddle\s+initial\b|\binitial\b|\bmi\b/.test(norm);
+}
+
 export function resolveProfileSuggestionsForElement(
   element: Element,
   profileFields: readonly ProfileFieldEntry[],
-  rules?: Partial<ExclusionRules>
+  rules?: Partial<ExclusionRules>,
+  classificationOverride?: FieldClassification | null
 ): { classification: FieldClassification; suggestions: ProfileSuggestion[] } | null {
   if (profileFields.length === 0) return null;
   const hasSavedCustom = profileFields.some((f) => f.isCustom);
-  const classification = classifyElement(element, { rules, allowCustom: hasSavedCustom });
+  const hasSavedManualOnly = profileFields.some((f) => MANUAL_ONLY_FIELD_KEYS.has(f.fieldKey));
+  const classification =
+    classificationOverride !== undefined
+      ? classificationOverride
+      : classifyElement(element, {
+          rules,
+          allowCustom: hasSavedCustom,
+          allowManualOnly: hasSavedManualOnly,
+        });
   if (!classification) return null;
 
   let suggestions = resolveProfileSuggestionsForClassification(classification, profileFields);
@@ -1366,8 +1684,15 @@ export function resolveProfileSuggestionsForElement(
       pattern: (element.getAttribute('pattern') || '').trim(),
       maxLength,
     };
+    const wantsMiddleInitial =
+      classification.fieldKey === 'middleName' && isMiddleInitialField(element);
     const adapted: ProfileSuggestion[] = [];
     for (const s of suggestions) {
+      if (s.fieldKey === 'middleName' && wantsMiddleInitial) {
+        const ch = s.value.trim().charAt(0).toUpperCase();
+        if (ch) adapted.push({ ...s, value: ch });
+        continue;
+      }
       if (s.fieldKey === 'dateOfBirth') {
         const formatted = formatDateForTarget(s.value, hints);
         // Gate 6 / DOB: if the target field has no clue for an ambiguous date, do not guess/fill it

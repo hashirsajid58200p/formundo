@@ -43,8 +43,8 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run Smart Capture & Cloud Sync Chromium E2E
-        run: npx playwright test tests/e2e/smart-capture-gates.spec.ts tests/e2e/cloud-sync.spec.ts
+      - name: Run Smart Capture, RoboForm & Cloud Sync Chromium E2E
+        run: npx playwright test tests/e2e/roboform-autofill.spec.ts tests/e2e/smart-capture-gates.spec.ts tests/e2e/cloud-sync.spec.ts
 
       - name: Upload Playwright traces on failure
         if: failure()

@@ -68,10 +68,10 @@ const OTP_CONTAINER_PATTERN =
   /\b(otp|one[-_\s]time(?:\s+(?:code|passcode|password))?|verif(?:y|ication)(?:[-_\s]+code)?|code\s+sent\s+to|2fa|two[-_\s]?(?:step|factor)|authenticator|passcode|security[-_\s]?code|enter\s+(?:the\s+)?\d[-_\s]?digit|verify\s+your\s+(?:email|phone|account|identity))\b/i;
 
 const CARD_PATTERN =
-  /(?:^|[^a-z0-9])(card[_-]?num(?:ber)?|cc[_-]?(?:num|number|exp|csc|cvv|cvc|name)|cvv2?|cvc2?|security[_-]?digits?|expir(?:y|ation)[_-]?date|credit[_-]?card|debit[_-]?card|cardholder)(?:$|[^a-z0-9])/i;
+  /(?:^|[^a-z0-9])(card[_-\s]?num(?:ber)?|cc[_-]?(?:num|number|exp(?:[_-]?(?:mm|yy|month|year))?|csc|cvv|cvc|name|uname|type|issuer|cstsvc)|cvv2?|cvc2?|security[_-\s]?digits?|expir(?:y|ation)[_-\s]?date|credit[_-\s]?card|debit[_-\s]?card|cardholder|card[_-\s]+(?:user[_-\s]+name|issuing[_-\s]+bank|customer[_-\s]+service|verification[_-\s]+code|type|expir(?:y|ation)))(?:$|[^a-z0-9])/i;
 
 const BANKING_ID_PATTERN =
-  /(?:^|[^a-z0-9])(ssn|social[_-\s]?security|tin|ein|iban|swift[_-\s]?code|bic|routing[_-\s]?num(?:ber)?|account[_-\s]?num(?:ber)?|sort[_-\s]?code|bsb|bank[_-\s]?account|tax[_-\s]?id|passport(?:[_-\s]?num(?:ber)?)?|driver[_-\s]?licen[cs]e|national[_-\s]?id(?:entity)?|identity[_-\s]?num(?:ber)?|id[_-\s]?card[_-\s]?num(?:ber)?|cnic(?:[_-\s]?no|[_-\s]?num(?:ber)?)?|b[_-\s]?form(?:[_-\s]?num(?:ber)?)?|nadra|nicop)(?:$|[^a-z0-9])/i;
+  /(?:^|[^a-z0-9])(ssn|social[_-\s]?security|tin|ein|iban|swift[_-\s]?code|bic|routing[_-\s]?num(?:ber)?|account[_-\s]?num(?:ber)?|sort[_-\s]?code|bsb|bank[_-\s]?account|tax[_-\s]?id|passport(?:[_-\s]?num(?:ber)?)?|driv(?:er)?[_-\s]?lic(?:en[cs]e)?|national[_-\s]?id(?:entity)?|identity[_-\s]?num(?:ber)?|id[_-\s]?card[_-\s]?num(?:ber)?|cnic(?:[_-\s]?no|[_-\s]?num(?:ber)?)?|b[_-\s]?form(?:[_-\s]?num(?:ber)?)?|nadra|nicop)(?:$|[^a-z0-9])/i;
 
 const SEARCH_NAME_PATTERN = /^(q|query|search|search[_-]?query|keyword|filter)$/i;
 
@@ -136,7 +136,15 @@ export function isSensitiveValue(value: string): SensitiveCheckResult {
   return { blocked: false };
 }
 
+const GUARD_LABEL_CACHE_TTL_MS = 500;
+const guardLabelCache = new WeakMap<Element, { value: string; ts: number }>();
+
 function getAssociatedLabelText(element: Element): string {
+  const now = Date.now();
+  const cached = guardLabelCache.get(element);
+  if (cached && now - cached.ts < GUARD_LABEL_CACHE_TTL_MS) {
+    return cached.value;
+  }
   const parts: string[] = [];
 
   const ariaLabel = element.getAttribute('aria-label');
@@ -168,7 +176,49 @@ function getAssociatedLabelText(element: Element): string {
     parts.push(parentLabel.textContent);
   }
 
-  return parts.join(' ').replace(/\s+/g, ' ').trim();
+  // Only walk structural row / table / div-grid siblings when explicit ARIA / <label> is absent
+  if (parts.length === 0) {
+    const prevSib = element.previousElementSibling;
+    if (
+      prevSib &&
+      !prevSib.querySelector('input, select, textarea') &&
+      prevSib.textContent?.trim() &&
+      prevSib.textContent.trim().length <= 80
+    ) {
+      parts.push(prevSib.textContent.trim());
+    } else {
+      let wrapper: Element | null = element.parentElement;
+      for (let depth = 0; depth < 2 && wrapper; depth += 1) {
+        const tag = wrapper.tagName.toLowerCase();
+        if (tag === 'form' || tag === 'body' || tag === 'html' || tag === 'main' || tag === 'section') {
+          break;
+        }
+        const rowParent = wrapper.parentElement;
+        if (rowParent && rowParent.children.length <= 3 && rowParent.tagName.toLowerCase() !== 'body') {
+          const prevWrapper = wrapper.previousElementSibling;
+          if (
+            prevWrapper &&
+            !prevWrapper.querySelector('input, select, textarea') &&
+            prevWrapper.textContent?.trim() &&
+            prevWrapper.textContent.trim().length <= 80
+          ) {
+            const controlCount = wrapper.querySelectorAll(
+              'input:not([type="hidden"]), select, textarea'
+            ).length;
+            if (controlCount <= 4) {
+              parts.push(prevWrapper.textContent.trim());
+              break;
+            }
+          }
+        }
+        wrapper = wrapper.parentElement;
+      }
+    }
+  }
+
+  const result = parts.join(' ').replace(/\s+/g, ' ').trim();
+  guardLabelCache.set(element, { value: result, ts: now });
+  return result;
 }
 
 export function isSensitiveUrl(urlString: string): boolean {
@@ -354,7 +404,22 @@ export function checkSensitiveField(
     return { blocked: true, reason: 'search-input' };
   }
 
-  const metadataText = [name, id, placeholder, labelText].filter(Boolean).join(' ');
+  const splitDigitBoundaries = (raw: string) =>
+    raw
+      .replace(/^\d{1,3}[_-]*(?=[a-zA-Z])/, '')
+      .replace(/([a-zA-Z])(\d)/g, '$1 $2')
+      .replace(/(\d)([a-zA-Z])/g, '$1 $2');
+
+  const metadataText = [
+    name,
+    splitDigitBoundaries(name),
+    id,
+    splitDigitBoundaries(id),
+    placeholder,
+    labelText,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   if (PASSWORD_PATTERN.test(metadataText)) {
     return { blocked: true, reason: 'password-pattern' };

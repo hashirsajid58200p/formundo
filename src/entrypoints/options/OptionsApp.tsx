@@ -15,7 +15,11 @@ import {
   formatExpiryCountdown,
   hasSiteRetentionOverride,
 } from '@/core/retention';
-import { CANONICAL_FIELD_DEFINITIONS, tokenizeSignal } from '@/core/semanticClassifier';
+import {
+  CANONICAL_FIELD_DEFINITIONS,
+  MANUAL_PROFILE_FIELD_DEFINITIONS,
+  tokenizeSignal,
+} from '@/core/semanticClassifier';
 import type { SmartCaptureCleanupReport } from '@/core/vaultCleanup';
 import { describeWhyDraftSaved, describeWhyProfileSaved } from '@/core/whySaved';
 import type {
@@ -953,7 +957,9 @@ export function OptionsApp(): React.ReactElement {
       category = 'custom';
       isCustom = true;
     } else {
-      const def = CANONICAL_FIELD_DEFINITIONS.find((d) => d.key === addPresetKey);
+      const def =
+        CANONICAL_FIELD_DEFINITIONS.find((d) => d.key === addPresetKey) ??
+        MANUAL_PROFILE_FIELD_DEFINITIONS.find((d) => d.key === addPresetKey);
       if (!def) return;
       fieldKey = def.key;
       label = def.label;
@@ -2060,11 +2066,20 @@ export function OptionsApp(): React.ReactElement {
                           onChange={(e) => setAddPresetKey(e.target.value)}
                           aria-label="Field type"
                         >
-                          {CANONICAL_FIELD_DEFINITIONS.map((def) => (
-                            <option key={def.key} value={def.key}>
-                              {def.label}
-                            </option>
-                          ))}
+                          <optgroup label="Personal & links">
+                            {CANONICAL_FIELD_DEFINITIONS.map((def) => (
+                              <option key={def.key} value={def.key}>
+                                {def.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Address & work (optional)">
+                            {MANUAL_PROFILE_FIELD_DEFINITIONS.map((def) => (
+                              <option key={def.key} value={def.key}>
+                                {def.label}
+                              </option>
+                            ))}
+                          </optgroup>
                           <option value="__custom__">Custom field…</option>
                         </select>
                         <input

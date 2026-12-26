@@ -23,7 +23,9 @@ import {
   isElementVisibleForFill,
   restoreFormSnapshots,
 } from '@/core/restoreEngine';
+import { parseFormFields } from '@/core/formParser';
 import {
+  MANUAL_ONLY_FIELD_KEYS,
   classifyElement,
   extractDateHintsFromElement,
   isValidProfileValue,
@@ -750,13 +752,25 @@ export default defineContentScript({
           }
         }
 
-        const profileMatch =
+        let profileMatch = null;
+        if (
           focusProfileGate.allowed &&
           config.enableProfileAutofill &&
           !drafts?.locked &&
           profile.length > 0
-            ? resolveProfileSuggestionsForElement(el, profile, config.exclusions)
+        ) {
+          const hasSavedCustom = profile.some((f) => f.isCustom);
+          const hasSavedManualOnly = profile.some((f) => MANUAL_ONLY_FIELD_KEYS.has(f.fieldKey));
+          const scope = el.closest('form') ?? document;
+          const holisticCls = parseFormFields(scope, {
+            rules: config.exclusions,
+            allowCustom: hasSavedCustom,
+            allowManualOnly: hasSavedManualOnly,
+          }).get(el);
+          profileMatch = holisticCls
+            ? resolveProfileSuggestionsForElement(el, profile, config.exclusions, holisticCls)
             : null;
+        }
         const profileSuggestions = profileMatch?.suggestions ?? [];
 
         if (versions.length > 0 || profileSuggestions.length > 0) {

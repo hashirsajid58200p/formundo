@@ -1,6 +1,9 @@
 import { extractLabelText, collectTrackableElements, findMatchingElement } from './fingerprint';
+import { parseFormFields } from './formParser';
 import { formatDateForTarget, formatLinkForTarget, normalizeLink } from './normalizer';
 import {
+  MANUAL_ONLY_FIELD_KEYS,
+  isMiddleInitialField,
   matchSelectOptionValue,
   resolveProfileSuggestionsForElement,
 } from './semanticClassifier';
@@ -31,6 +34,10 @@ function formatProfileValueForElement(fieldKey: string, value: string, element: 
     element instanceof HTMLInputElement
       ? (element.getAttribute('type') || element.type || 'text').toLowerCase()
       : element.tagName.toLowerCase();
+
+  if (fieldKey === 'middleName' && isMiddleInitialField(element)) {
+    return value.trim().charAt(0).toUpperCase();
+  }
 
   if (fieldKey === 'dateOfBirth') {
     return formatDateForTarget(value, {
@@ -582,12 +589,18 @@ export function findAutofillTargets(
   rules?: Partial<ExclusionRules>
 ): Array<{ element: Element; value: string; fieldKey: string; label: string }> {
   if (profileFields.length === 0) return [];
-  const elements = collectTrackableElements(doc);
+  const hasSavedCustom = profileFields.some((f) => f.isCustom);
+  const hasSavedManualOnly = profileFields.some((f) => MANUAL_ONLY_FIELD_KEYS.has(f.fieldKey));
+  const parsed = parseFormFields(doc, {
+    rules,
+    allowCustom: hasSavedCustom,
+    allowManualOnly: hasSavedManualOnly,
+  });
   const targets: Array<{ element: Element; value: string; fieldKey: string; label: string }> = [];
 
-  for (const el of elements) {
+  for (const [el, cls] of parsed.entries()) {
     if (!isElementVisibleForFill(el)) continue;
-    const resolved = resolveProfileSuggestionsForElement(el, profileFields, rules);
+    const resolved = resolveProfileSuggestionsForElement(el, profileFields, rules, cls);
     if (!resolved || resolved.suggestions.length === 0) continue;
     const primary = resolved.suggestions[0]!;
     const formatted = formatProfileValueForElement(primary.fieldKey, primary.value, el);
