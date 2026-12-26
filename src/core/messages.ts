@@ -79,6 +79,7 @@ export type BackgroundRequest =
   // End-to-end encrypted personal Cloud Sync (Google Drive / Dropbox / WebDAV)
   | { type: 'CLOUD_GET_STATUS' }
   | { type: 'CLOUD_CONNECT'; connection: CloudConnection }
+  | { type: 'CLOUD_COMPLETE_1CLICK' }
   | { type: 'CLOUD_COMPLETE_SETUP'; passphrase: string }
   | { type: 'CLOUD_SYNC_NOW' }
   | { type: 'CLOUD_SET_AUTO_SYNC'; enabled: boolean }

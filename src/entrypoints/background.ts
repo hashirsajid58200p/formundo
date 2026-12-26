@@ -1,6 +1,7 @@
 import { VaultBackupError, parseVaultBackupJson } from '@/core/backup';
 import {
   clearCloudDomainTombstone,
+  completeCloudOneClickSetup,
   completeCloudPassphraseSetup,
   connectCloudAccount,
   disconnectCloudSync,
@@ -736,6 +737,12 @@ async function handleMessage(
           syncResult,
         } = await connectCloudAccount(request.connection, vaultDb);
         return { ok: true, cloudStatus, remoteFound, ...(syncResult ? { syncResult } : {}) };
+      }
+
+      case 'CLOUD_COMPLETE_1CLICK': {
+        const { status: cloudStatus, result: syncResult } =
+          await completeCloudOneClickSetup(vaultDb);
+        return { ok: true, cloudStatus, syncResult };
       }
 
       case 'CLOUD_COMPLETE_SETUP': {

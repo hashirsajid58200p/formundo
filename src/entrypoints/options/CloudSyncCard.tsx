@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { isRecoveryKeyFormat } from '@/core/cloudCrypto';
 import {
   authorizeDropbox,
@@ -60,11 +60,40 @@ export function CloudSyncCard({
   const [freshRecoveryKey, setFreshRecoveryKey] = useState<string | null>(null);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
 
+  const onBannerRef = useRef(onBanner);
+  onBannerRef.current = onBanner;
+  const onVaultRestoredRef = useRef(onVaultRestored);
+  onVaultRestoredRef.current = onVaultRestored;
+
   const loadStatus = useCallback(async () => {
     const res = await sendBackgroundMessage<
       Extract<BackgroundResponse, { ok: true; cloudStatus: CloudSyncPublicStatus }>
     >({ type: 'CLOUD_GET_STATUS' });
     if (res.ok) {
+      // Auto-upgrade any half-finished Google Drive connection straight to 1-click synced state!
+      if (
+        res.cloudStatus.connected &&
+        !res.cloudStatus.ready &&
+        res.cloudStatus.provider === 'google-drive' &&
+        !res.cloudStatus.pendingRemote
+      ) {
+        setBusy(true);
+        try {
+          const done = await sendBackgroundMessage<CloudBgResponse>({
+            type: 'CLOUD_COMPLETE_1CLICK',
+          });
+          if (done.ok) {
+            setStatus(done.cloudStatus);
+            await onVaultRestoredRef.current();
+            onBannerRef.current(
+              'Google Drive connected — your profile and drafts are backing up automatically.'
+            );
+            return;
+          }
+        } finally {
+          setBusy(false);
+        }
+      }
       setStatus(res.cloudStatus);
     }
   }, []);
@@ -338,14 +367,11 @@ export function CloudSyncCard({
       </div>
 
       <div className="dv-muted-note" data-testid="dv-cloud-storage-explainer" style={{ marginBottom: 12, lineHeight: 1.55 }}>
-        <p style={{ margin: '0 0 6px' }}>
-          Saves one private backup file in <strong>your own Google Drive</strong> (hidden{' '}
-          <span className="dv-mono">drive.appdata</span> folder). FormUndo has no servers and cannot
-          see your other Drive files.
-        </p>
         <p style={{ margin: 0 }}>
-          Uninstalling FormUndo or your browser does <strong>not</strong> delete your backup — sign
-          in again to get everything back.
+          1-click backup directly to <strong>your own Google Drive</strong> (private{' '}
+          <span className="dv-mono">drive.appdata</span> folder — FormUndo has no servers and cannot
+          see your other files). Uninstalling does <strong>not</strong> delete your backup — just
+          click Connect again to get everything back.
         </p>
       </div>
 
@@ -539,6 +565,32 @@ export function CloudSyncCard({
             </div>
           </details>
         </>
+      ) : !status.ready && status.provider === 'google-drive' && !status.pendingRemote ? (
+        <div className="dv-cloud-box" data-testid="dv-cloud-1click-finishing">
+          <div className="dv-cloud-found-banner">
+            <strong>Connected to Google Drive</strong>
+            <span>Finishing your 1-click backup automatically…</span>
+          </div>
+          <div className="dv-backup-actions">
+            <button
+              type="button"
+              className="dv-btn dv-btn-brand"
+              disabled={busy}
+              onClick={() => void loadStatus()}
+            >
+              <RestoreIcon size={14} />
+              <span>{busy ? 'Syncing…' : 'Sync now'}</span>
+            </button>
+            <button
+              type="button"
+              className="dv-btn"
+              disabled={busy}
+              onClick={() => void handleDisconnect()}
+            >
+              Disconnect
+            </button>
+          </div>
+        </div>
       ) : !status.ready ? (
         <form
           className="dv-cloud-box"

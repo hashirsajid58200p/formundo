@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 import {
   decryptCloudVault,
@@ -307,6 +308,90 @@ describe('cloudProviders adapters', () => {
 
     const downloaded = await adapter.download();
     expect(downloaded?.ciphertext).toBe(env.ciphertext);
+  });
+
+  it('connectCloudAccount auto-completes 1-click Google Drive sync with ready=true and restores in 1 click on reinstall', async () => {
+    const { VaultDatabase } = await import('@/core/db');
+    const { connectCloudAccount, clearStoredCloudState } = await import('@/core/cloudSyncManager');
+    const { resetFallbackStorageForTests } = await import('@/core/storage');
+    await resetFallbackStorageForTests();
+
+    let savedJson: string | null = null;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes('spaces=appDataFolder')) {
+        return new Response(JSON.stringify({ files: savedJson ? [{ id: 'f-1' }] : [] }), { status: 200 });
+      }
+      if (u.includes('uploadType=multipart') && init?.method === 'POST') {
+        const body = String(init.body ?? '');
+        const match = body.match(/\{"app":"FormUndo"[\s\S]*\}/);
+        savedJson = match ? match[0] : null;
+        return new Response(JSON.stringify({ id: 'f-1' }), { status: 200 });
+      }
+      if (u.includes('uploadType=media') && init?.method === 'PATCH') {
+        savedJson = String(init.body ?? '');
+        return new Response(JSON.stringify({ id: 'f-1' }), { status: 200 });
+      }
+      if (u.includes('/files/f-1?alt=media')) {
+        return new Response(savedJson ?? '', { status: 200 });
+      }
+      return new Response('Not found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const store = new Map<string, unknown>();
+    const origChrome = (globalThis as unknown as { chrome?: unknown }).chrome;
+    (globalThis as unknown as { chrome?: unknown }).chrome = {
+      storage: {
+        local: {
+          async get(keys: string | string[]) {
+            const list = Array.isArray(keys) ? keys : [keys];
+            const out: Record<string, unknown> = {};
+            for (const k of list) if (store.has(k)) out[k] = store.get(k);
+            return out;
+          },
+          async set(items: Record<string, unknown>) {
+            for (const [k, v] of Object.entries(items)) store.set(k, v);
+          },
+          async remove(keys: string | string[]) {
+            const list = Array.isArray(keys) ? keys : [keys];
+            for (const k of list) store.delete(k);
+          },
+        },
+      },
+    };
+
+    const db1 = new VaultDatabase(`formundo-1click-a-${crypto.randomUUID()}`);
+    const db2 = new VaultDatabase(`formundo-1click-b-${crypto.randomUUID()}`);
+    try {
+      // Browser #1: 1-click connect with no remote backup -> immediately ready=true & uploaded!
+      const res1 = await connectCloudAccount(
+        { provider: 'google-drive', accessToken: 'tok-a', accountLabel: 'Google Drive' },
+        db1
+      );
+      expect(res1.status.connected).toBe(true);
+      expect(res1.status.ready).toBe(true);
+      expect(res1.status.keyMode).toBe('account');
+      expect(res1.status.pendingRemote).toBeNull();
+      expect(savedJson).toBeTruthy();
+
+      // Browser #2 (reinstall): clear local cloud state and 1-click connect -> immediately ready=true & restored!
+      await clearStoredCloudState();
+      const res2 = await connectCloudAccount(
+        { provider: 'google-drive', accessToken: 'tok-b', accountLabel: 'Google Drive' },
+        db2
+      );
+      expect(res2.status.connected).toBe(true);
+      expect(res2.status.ready).toBe(true);
+      expect(res2.status.keyMode).toBe('account');
+      expect(res2.remoteFound).toBe(true);
+      expect(res2.status.pendingRemote).toBeNull();
+    } finally {
+      globalThis.fetch = origFetch;
+      (globalThis as unknown as { chrome?: unknown }).chrome = origChrome;
+      await db1.close();
+      await db2.close();
+    }
   });
 
   it('GoogleDriveAppDataAdapter silently renews expired token on 401 and retries cleanly', async () => {

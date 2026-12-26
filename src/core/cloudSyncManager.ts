@@ -346,6 +346,25 @@ export async function connectCloudAccount(
 }
 
 /**
+ * Completes a half-finished 1-click Google Drive connection (e.g. left over from an earlier
+ * build before 1-click mode) without asking the user for any Sync Passphrase.
+ */
+export async function completeCloudOneClickSetup(
+  db: VaultDatabase
+): Promise<{ status: CloudSyncPublicStatus; result: CloudSyncResult }> {
+  const state = await readStoredState();
+  if (!state || state.connection.provider !== 'google-drive') {
+    throw new Error('Connect Google Drive first');
+  }
+  const { status, syncResult } = await connectCloudAccount(state.connection, db);
+  if (!syncResult) {
+    const result = await syncCloudNow(db);
+    return { status: await getCloudSyncStatus(), result };
+  }
+  return { status, result: syncResult };
+}
+
+/**
  * Step 2 of connecting: unlocks/restores an existing remote backup with either the user's
  * Sync Passphrase OR their one-time Recovery Key, OR encrypts and uploads the user's first
  * backup (generating a fresh Recovery Key returned once).
