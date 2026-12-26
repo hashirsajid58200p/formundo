@@ -9,7 +9,7 @@ import {
   type ContentRequest,
   type ContentResponse,
 } from '@/core/messages';
-import { isHostInList } from '@/core/storage';
+import { isHostAllowedAlways, isHostInList } from '@/core/storage';
 import type {
   DraftSession,
   FieldSnapshot,
@@ -215,6 +215,7 @@ export function PopupApp(): React.ReactElement {
   const isBlocked = Boolean(
     hostname && config && isHostInList(hostname, config.exclusions.blockedDomains)
   );
+  const isAlwaysAllowed = Boolean(hostname && config && isHostAllowedAlways(hostname, config));
 
   const recentSessions = useMemo(() => {
     const excludeCurrent = Boolean(form && form.fields.length > 0 && canonicalUrl);
@@ -313,6 +314,29 @@ export function PopupApp(): React.ReactElement {
       if (res.ok) {
         setConfig(res.config);
         setStatusMessage(`Never on ${hostname}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAlwaysHelpOnSite = async () => {
+    if (!hostname || busy) return;
+    setBusy(true);
+    try {
+      const res = await sendBackgroundMessage<
+        Extract<BackgroundResponse, { ok: true; config: VaultConfig }>
+      >({
+        type: isAlwaysAllowed ? 'REMOVE_ALLOWED_DOMAIN' : 'ADD_ALLOWED_DOMAIN',
+        domain: hostname,
+      });
+      if (res.ok) {
+        setConfig(res.config);
+        setStatusMessage(
+          isAlwaysAllowed
+            ? `Default rules restored on ${hostname}`
+            : `Always helping on ${hostname} (secrets still blocked)`
+        );
       }
     } finally {
       setBusy(false);
@@ -642,6 +666,20 @@ export function PopupApp(): React.ReactElement {
               <span className="popup-status popup-status-danger">Blocked</span>
             ) : hostname ? (
               <>
+                <button
+                  type="button"
+                  className="popup-link-btn"
+                  data-testid="popup-always-site"
+                  title={
+                    isAlwaysAllowed
+                      ? `Stop always helping on ${hostname}`
+                      : `Always help on ${hostname} (never overrides secrets/OTP/card protection)`
+                  }
+                  onClick={() => void handleAlwaysHelpOnSite()}
+                  disabled={busy}
+                >
+                  {isAlwaysAllowed ? 'Always helping ✓' : 'Always help on this site'}
+                </button>
                 <button
                   type="button"
                   className="popup-link-btn"

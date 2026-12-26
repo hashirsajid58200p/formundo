@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { extractElementValue, FormTracker, isSubmitLikeButton } from '@/capture/formTracker';
+import { evaluateCaptureGate, evaluateSiteGate } from '@/core/captureGate';
 import {
   collectTrackableElements,
   findMatchingElement,
@@ -27,8 +28,8 @@ import {
   resolveProfileSuggestionsForElement,
   type ProfileSuggestion,
 } from '@/core/semanticClassifier';
-import { checkSensitiveField, isSensitiveUrl } from '@/core/sensitiveGuard';
-import { DEFAULT_VAULT_CONFIG, shouldCaptureHost } from '@/core/storage';
+import { checkSensitiveField } from '@/core/sensitiveGuard';
+import { DEFAULT_VAULT_CONFIG } from '@/core/storage';
 import type {
   FieldSnapshot,
   FormSnapshot,
@@ -172,16 +173,14 @@ export default defineContentScript({
     };
 
     const canCaptureCurrentPage = () => {
-      if (!shouldCaptureHost(window.location.hostname, config) || isSensitiveUrl(window.location.href)) {
+      if (!evaluateSiteGate(window.location.href, config).allowed) {
         return false;
       }
       // For same-origin iframes, also respect parent host exclusions; cross-origin iframes stay strictly scoped to their own origin.
       if (!isTopFrame) {
         try {
-          const topHost = window.top?.location.hostname;
-          if (topHost && !shouldCaptureHost(topHost, config)) return false;
           const topHref = window.top?.location.href;
-          if (topHref && isSensitiveUrl(topHref)) return false;
+          if (topHref && !evaluateSiteGate(topHref, config).allowed) return false;
         } catch {
           // Cross-origin parent — safely scoped solely to this iframe's origin/URL.
         }
@@ -243,6 +242,17 @@ export default defineContentScript({
       if (!canCaptureCurrentPage() || !config.autoLearnProfile) return null;
       const value = extractProfileValueForElement(element);
       if (!value) return null;
+
+      const gate = evaluateCaptureGate({
+        element,
+        doc: document,
+        url: window.location.href,
+        value,
+        config,
+        intent: 'profile',
+        enterClearedElements: tracker.enterClearedElements,
+      });
+      if (!gate.allowed) return null;
 
       const classification = classifyElement(element, {
         rules: config.exclusions,
@@ -820,6 +830,19 @@ export default defineContentScript({
       if (suppressProfileLearn > 0 || !config.autoLearnProfile || !canCaptureCurrentPage()) return;
       const value = extractProfileValueForElement(el);
       if (!value) {
+        editedProfileCandidates.delete(el);
+        return;
+      }
+      const gate = evaluateCaptureGate({
+        element: el,
+        doc: document,
+        url: window.location.href,
+        value,
+        config,
+        intent: 'profile',
+        enterClearedElements: tracker.enterClearedElements,
+      });
+      if (!gate.allowed) {
         editedProfileCandidates.delete(el);
         return;
       }

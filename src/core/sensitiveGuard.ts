@@ -13,6 +13,7 @@ export type SensitiveBlockReason =
   | 'custom-pattern'
   | 'sensitive-value-card'
   | 'sensitive-value-ssn'
+  | 'sensitive-value-national-id'
   | 'sensitive-value-iban'
   | 'sensitive-value-secret';
 
@@ -61,20 +62,21 @@ const PASSWORD_PATTERN =
   /(?:^|[^a-z0-9])(pass(?:word|phrase|code)?|pwd|passwd|secret|pin(?:[_-]?code)?|api[_-]?key|access[_-]?token|private[_-]?key|seed[_-]?phrase|mnemonic|recovery[_-]?key|master[_-]?key)(?:$|[^a-z0-9])/i;
 
 const OTP_PATTERN =
-  /(?:^|[^a-z0-9])(otp\d*|2fa|mfa|totp|passcode|auth[_-]?code|verif(?:y|ication)[_-]?code|security[_-]?code|sms[_-]?code|email[_-]?code|login[_-]?code|sign[_-]?in[_-]?code|confirm(?:ation)?[_-]?code|one[_-]?time[_-]?(?:code|pass(?:word)?)|mfa[_-]?token|(?:otp|code|digit|pin|token)[_-]?\d+)(?:$|[^a-z0-9])/i;
+  /(?:^|[^a-z0-9])(otp\d*|2fa|mfa|totp|passcode|2[-_\s]?step|two[-_\s]?(?:step|factor)|auth(?:enticator)?[-_\s]?code|verif(?:y|ication)(?:[-_\s]+code)?|code[-_\s]+sent|security[-_\s]?code|sms[-_\s]?(?:code|otp)|email[-_\s]?(?:code|otp|challenge)|phone[-_\s]?challenge|login[-_\s]?code|sign[-_\s]?in[-_\s]?code|confirm(?:ation)?[-_\s]?code|one[-_\s]?time(?:[-_\s]?(?:code|pass(?:word)?))?|mfa[-_\s]?token|[46][-_\s]?digit(?:[-_\s]?code)?|(?:otp|code|digit|pin|token)[-_\s]?\d+)(?:$|[^a-z0-9])/i;
 
 const OTP_CONTAINER_PATTERN =
-  /\b(otp|one[- ]time(?:\s+(?:code|passcode|password))?|verification\s+code|2fa|two[- ]factor|authenticator|passcode|security\s+code|enter\s+(?:the\s+)?\d[- ]digit|verify\s+your\s+(?:email|phone|account|identity))\b/i;
+  /\b(otp|one[-_\s]time(?:\s+(?:code|passcode|password))?|verif(?:y|ication)(?:[-_\s]+code)?|code\s+sent\s+to|2fa|two[-_\s]?(?:step|factor)|authenticator|passcode|security[-_\s]?code|enter\s+(?:the\s+)?\d[-_\s]?digit|verify\s+your\s+(?:email|phone|account|identity))\b/i;
 
 const CARD_PATTERN =
   /(?:^|[^a-z0-9])(card[_-]?num(?:ber)?|cc[_-]?(?:num|number|exp|csc|cvv|cvc|name)|cvv2?|cvc2?|security[_-]?digits?|expir(?:y|ation)[_-]?date|credit[_-]?card|debit[_-]?card|cardholder)(?:$|[^a-z0-9])/i;
 
 const BANKING_ID_PATTERN =
-  /(?:^|[^a-z0-9])(ssn|social[_-]?security|tin|ein|iban|swift[_-]?code|bic|routing[_-]?num(?:ber)?|account[_-]?num(?:ber)?|sort[_-]?code|bsb|bank[_-]?account|tax[_-]?id|passport[_-]?num(?:ber)?|driver[_-]?licen[cs]e|national[_-]?id)(?:$|[^a-z0-9])/i;
+  /(?:^|[^a-z0-9])(ssn|social[_-\s]?security|tin|ein|iban|swift[_-\s]?code|bic|routing[_-\s]?num(?:ber)?|account[_-\s]?num(?:ber)?|sort[_-\s]?code|bsb|bank[_-\s]?account|tax[_-\s]?id|passport(?:[_-\s]?num(?:ber)?)?|driver[_-\s]?licen[cs]e|national[_-\s]?id(?:entity)?|identity[_-\s]?num(?:ber)?|id[_-\s]?card[_-\s]?num(?:ber)?|cnic(?:[_-\s]?no|[_-\s]?num(?:ber)?)?|b[_-\s]?form(?:[_-\s]?num(?:ber)?)?|nadra|nicop)(?:$|[^a-z0-9])/i;
 
 const SEARCH_NAME_PATTERN = /^(q|query|search|search[_-]?query|keyword|filter)$/i;
 
 const SSN_VALUE_PATTERN = /^\s*\d{3}-\d{2}-\d{4}\s*$/;
+const CNIC_VALUE_PATTERN = /^\s*\d{5}-\d{7}-\d\s*$/;
 const IBAN_VALUE_PATTERN = /^\s*[A-Z]{2}\d{2}[A-Z0-9]{11,30}\s*$/;
 const PRIVATE_KEY_PATTERN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
 const SECRET_TOKEN_PATTERN =
@@ -109,6 +111,10 @@ export function isSensitiveValue(value: string): SensitiveCheckResult {
 
   if (SSN_VALUE_PATTERN.test(trimmed)) {
     return { blocked: true, reason: 'sensitive-value-ssn' };
+  }
+
+  if (CNIC_VALUE_PATTERN.test(trimmed)) {
+    return { blocked: true, reason: 'sensitive-value-national-id' };
   }
 
   const compactUpper = trimmed.replace(/\s+/g, '').toUpperCase();
@@ -320,7 +326,16 @@ export function checkSensitiveField(
     return { blocked: true, reason: 'search-input' };
   }
 
-  const autocomplete = (element.getAttribute('autocomplete') || '').toLowerCase().trim();
+  const autocomplete = (
+    element.getAttribute('autocomplete') ||
+    ((element instanceof HTMLInputElement ||
+      element instanceof HTMLTextAreaElement ||
+      element instanceof HTMLSelectElement)
+      ? element.autocomplete || ''
+      : '')
+  )
+    .toLowerCase()
+    .trim();
   if (autocomplete) {
     const tokens = autocomplete.split(/\s+/);
     for (const token of tokens) {

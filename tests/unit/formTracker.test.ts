@@ -136,24 +136,24 @@ describe('FormTracker', () => {
     textarea.name = 'essay';
     document.body.appendChild(textarea);
 
-    textarea.value = 'word1';
+    textarea.value = 'Drafting my systems architecture essay version one';
     textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     await vi.advanceTimersByTimeAsync(800);
-    textarea.value = 'word1 word2';
+    textarea.value = 'Drafting my systems architecture essay version two';
     textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     await vi.advanceTimersByTimeAsync(800);
-    textarea.value = 'word1 word2 word3';
+    textarea.value = 'Drafting my systems architecture essay version three';
     textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
 
     // Debounce never completes (resets), but max-wait (~2s) should flush.
     await vi.advanceTimersByTimeAsync(500);
     expect(saved.length).toBeGreaterThanOrEqual(1);
-    expect(saved[saved.length - 1]!.value).toContain('word3');
+    expect(saved[saved.length - 1]!.value).toContain('version three');
 
     tracker.destroy();
   });
 
-  it('captures ARIA combobox option selection immediately', async () => {
+  it('rejects ARIA combobox controls under Smart Capture Gate 2', async () => {
     const saved: SaveSnapshotInput[] = [];
     const tracker = new FormTracker({
       config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 1200 },
@@ -188,13 +188,12 @@ describe('FormTracker', () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(saved).toHaveLength(1);
-    expect(saved[0]!.value).toBe('Require Sponsorship');
+    expect(saved).toHaveLength(0);
 
     tracker.destroy();
   });
 
-  it('captures inputs inside Shadow DOM and never captures password fields', async () => {
+  it('captures qualifying long drafts inside Shadow DOM and never captures password fields', async () => {
     const saved: SaveSnapshotInput[] = [];
     const tracker = new FormTracker({
       config: { ...DEFAULT_VAULT_CONFIG, debounceMs: 500 },
@@ -206,19 +205,19 @@ describe('FormTracker', () => {
 
     const host = document.createElement('shadow-form');
     const shadow = host.attachShadow({ mode: 'open' });
-    const shadowInput = document.createElement('input');
-    shadowInput.type = 'text';
-    shadowInput.name = 'applicant_name';
+    const shadowArea = document.createElement('textarea');
+    shadowArea.name = 'cover_letter';
 
     const passwordInput = document.createElement('input');
     passwordInput.type = 'password';
     passwordInput.name = 'account_password';
 
-    shadow.append(shadowInput, passwordInput);
+    shadow.append(shadowArea, passwordInput);
     document.body.appendChild(host);
 
-    shadowInput.value = 'Ada Lovelace';
-    shadowInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    const longAnswer = 'Built resilient offline-first web applications and browser extensions.';
+    shadowArea.value = longAnswer;
+    shadowArea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
 
     passwordInput.value = 'SuperSecret123!';
     passwordInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
@@ -226,7 +225,7 @@ describe('FormTracker', () => {
     await vi.advanceTimersByTimeAsync(500);
 
     expect(saved).toHaveLength(1);
-    expect(saved[0]!.value).toBe('Ada Lovelace');
+    expect(saved[0]!.value).toBe(longAnswer);
     expect(saved[0]!.fingerprint.inShadowDom).toBe(true);
 
     tracker.destroy();
@@ -268,10 +267,10 @@ describe('FormTracker', () => {
     tracker.start();
 
     const textarea = document.createElement('textarea');
-    textarea.name = 'notes';
+    textarea.name = 'cover_letter';
     document.body.appendChild(textarea);
 
-    textarea.value = 'Unsaved note right before reload';
+    textarea.value = 'Unsaved cover letter draft right before reload';
     textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     expect(saved).toHaveLength(0);
 
@@ -279,20 +278,21 @@ describe('FormTracker', () => {
     await Promise.resolve();
     expect(saved).toHaveLength(1);
     expect(saved[0]!.reason).toBe('pagehide');
-    expect(saved[0]!.value).toBe('Unsaved note right before reload');
+    expect(saved[0]!.value).toBe('Unsaved cover letter draft right before reload');
 
     // Now test DOM removal before debounce fires
-    const modalInput = document.createElement('input');
-    modalInput.type = 'text';
-    modalInput.name = 'role_title';
-    document.body.appendChild(modalInput);
-    modalInput.value = 'Staff Infrastructure Engineer';
-    modalInput.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-    modalInput.remove();
+    const modalArea = document.createElement('textarea');
+    modalArea.name = 'why_interested';
+    document.body.appendChild(modalArea);
+    modalArea.value = 'Leading reliability engineering and developer tooling across teams.';
+    modalArea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    modalArea.remove();
 
     await tracker.flushDetached('manual');
     expect(saved).toHaveLength(2);
-    expect(saved[1]!.value).toBe('Staff Infrastructure Engineer');
+    expect(saved[1]!.value).toBe(
+      'Leading reliability engineering and developer tooling across teams.'
+    );
 
     tracker.destroy();
   });

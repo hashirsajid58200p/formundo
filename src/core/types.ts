@@ -94,6 +94,7 @@ export interface DraftSession {
 export interface ExclusionRules {
   blockedDomains: string[];
   pausedDomains: string[];
+  allowedDomains?: string[];
   customFieldPatterns: string[];
   excludeSearchInputs: boolean;
 }

@@ -44,6 +44,7 @@ export const DEFAULT_VAULT_CONFIG: VaultConfig = {
   exclusions: {
     blockedDomains: [],
     pausedDomains: [],
+    allowedDomains: [],
     customFieldPatterns: [],
     excludeSearchInputs: true,
   },
@@ -182,6 +183,10 @@ export function isHostInList(hostname: string, domains: string[]): boolean {
   });
 }
 
+export function isHostAllowedAlways(hostname: string, config: VaultConfig): boolean {
+  return isHostInList(hostname, config.exclusions.allowedDomains ?? []);
+}
+
 export function shouldCaptureHost(hostname: string, config: VaultConfig): boolean {
   if (!config.enabled) return false;
   if (isHostInList(hostname, config.exclusions.blockedDomains)) return false;
@@ -208,11 +213,18 @@ export async function toggleSitePaused(hostname: string): Promise<{ paused: bool
 export async function addBlockedDomain(domain: string): Promise<VaultConfig> {
   const host = normalizeDomain(domain);
   const config = await getVaultConfig();
-  if (!host || config.exclusions.blockedDomains.includes(host)) return config;
+  if (!host) return config;
+  const blockedDomains = config.exclusions.blockedDomains.includes(host)
+    ? config.exclusions.blockedDomains
+    : [...config.exclusions.blockedDomains, host];
+  const allowedDomains = (config.exclusions.allowedDomains ?? []).filter(
+    (d) => normalizeDomain(d) !== host
+  );
   return updateVaultConfig({
     exclusions: {
       ...config.exclusions,
-      blockedDomains: [...config.exclusions.blockedDomains, host],
+      blockedDomains,
+      allowedDomains,
     },
   });
 }
@@ -224,6 +236,37 @@ export async function removeBlockedDomain(domain: string): Promise<VaultConfig> 
     exclusions: {
       ...config.exclusions,
       blockedDomains: config.exclusions.blockedDomains.filter((d) => normalizeDomain(d) !== host),
+    },
+  });
+}
+
+export async function addAllowedDomain(domain: string): Promise<VaultConfig> {
+  const host = normalizeDomain(domain);
+  const config = await getVaultConfig();
+  if (!host) return config;
+  const existing = config.exclusions.allowedDomains ?? [];
+  const allowedDomains = existing.some((d) => normalizeDomain(d) === host)
+    ? existing
+    : [...existing, host];
+  return updateVaultConfig({
+    exclusions: {
+      ...config.exclusions,
+      allowedDomains,
+      blockedDomains: config.exclusions.blockedDomains.filter((d) => normalizeDomain(d) !== host),
+      pausedDomains: config.exclusions.pausedDomains.filter((d) => normalizeDomain(d) !== host),
+    },
+  });
+}
+
+export async function removeAllowedDomain(domain: string): Promise<VaultConfig> {
+  const host = normalizeDomain(domain);
+  const config = await getVaultConfig();
+  return updateVaultConfig({
+    exclusions: {
+      ...config.exclusions,
+      allowedDomains: (config.exclusions.allowedDomains ?? []).filter(
+        (d) => normalizeDomain(d) !== host
+      ),
     },
   });
 }

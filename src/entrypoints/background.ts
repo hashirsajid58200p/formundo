@@ -18,6 +18,7 @@ import type { BackgroundRequest, BackgroundResponse, ContentRequest } from '@/co
 import { isSensitiveUrl, isSensitiveValue } from '@/core/sensitiveGuard';
 import { isValidProfileValue } from '@/core/semanticClassifier';
 import {
+  addAllowedDomain,
   addBlockedDomain,
   applyImportedKeyMetadata,
   disablePassphraseLock,
@@ -27,6 +28,7 @@ import {
   getVaultConfig,
   getVaultLockState,
   lockVault,
+  removeAllowedDomain,
   removeBlockedDomain,
   normalizeDomain,
   shouldCaptureHost,
@@ -304,6 +306,16 @@ async function handleMessage(
             t.blockedDomains[cleanHost] = now;
           });
         }
+        return { ok: true, config };
+      }
+
+      case 'ADD_ALLOWED_DOMAIN': {
+        const config = await addAllowedDomain(request.domain);
+        return { ok: true, config };
+      }
+
+      case 'REMOVE_ALLOWED_DOMAIN': {
+        const config = await removeAllowedDomain(request.domain);
         return { ok: true, config };
       }
 

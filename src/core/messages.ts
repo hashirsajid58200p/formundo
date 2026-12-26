@@ -35,6 +35,8 @@ export type BackgroundRequest =
   | { type: 'TOGGLE_SITE_PAUSE'; hostname: string }
   | { type: 'ADD_BLOCKED_DOMAIN'; domain: string }
   | { type: 'REMOVE_BLOCKED_DOMAIN'; domain: string }
+  | { type: 'ADD_ALLOWED_DOMAIN'; domain: string }
+  | { type: 'REMOVE_ALLOWED_DOMAIN'; domain: string }
   | { type: 'ENABLE_LOCK'; passphrase: string }
   | { type: 'UNLOCK_VAULT'; passphrase: string }
   | { type: 'LOCK_VAULT' }

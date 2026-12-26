@@ -1,6 +1,6 @@
-import { checkSensitiveField, isSensitiveUrl } from '../../src/core/sensitiveGuard';
+import { evaluateCaptureGate } from '../../src/core/captureGate';
 import { classifyElement, isValidProfileValue } from '../../src/core/semanticClassifier';
-import { DEFAULT_VAULT_CONFIG, shouldCaptureHost } from '../../src/core/storage';
+import { DEFAULT_VAULT_CONFIG } from '../../src/core/storage';
 import type { CorpusFieldExpectation, CorpusPage } from './types';
 
 export interface FieldEvalResult {
@@ -111,10 +111,6 @@ function setElementSampleValue(el: Element, sampleValue: string): void {
  * Evaluates a single corpus page against the CURRENT unmodified src/ pipeline.
  */
 export function evaluatePageWithCurrentRules(page: CorpusPage): FieldEvalResult[] {
-  const parsedUrl = new URL(page.url);
-  const hostAllowed =
-    shouldCaptureHost(parsedUrl.hostname, DEFAULT_VAULT_CONFIG) && !isSensitiveUrl(page.url);
-
   document.title = page.title;
   document.body.innerHTML = page.html;
 
@@ -134,14 +130,30 @@ export function evaluatePageWithCurrentRules(page: CorpusPage): FieldEvalResult[
     const el = elementsById.get(field.fieldId)!;
     const trimmed = field.sampleValue.trim();
 
-    // 1. Current draft decision: host allowed + not blocked by sensitiveGuard + non-empty value
-    const guard = checkSensitiveField(el, DEFAULT_VAULT_CONFIG.exclusions, trimmed);
-    const actualDraftSave = hostAllowed && !guard.blocked && trimmed.length > 0;
+    // 1. Unified Gates 1-4 + Long Answer decision for drafts
+    const draftGate = evaluateCaptureGate({
+      element: el,
+      doc: document,
+      url: page.url,
+      value: trimmed,
+      config: DEFAULT_VAULT_CONFIG,
+      intent: 'draft',
+    });
+    const actualDraftSave = draftGate.allowed;
 
-    // 2. Current profile classification & learn decision (matches capture.content.ts buildLearnItem)
+    // 2. Unified Gates 1-4 + current profile classifier decision
+    const profileGate = evaluateCaptureGate({
+      element: el,
+      doc: document,
+      url: page.url,
+      value: trimmed,
+      config: DEFAULT_VAULT_CONFIG,
+      intent: 'profile',
+    });
+
     let actualClassifierKey: string | null = null;
     let actualProfileKey: string | null = null;
-    if (hostAllowed && trimmed.length > 0) {
+    if (profileGate.allowed && trimmed.length > 0) {
       const cls = classifyElement(el, {
         rules: DEFAULT_VAULT_CONFIG.exclusions,
         allowCustom: true,

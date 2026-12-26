@@ -1,3 +1,4 @@
+import { evaluateCaptureGate } from '../core/captureGate';
 import { fingerprintElement, resolveEditableRoot } from '../core/fingerprint';
 import { checkSensitiveField, isAriaCombobox } from '../core/sensitiveGuard';
 import type { FieldFingerprint, SaveSnapshotInput, SnapshotReason, VaultConfig } from '../core/types';
@@ -150,6 +151,8 @@ export class FormTracker {
 
   private readonly stateByElement = new WeakMap<Element, TrackedFieldState>();
   private readonly dirtyElements = new Set<Element>();
+  public readonly enterClearedElements = new WeakSet<Element>();
+  private readonly lastEnterAtByElement = new WeakMap<Element, number>();
   private suppressed = false;
   private started = false;
 
@@ -189,6 +192,7 @@ export class FormTracker {
     this.win.addEventListener('input', this.handleInput, true);
     this.win.addEventListener('change', this.handleChange, true);
     this.win.addEventListener('focusin', this.handleFocusIn, true);
+    this.win.addEventListener('keydown', this.handleKeyDown, true);
     this.win.addEventListener('click', this.handleClick, true);
     this.win.addEventListener('submit', this.handleSubmit, true);
     this.win.addEventListener('beforeunload', this.handleBeforeUnload, true);
@@ -203,6 +207,7 @@ export class FormTracker {
     this.win.removeEventListener('input', this.handleInput, true);
     this.win.removeEventListener('change', this.handleChange, true);
     this.win.removeEventListener('focusin', this.handleFocusIn, true);
+    this.win.removeEventListener('keydown', this.handleKeyDown, true);
     this.win.removeEventListener('click', this.handleClick, true);
     this.win.removeEventListener('submit', this.handleSubmit, true);
     this.win.removeEventListener('beforeunload', this.handleBeforeUnload, true);
@@ -260,6 +265,38 @@ export class FormTracker {
       state.lastKnownHtml = extracted.htmlValue;
     }
   };
+
+  private handleKeyDown = (event: KeyboardEvent): void => {
+    if (!this.config.enabled || this.suppressed) return;
+    if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) {
+      return;
+    }
+    const element = this.resolveTargetFromEvent(event);
+    if (!element) return;
+    const before = extractElementValue(element).value.trim();
+    if (!before) return;
+
+    this.lastEnterAtByElement.set(element, Date.now());
+    const checkCleared = () => {
+      if (!element.isConnected) return;
+      if (extractElementValue(element).value.trim() === '') {
+        this.markEnterCleared(element);
+      }
+    };
+    queueMicrotask(checkCleared);
+    setTimeout(checkCleared, 120);
+  };
+
+  private markEnterCleared(element: Element): void {
+    this.enterClearedElements.add(element);
+    const existing = this.stateByElement.get(element);
+    if (existing) {
+      this.clearTimers(existing);
+      existing.pending = false;
+      existing.lastKnownValue = '';
+    }
+    this.dirtyElements.delete(element);
+  }
 
   private handleInput = (event: Event): void => {
     if (!this.config.enabled || this.suppressed) return;
@@ -369,32 +406,50 @@ export class FormTracker {
 
   private processElementChange(element: Element, immediate: boolean): void {
     const extracted = extractElementValue(element);
-    const check = checkSensitiveField(element, this.config.exclusions, extracted.value);
-    if (check.blocked) {
-      // Cancel any pending save if a field starts containing sensitive data (e.g. typed a card number)
-      const existing = this.stateByElement.get(element);
-      if (existing) {
-        this.clearTimers(existing);
-        existing.pending = false;
-      }
-      this.dirtyElements.delete(element);
-      return;
-    }
-
+    const currentUrl = this.win.location?.href ?? 'https://localhost/';
     const state = this.getOrCreateState(element);
     const prevValue = state.lastKnownValue;
     const prevHtml = state.lastKnownHtml;
     const nextValue = extracted.value;
 
-    // Accidental-Wipe Shield: freeze a pre-wipe snapshot if >35% of a >=80-char draft vanishes suddenly
+    // Gate 2 dynamic chat check: a box that empties right after pressing Enter is a chat composer.
+    const lastEnterAt = this.lastEnterAtByElement.get(element) ?? 0;
+    if (
+      lastEnterAt > 0 &&
+      Date.now() - lastEnterAt <= 300 &&
+      prevValue.trim().length > 0 &&
+      nextValue.trim().length === 0
+    ) {
+      this.markEnterCleared(element);
+      return;
+    }
+
+    const check = checkSensitiveField(element, this.config.exclusions, nextValue);
+    if (check.blocked) {
+      // Cancel any pending save if a field starts containing sensitive data (e.g. typed a card number)
+      this.clearTimers(state);
+      state.pending = false;
+      this.dirtyElements.delete(element);
+      return;
+    }
+
+    // Accidental-Wipe Shield: freeze a pre-wipe snapshot if >35% of a >=80-char qualifying draft vanishes suddenly
     const minChars = this.config.wipeGuardMinChars;
     const dropRatio = this.config.wipeGuardDropRatio;
     if (
       prevValue.length >= minChars &&
       nextValue.length < prevValue.length * (1 - dropRatio)
     ) {
-      const prevCheck = checkSensitiveField(element, this.config.exclusions, prevValue);
-      if (!prevCheck.blocked) {
+      const prevGate = evaluateCaptureGate({
+        element,
+        doc: this.doc,
+        url: currentUrl,
+        value: prevValue,
+        config: this.config,
+        intent: 'draft',
+        enterClearedElements: this.enterClearedElements,
+      });
+      if (prevGate.allowed) {
         const preWipeInput = this.buildSnapshotInput(element, prevValue, prevHtml, 'pre-wipe');
         state.lastSavedValue = prevValue;
         void this.onSave(preWipeInput);
@@ -404,13 +459,22 @@ export class FormTracker {
 
     state.lastKnownValue = nextValue;
     state.lastKnownHtml = extracted.htmlValue;
-    state.lastFullUrl = this.win.location?.href ?? 'https://localhost/';
+    state.lastFullUrl = currentUrl;
     state.lastPageTitle = this.doc.title || '';
     if (nextValue.trim()) {
       state.lastFingerprint = fingerprintElement(element, this.doc, state.lastFullUrl);
     }
 
-    if (!nextValue.trim()) {
+    const gateDecision = evaluateCaptureGate({
+      element,
+      doc: this.doc,
+      url: currentUrl,
+      value: nextValue,
+      config: this.config,
+      intent: 'draft',
+      enterClearedElements: this.enterClearedElements,
+    });
+    if (!gateDecision.allowed) {
       this.clearTimers(state);
       state.pending = false;
       this.dirtyElements.delete(element);
@@ -485,10 +549,17 @@ export class FormTracker {
     }
 
     const extracted = extractElementValue(element);
-    if (!extracted.value.trim()) return;
-
-    const check = checkSensitiveField(element, this.config.exclusions, extracted.value);
-    if (check.blocked) return;
+    const currentUrl = this.win.location?.href ?? 'https://localhost/';
+    const gateDecision = evaluateCaptureGate({
+      element,
+      doc: this.doc,
+      url: currentUrl,
+      value: extracted.value,
+      config: this.config,
+      intent: 'draft',
+      enterClearedElements: this.enterClearedElements,
+    });
+    if (!gateDecision.allowed) return;
 
     if ((reason === 'autosave' || reason === 'manual') && state.lastSavedValue === extracted.value) {
       return;
