@@ -138,13 +138,16 @@ export async function recordCloudTombstone(
 }
 
 export async function clearCloudDomainTombstone(
-  kind: 'blockedDomains' | 'pausedDomains',
+  kind: 'blockedDomains' | 'pausedDomains' | 'allowedDomains',
   domain: string
 ): Promise<void> {
   const clean = normalizeDomain(domain);
   if (!clean) return;
   await recordCloudTombstone((t) => {
-    delete t[kind][clean];
+    const map = t[kind];
+    if (map) {
+      delete map[clean];
+    }
   });
 }
 
@@ -548,13 +551,19 @@ export async function regenerateCloudRecoveryKey(
     ? mergeCloudVaults(localPlain, await decryptCloudVault(remoteEnvelope, syncKey))
     : localPlain;
 
+  const accountKeyMeta =
+    state.keyMode === 'account' && state.accountKeyB64
+      ? { keyMode: 'account' as const, accountKeyB64: state.accountKeyB64 }
+      : undefined;
+
   const freshEnvelope = await encryptCloudVault(
     merged,
     syncKey,
     state.salt,
     state.deviceId,
     state.iterations ?? PBKDF2_ITERATIONS,
-    recoveryWrappedKey
+    recoveryWrappedKey,
+    accountKeyMeta
   );
   await adapter.upload(freshEnvelope);
 

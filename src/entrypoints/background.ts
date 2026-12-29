@@ -106,6 +106,8 @@ const CLOUD_MUTATING_TYPES = new Set<BackgroundRequest['type']>([
   'TOGGLE_SITE_PAUSE',
   'ADD_BLOCKED_DOMAIN',
   'REMOVE_BLOCKED_DOMAIN',
+  'ADD_ALLOWED_DOMAIN',
+  'REMOVE_ALLOWED_DOMAIN',
   'SAVE_PROFILE_FIELD',
   'DELETE_PROFILE_FIELD',
   'CLEAR_PROFILE',
@@ -117,6 +119,25 @@ const CLOUD_MUTATING_TYPES = new Set<BackgroundRequest['type']>([
   'SET_ACTIVE_PROFILE',
   'ACCEPT_PENDING_REVIEW',
 ]);
+
+function safeHostname(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname;
+  } catch {
+    return '';
+  }
+}
+
+async function refreshActiveTabBadge(): Promise<void> {
+  try {
+    const [activeTab] = await browser.tabs.query({ active: true, currentWindow: true });
+    if (typeof activeTab?.id === 'number') {
+      await updateBadgeForTab(activeTab.id, activeTab.url);
+    }
+  } catch {
+    // Ignore when no active window or non-injectable tab
+  }
+}
 
 async function scheduleCloudAutoSync(): Promise<void> {
   try {
@@ -183,8 +204,8 @@ async function handleMessage(
     switch (request.type) {
       case 'SAVE_SNAPSHOT': {
         const config = await getVaultConfig();
-        const hostname = new URL(request.payload.fullUrl).hostname;
-        if (!shouldCaptureHost(hostname, config) || isSensitiveUrl(request.payload.fullUrl)) {
+        const hostname = safeHostname(request.payload.fullUrl);
+        if (!hostname || !shouldCaptureHost(hostname, config) || isSensitiveUrl(request.payload.fullUrl)) {
           return { ok: true, saved: false, countForUrl: 0 };
         }
 
@@ -270,6 +291,7 @@ async function handleMessage(
             t.snapshots[`${target.canonicalUrl}::${target.fieldKey}::${target.contentHash}`] = now;
           });
         }
+        await refreshActiveTabBadge();
         return { ok: true };
       }
 
@@ -278,6 +300,7 @@ async function handleMessage(
         await recordCloudTombstone((t, now) => {
           t.urls[request.canonicalUrl] = now;
         });
+        await refreshActiveTabBadge();
         return { ok: true, deleted };
       }
 
@@ -286,6 +309,7 @@ async function handleMessage(
         await recordCloudTombstone((t, now) => {
           t.clearedSnapshotsAt = now;
         });
+        await refreshActiveTabBadge();
         return { ok: true };
       }
 
@@ -345,11 +369,19 @@ async function handleMessage(
 
       case 'ADD_ALLOWED_DOMAIN': {
         const config = await addAllowedDomain(request.domain);
+        await clearCloudDomainTombstone('allowedDomains', request.domain);
         return { ok: true, config };
       }
 
       case 'REMOVE_ALLOWED_DOMAIN': {
         const config = await removeAllowedDomain(request.domain);
+        const cleanHost = normalizeDomain(request.domain);
+        if (cleanHost) {
+          await recordCloudTombstone((t, now) => {
+            if (!t.allowedDomains) t.allowedDomains = {};
+            t.allowedDomains[cleanHost] = now;
+          });
+        }
         return { ok: true, config };
       }
 
@@ -489,8 +521,8 @@ async function handleMessage(
         if (!config.enabled || !config.autoLearnProfile) {
           return { ok: true, learned: 0 };
         }
-        const hostname = new URL(request.fullUrl).hostname;
-        if (!shouldCaptureHost(hostname, config) || isSensitiveUrl(request.fullUrl)) {
+        const hostname = safeHostname(request.fullUrl);
+        if (!hostname || !shouldCaptureHost(hostname, config) || isSensitiveUrl(request.fullUrl)) {
           return { ok: true, learned: 0 };
         }
 
@@ -609,6 +641,7 @@ async function handleMessage(
           t.clearedAllAt = now;
           t.clearedSnapshotsAt = now;
         });
+        await refreshActiveTabBadge();
         return { ok: true };
       }
 
@@ -632,8 +665,8 @@ async function handleMessage(
         if (!config.enabled || !config.autoLearnProfile || !hasDataConsent(config)) {
           return { ok: true, queued: 0 };
         }
-        const hostname = new URL(request.fullUrl).hostname;
-        if (!shouldCaptureHost(hostname, config) || isSensitiveUrl(request.fullUrl)) {
+        const hostname = safeHostname(request.fullUrl);
+        if (!hostname || !shouldCaptureHost(hostname, config) || isSensitiveUrl(request.fullUrl)) {
           return { ok: true, queued: 0 };
         }
         const key = await getActiveVaultKey();
@@ -687,11 +720,13 @@ async function handleMessage(
           key,
           request.profileId
         );
+        await refreshActiveTabBadge();
         return { ok: true, accepted };
       }
 
       case 'DISMISS_PENDING_REVIEW': {
         const dismissed = await vaultDb.dismissPendingReviews(request.ids);
+        await refreshActiveTabBadge();
         return { ok: true, dismissed };
       }
 

@@ -43,6 +43,7 @@ import {
   DiscordIcon,
   DownloadIcon,
   GitHubIcon,
+  GlobeIcon,
   HistoryIcon,
   LockIcon,
   PlusIcon,
@@ -436,7 +437,7 @@ export function OptionsApp(): React.ReactElement {
       const exp = config
         ? formatExpiryCountdown(computeDraftExpiresAt(s.lastUpdatedAt, s.origin, config))
         : '';
-      lines.push(`- ${s.canonicalUrl} (${s.fieldCount} fields, ${s.snapshotCount} versions${exp ? ` · ${exp}` : ''})`);
+      lines.push(`- ${s.canonicalUrl} (${s.fieldCount} fields, ${s.snapshotCount} versions${exp ? `, ${exp}` : ''})`);
     }
     lines.push(
       '',
@@ -1055,7 +1056,9 @@ export function OptionsApp(): React.ReactElement {
       <header className="dv-topbar">
         <div className="dv-brand">
           <BrandMark size={26} />
-          <h1>FormUndo</h1>
+          <h1>
+            Form<span className="dv-brand-accent">Undo</span>
+          </h1>
         </div>
         <div role="status" aria-live="polite">
           {notice ? <span className="dv-badge dv-badge-brand">{notice}</span> : null}
@@ -1143,20 +1146,30 @@ export function OptionsApp(): React.ReactElement {
               target="_blank"
               rel="noopener noreferrer"
               className="dv-tip-banner-link"
-              aria-label="Tip me — Support on Patreon"
+              aria-label="Buy me time — Support me on Patreon"
             >
               <img
                 src="/icons/tip-patreon-banner.png"
-                alt="Tip me — Support on Patreon"
-                width={920}
-                height={200}
+                alt="Buy me time — Support me on Patreon"
+                width={1380}
+                height={300}
                 className="dv-tip-banner-img"
               />
             </a>
 
             <div className="dv-follow-row">
-              <span className="dv-follow-label">Follow for more</span>
+              <span className="dv-follow-label">Follow Me</span>
               <div className="dv-follow-links">
+                <a
+                  href={SUPPORT_LINKS.website}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="dv-social-link dv-social-website"
+                  aria-label="Visit FormUndo website"
+                  title="formundo.xyz"
+                >
+                  <GlobeIcon size={13} />
+                </a>
                 <a
                   href={SUPPORT_LINKS.x}
                   target="_blank"
@@ -1393,7 +1406,7 @@ export function OptionsApp(): React.ReactElement {
                                       {group.matchedSnapshots.length}{' '}
                                       {group.matchedSnapshots.length === 1 ? 'match' : 'matches'}
                                     </span>{' '}
-                                    <span className="dv-muted-note">· {snap.canonicalUrl}</span>
+                                    <span className="dv-muted-note">({snap.canonicalUrl})</span>
                                   </div>
                                   <div
                                     style={{
@@ -1482,7 +1495,7 @@ export function OptionsApp(): React.ReactElement {
                                               {new Date(ver.createdAt).toLocaleString()}
                                             </span>
                                             <span className="dv-muted-note dv-num">
-                                              · {ver.wordCount}w · {ver.charCount}c
+                                              {ver.wordCount}w, {ver.charCount}c
                                             </span>
                                             {ver.reason === 'pre-wipe' ? (
                                               <span className="dv-badge dv-badge-warn">
@@ -1579,7 +1592,7 @@ export function OptionsApp(): React.ReactElement {
                                             {session.fieldCount}{' '}
                                             {session.fieldCount === 1 ? 'field' : 'fields'}
                                             {session.snapshotCount > session.fieldCount
-                                              ? ` · ${session.snapshotCount} versions`
+                                              ? `, ${session.snapshotCount} versions`
                                               : ''}
                                           </span>
                                           {session.hasPreWipe ? (
@@ -1641,7 +1654,7 @@ export function OptionsApp(): React.ReactElement {
                                         pageForm.origin,
                                         config.siteRetentionDays
                                       );
-                                      return `${formatExpiryCountdown(expiresAt)} (${new Date(expiresAt).toLocaleDateString()}${isOverride ? ' · site rule' : ''})`;
+                                      return `${formatExpiryCountdown(expiresAt)} (${new Date(expiresAt).toLocaleDateString()}${isOverride ? ', site rule' : ''})`;
                                     })()}
                                   </div>
                                 ) : null}
@@ -1662,7 +1675,7 @@ export function OptionsApp(): React.ReactElement {
                                   field.payload.label ||
                                   field.payload.name ||
                                   field.payload.placeholder ||
-                                  `${field.kind} #${field.fingerprintMeta.fieldIndex + 1}`;
+                                  `${field.kind || 'field'} #${Number.isFinite(field.fingerprintMeta?.fieldIndex) ? field.fingerprintMeta.fieldIndex + 1 : 1}`;
                                 const active = field.fieldKey === selectedFieldKey;
                                 return (
                                   <button
@@ -2534,7 +2547,7 @@ export function OptionsApp(): React.ReactElement {
                     <span className="dv-badge dv-badge-success">Zero FormUndo servers</span>
                   </div>
                   <p className="dv-panel-sub">
-                    Zero FormUndo servers · Zero analytics · Zero telemetry. FormUndo never sends
+                    Zero FormUndo servers, zero analytics, and zero telemetry. FormUndo never sends
                     your form data to any developer server.
                   </p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
@@ -2551,7 +2564,7 @@ export function OptionsApp(): React.ReactElement {
                       <strong>Google Drive backup:</strong>{' '}
                       {cloudStatus?.ready
                         ? `${cloudStatus.accountLabel} (locked with your sync passphrase)`
-                        : 'Off · This device only'}
+                        : 'Off (this device only)'}
                     </div>
                     <div>
                       <strong>Never saved:</strong> Passwords, one-time codes (OTP / 2FA), payment
@@ -2610,7 +2623,7 @@ export function OptionsApp(): React.ReactElement {
                                     style={{ fontSize: 12.5, wordBreak: 'break-word' }}
                                   >
                                     <span style={{ fontWeight: 600 }}>{f.label}:</span>{' '}
-                                    {f.values.map((v) => v.value).join(' · ')}
+                                    {f.values.map((v) => v.value).join(', ')}
                                   </div>
                                 ))}
                               </div>
@@ -2634,9 +2647,9 @@ export function OptionsApp(): React.ReactElement {
                     </button>
                   </div>
                   <p className="dv-panel-sub">
-                    {sessions.length} {sessions.length === 1 ? 'page' : 'pages'} ·{' '}
-                    {stats.totalSnapshots} saved copies · {formatBytes(stats.estimatedBytes)} ·
-                    Kept for {config?.retentionDays ?? 3}{' '}
+                    {sessions.length} {sessions.length === 1 ? 'page' : 'pages'},{' '}
+                    {stats.totalSnapshots} saved copies ({formatBytes(stats.estimatedBytes)}), kept
+                    for {config?.retentionDays ?? 3}{' '}
                     {(config?.retentionDays ?? 3) === 1 ? 'day' : 'days'}
                   </p>
                   {sessions.length === 0 ? (
@@ -2667,7 +2680,7 @@ export function OptionsApp(): React.ReactElement {
                             {s.canonicalUrl}
                           </span>
                           <span className="dv-muted-note dv-num">
-                            {s.fieldCount}f ·{' '}
+                            {s.fieldCount} {s.fieldCount === 1 ? 'field' : 'fields'},{' '}
                             {config
                               ? formatExpiryCountdown(
                                   computeDraftExpiresAt(s.lastUpdatedAt, s.origin, config)
@@ -3141,7 +3154,7 @@ export function OptionsApp(): React.ReactElement {
                         Object.entries(config.siteRetentionDays ?? {}).map(([domain, days]) => (
                           <span key={domain} className="dv-domain-chip">
                             <span>
-                              {domain} · {days} {days === 1 ? 'day' : 'days'}
+                              {domain} ({days} {days === 1 ? 'day' : 'days'})
                             </span>
                             <button
                               type="button"

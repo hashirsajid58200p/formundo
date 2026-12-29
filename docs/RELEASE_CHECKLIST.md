@@ -11,7 +11,7 @@
 - [ ] `npm test` passes (100% unit tests + `< 2%` wrong on 100-field benchmark)
 - [ ] `npm run test:e2e:core` passes (100%)
 - [ ] `npm run test:e2e:audit` passes (100%, including `A8`)
-- [ ] `cd website && npm run check && npm run build` passes and `https://formundo.app` is live (`/`, `/privacy`, `/permissions`, `/support`, `/download`)
+- [ ] `in the separate private `formundo-website` repo: `npm run check && npm run build && npm run audit:seo`` passes and `https://formundo.xyz` is live (`/`, `/privacy`, `/permissions`, `/support`, `/download`)
 - [ ] Google OAuth Branding Verification submitted (`docs/store/GOOGLE_OAUTH_BRANDING_CHECKLIST.md`)
 - [ ] Real uninstall/reinstall Google Drive restore tested with a real Google account on Chrome, Edge, and Firefox
 - [ ] 5 new users successfully save, restore, and fill without help

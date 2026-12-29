@@ -11,20 +11,20 @@ Because `drive.appdata` is **non-sensitive** and **non-restricted**, FormUndo do
 ## Pre-Submission Checklist (Owner Action in Google Cloud Console)
 
 1. **Verified Domain Ownership (Google Search Console):**
-   - [ ] Point `https://formundo.app` to the deployed static site (`website/dist/`).
-   - [ ] Verify ownership of `formundo.app` in [Google Search Console](https://search.google.com/search-console) using the same Google account that owns the Google Cloud project.
+   - [ ] Point `https://formundo.xyz` to the deployed static site (from the separate private `formundo-website` repo `dist/`).
+   - [ ] Verify ownership of `formundo.xyz` in [Google Search Console](https://search.google.com/search-console) using the same Google account that owns the Google Cloud project.
 2. **Public Pages Live & Accessible Without Login:**
-   - [ ] Homepage: `https://formundo.app/` (clearly explains what FormUndo does and links to Privacy Policy)
-   - [ ] Privacy Policy: `https://formundo.app/privacy` (explains `drive.appdata` usage, E2EE, zero FormUndo servers, and how to delete app data)
-   - [ ] Permissions: `https://formundo.app/permissions`
-   - [ ] Support: `https://formundo.app/support`
+   - [ ] Homepage: `https://formundo.xyz/` (clearly explains what FormUndo does and links to Privacy Policy)
+   - [ ] Privacy Policy: `https://formundo.xyz/privacy` (explains `drive.appdata` usage, E2EE, zero FormUndo servers, and how to delete app data)
+   - [ ] Permissions: `https://formundo.xyz/permissions`
+   - [ ] Support: `https://formundo.xyz/support`
 3. **OAuth Consent Screen / Branding Fields (Google Cloud Console → Google Auth Platform → Branding):**
    - [ ] App name: `FormUndo`
-   - [ ] App logo: upload `website/public/images/icon-128.png` (128×128 PNG, clean transparent background)
+   - [ ] App logo: upload `public/icons/icon-128.png` (128×128 PNG, clean transparent background)
    - [ ] User support email: your monitored support email
-   - [ ] Authorized domains: `formundo.app`
-   - [ ] Application home page: `https://formundo.app/`
-   - [ ] Application privacy policy link: `https://formundo.app/privacy`
+   - [ ] Authorized domains: `formundo.xyz`
+   - [ ] Application home page: `https://formundo.xyz/`
+   - [ ] Application privacy policy link: `https://formundo.xyz/privacy`
    - [ ] Developer contact email: your email
 4. **Data Access / Scopes:**
    - [ ] Confirm ONLY `https://www.googleapis.com/auth/drive.appdata` is listed (remove any unused profile/email/drive scopes).

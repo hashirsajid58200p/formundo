@@ -508,4 +508,39 @@ describe('Phase 6: Recovery key and deletion-safe two-device merge', () => {
     expect(mergedAfterReadd.profileEntries).toHaveLength(1);
     expect(mergedAfterReadd.profileEntries[0]?.fieldKey).toBe('email');
   });
+
+  it('preserves allowedDomains across cloud sync merges and honors allowedDomains deletion tombstones', () => {
+    const local = makeSampleVault({
+      exportedAt: 5_000,
+      config: {
+        ...makeSampleVault().config,
+        exclusions: {
+          ...makeSampleVault().config.exclusions,
+          allowedDomains: ['jobs.company.com', 'portal.example.org'],
+        },
+      },
+    });
+    const remote = makeSampleVault({
+      exportedAt: 6_000,
+      config: {
+        ...makeSampleVault().config,
+        exclusions: {
+          ...makeSampleVault().config.exclusions,
+          allowedDomains: ['careers.acme.io', 'portal.example.org'],
+        },
+      },
+      deletions: {
+        profiles: {},
+        profileEntries: {},
+        snapshots: {},
+        urls: {},
+        blockedDomains: {},
+        pausedDomains: {},
+        allowedDomains: { 'portal.example.org': 5_800 },
+      },
+    });
+
+    const merged = mergeCloudVaults(local, remote);
+    expect(merged.config.exclusions.allowedDomains).toEqual(['jobs.company.com', 'careers.acme.io']);
+  });
 });

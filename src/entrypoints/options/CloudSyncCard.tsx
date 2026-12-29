@@ -362,16 +362,16 @@ export function CloudSyncCard({
             {status.pendingRemote ? 'Backup found' : 'Finish setup'}
           </span>
         ) : (
-          <span className="dv-badge">Off · This device only</span>
+          <span className="dv-badge">This device only</span>
         )}
       </div>
 
       <div className="dv-muted-note" data-testid="dv-cloud-storage-explainer" style={{ marginBottom: 12, lineHeight: 1.55 }}>
         <p style={{ margin: 0 }}>
-          1-click backup directly to <strong>your own Google Drive</strong> (private{' '}
-          <span className="dv-mono">drive.appdata</span> folder — FormUndo has no servers and cannot
-          see your other files). Uninstalling does <strong>not</strong> delete your backup — just
-          click Connect again to get everything back.
+          1-click backup directly to <strong>your own Google Drive</strong> in a private app folder
+          (<span className="dv-mono">drive.appdata</span>). FormUndo has no servers and cannot see
+          any of your other Drive files. Uninstalling does <strong>not</strong> delete your backup —
+          sign in again to bring everything back.
         </p>
       </div>
 
@@ -601,7 +601,7 @@ export function CloudSyncCard({
             <div className="dv-cloud-found-banner" data-testid="dv-cloud-remote-found">
               <strong>Existing encrypted backup found</strong>
               <span>
-                {status.accountLabel} · updated {formatRelativeTime(status.pendingRemote.updatedAt)}.
+                {status.accountLabel}, updated {formatRelativeTime(status.pendingRemote.updatedAt)}.
                 Enter your Sync Passphrase
                 {status.pendingRemote.hasRecoveryKey ? ' or Recovery Key (FU-…)' : ''} to restore
                 your profiles and drafts automatically.
@@ -682,7 +682,7 @@ export function CloudSyncCard({
                 {status.needsReconnect
                   ? 'Session expired — reconnect your account to resume syncing.'
                   : status.lastSyncedAt
-                    ? `Last synced ${formatRelativeTime(status.lastSyncedAt)} · Locked & private`
+                    ? `Last synced ${formatRelativeTime(status.lastSyncedAt)} (locked & private)`
                     : 'Ready to sync'}
               </span>
             </div>

@@ -75,6 +75,8 @@ export interface CloudTombstones {
   blockedDomains: Record<string, number>;
   /** key: normalized domain -> deletedAt ms */
   pausedDomains: Record<string, number>;
+  /** key: normalized domain -> deletedAt ms */
+  allowedDomains?: Record<string, number>;
   /** Last full draft wipe timestamp (suppresses older snapshots). */
   clearedSnapshotsAt?: number;
   /** Last deleteEverything timestamp (suppresses older snapshots and profile entries). */

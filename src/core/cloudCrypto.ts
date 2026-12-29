@@ -33,6 +33,7 @@ export function emptyTombstones(): CloudTombstones {
     urls: {},
     blockedDomains: {},
     pausedDomains: {},
+    allowedDomains: {},
   };
 }
 
@@ -69,6 +70,7 @@ export function mergeTombstones(
     urls: mergeTimestampMap(a?.urls, b?.urls, cutoff),
     blockedDomains: mergeTimestampMap(a?.blockedDomains, b?.blockedDomains, cutoff),
     pausedDomains: mergeTimestampMap(a?.pausedDomains, b?.pausedDomains, cutoff),
+    allowedDomains: mergeTimestampMap(a?.allowedDomains, b?.allowedDomains, cutoff),
     ...(clearedSnapshotsAt ? { clearedSnapshotsAt } : {}),
     ...(clearedAllAt ? { clearedAllAt } : {}),
   };
@@ -638,6 +640,11 @@ export function mergeCloudVaults(
           local.config.exclusions.pausedDomains,
           remote.config.exclusions.pausedDomains,
           activeDeletions.pausedDomains
+        ),
+        allowedDomains: mergeUniqueStrings(
+          local.config.exclusions.allowedDomains ?? [],
+          remote.config.exclusions.allowedDomains ?? [],
+          activeDeletions.allowedDomains
         ),
         customFieldPatterns: mergeUniqueStrings(
           local.config.exclusions.customFieldPatterns,

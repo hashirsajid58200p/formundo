@@ -48,6 +48,6 @@
 ---
 
 ## 3. What Was Not Tested / Owner Action Required
-- **Live domain deployment & Google Search Console verification** (`https://formundo.app`) — held per owner instruction ("don't publish anything just make it ready").
+- **Live domain deployment & Google Search Console verification** (`https://formundo.xyz`) — held per owner instruction ("don't publish anything just make it ready").
 - **Google OAuth Consent Screen & Branding Verification submission** — requires owner's Google Cloud Console account once domain is live.
 - **Phase 10 release packaging & store submission** — held until owner finishes fixing the issues they found and approves publishing.

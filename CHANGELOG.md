@@ -21,7 +21,12 @@ All notable changes to **FormUndo** are documented here.
 - **Polluted-vault upgrade cleanup (`vaultCleanup.ts`):** Automatically purges legacy drafts from excluded surfaces and code-like values on upgrade, prompts users to review legacy custom/name entries, and writes cloud tombstones so deleted junk never returns via sync.
 - **"Why was this saved?" & "Wrong field":** Every saved draft, pending item, and profile card explains why it was saved and offers a one-click **Wrong field** action to delete and block that field.
 - **Agreement before collection:** Fresh installs remain paused with zero collection until the user reviews the in-extension **Before we start — how FormUndo handles your data** card and clicks **I agree — enable FormUndo**.
-- **Privacy Policy & Limited Use:** Updated `PRIVACY.md` and `website/src/pages/privacy.astro` with the Google API Services User Data Policy (Limited Use) disclosure and Free vs Pro architecture (`entitlements.ts`).
+- **Privacy Policy & Limited Use:** Updated `PRIVACY.md` and `https://formundo.xyz/privacy` with the Google API Services User Data Policy (Limited Use) disclosure and Free vs Pro architecture (`entitlements.ts`).
+
+### Cloud Sync Hardening, Stability & UI Polish
+- **Synced "Always help on this site" rules:** Added `allowedDomains` merge and deletion tombstone tracking in `cloudCrypto.ts`, `cloudSyncManager.ts`, and `background.ts`, so per-site allowlist rules sync reliably across devices.
+- **URL & badge resilience:** Added `safeHostname()` URL validation in the background service worker and immediate active-tab badge refreshes whenever drafts or pending items are deleted, cleared, accepted, or dismissed.
+- **Filled icon system & cleaner UI:** Replaced outline icons with crisp filled SVGs, added a two-tone `FormUndo` wordmark, streamlined popup and options footers (`Report Issue`, `Follow Me`, and direct `formundo.xyz` link), updated the support banner to **Buy me time — Support me on Patreon**, and removed internal divider clutter.
 
 ## [1.0.0] — 2026-12-25
 

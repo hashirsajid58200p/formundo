@@ -9,28 +9,28 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hashirsajid58200p/formundo"><img src="https://img.shields.io/badge/repo-formundo-F95C4B?style=flat-square" alt="formundo repository" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-000000?style=flat-square" alt="License MIT" /></a>
-  <img src="https://img.shields.io/badge/version-1.0.0-F95C4B?style=flat-square" alt="Version 1.0.0" />
+  <a href="https://formundo.xyz"><img src="https://img.shields.io/badge/Website-formundo.xyz-F95C4B?style=flat-square" alt="Website formundo.xyz" /></a>
+  <img src="https://img.shields.io/badge/version-v1.1.0-F95C4B?style=flat-square" alt="Version v1.1.0" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-000000?style=flat-square" alt="License MIT" /></a>
   <img src="https://img.shields.io/badge/Manifest-V3%20(Chrome%20%26%20Firefox)-000000?style=flat-square" alt="Manifest V3" />
-  <img src="https://img.shields.io/badge/Sync-Optional%20Personal%20E2EE-000000?style=flat-square" alt="Optional Personal E2EE Cloud Sync" />
   <a href="./PRIVACY.md"><img src="https://img.shields.io/badge/Privacy-Zero%20Data%20Collected-F95C4B?style=flat-square" alt="Privacy Policy" /></a>
 </p>
 
 <p align="center">
-  <a href="https://www.patreon.com/c/HashirSajid"><img src="https://img.shields.io/badge/Tip%20me-Patreon-FF424D?style=flat-square&logo=patreon&logoColor=white" alt="Support on Patreon" /></a>
-  <a href="https://x.com/hs58200p"><img src="https://img.shields.io/badge/Follow-@hs58200p-000000?style=flat-square&logo=x&logoColor=white" alt="Follow on X" /></a>
-  <a href="https://discord.com/users/1348037205976940547"><img src="https://img.shields.io/badge/Discord-Connect-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
+  <a href="https://formundo.xyz"><img src="https://img.shields.io/badge/Website-formundo.xyz-F95C4B?style=for-the-badge&logo=google-chrome&logoColor=white" alt="Visit formundo.xyz" /></a>
+  <a href="https://www.patreon.com/c/HashirSajid"><img src="https://img.shields.io/badge/Buy%20Me%20Time-Patreon-FF424D?style=for-the-badge&logo=patreon&logoColor=white" alt="Buy me time on Patreon" /></a>
+  <a href="https://x.com/hs58200p"><img src="https://img.shields.io/badge/Follow%20on%20X-%40hs58200p-000000?style=for-the-badge&logo=x&logoColor=white" alt="Follow on X" /></a>
+  <a href="https://discord.com/users/1348037205976940547"><img src="https://img.shields.io/badge/Discord-Connect-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" /></a>
 </p>
 
 ---
 
 ## Screenshots
 
-| Post-Reload Recovery Prompt | Encrypted Drafts Explorer |
+| Quick Control Popup | Encrypted Drafts Explorer |
 | :---: | :---: |
-| <img src="./docs/screenshots/inpage-recovery.png" alt="FormUndo in-page Saved form found recovery prompt restoring lost fields while skipping passwords and cards" /> | <img src="./docs/screenshots/options-drafts.png" alt="FormUndo domain-grouped Drafts explorer with version timeline and 1-click copy" /> |
-| *1-click `Restore all` after crash or reload — passwords, cards, and 2FA codes are never captured.* | *Domain-grouped encrypted draft history with word diffing and instant copy.* |
+| <img src="./docs/screenshots/popup-overview.png" width="320" alt="FormUndo v1.1 toolbar popup with saved sites, quick restore, Buy me time support card, and Report Issue" /> | <img src="./docs/screenshots/options-drafts.png" alt="FormUndo domain-grouped Drafts explorer with Pre-Wipe Shield badges and 1-click copy" /> |
+| *Saved sites, quick restore, per-site controls, and Report Issue.* | *Domain-grouped encrypted draft history with Pre-Wipe badges and instant copy.* |
 
 | Multi-Person Profile &amp; Autofill | Security, Passphrase Lock &amp; Encrypted Backup |
 | :---: | :---: |

@@ -679,7 +679,7 @@ export function TimeMachineOverlay({
                     ) : null}
                   </div>
                   <div className="dv-meta">
-                    {currentSnap.wordCount}w · {currentSnap.charCount}c
+                    {currentSnap.wordCount}w, {currentSnap.charCount}c
                   </div>
                 </div>
 
@@ -1207,8 +1207,8 @@ export function ContentOverlayHost({
           </div>
           <div className="dv-meta">
             {reviewItems.length}{' '}
-            {reviewItems.length === 1 ? 'suggestion' : 'suggestions'} ready for review · waits in
-            toolbar if closed.
+            {reviewItems.length === 1 ? 'suggestion' : 'suggestions'} ready for review (waits in
+            toolbar if closed).
           </div>
           <div className="dv-review-list">
             {reviewItems.map((item) => {
@@ -1317,7 +1317,7 @@ export function ContentOverlayHost({
               <VaultLogoIcon size={15} />
               <span>Saved draft</span>
               <span className="dv-inline-bar-meta">
-                · {promptBanner.count} {promptBanner.count === 1 ? 'field' : 'fields'}
+                ({promptBanner.count} {promptBanner.count === 1 ? 'field' : 'fields'})
               </span>
             </span>
             <button
@@ -1378,7 +1378,7 @@ export function ContentOverlayHost({
               <VaultLogoIcon size={15} />
               <span>Autofill ready</span>
               <span className="dv-inline-bar-meta">
-                · {promptBanner.count} {promptBanner.count === 1 ? 'field' : 'fields'} matched
+                ({promptBanner.count} {promptBanner.count === 1 ? 'field' : 'fields'} matched)
               </span>
             </span>
             <button
@@ -1455,7 +1455,7 @@ export function ContentOverlayHost({
           <VaultLogoIcon size={18} />
           <span className={`dv-pill-dot ${hasPreWipe ? 'amber' : ''}`} />
           <span>
-            FormUndo · {countForUrl} {countForUrl === 1 ? 'snapshot' : 'snapshots'}
+            FormUndo ({countForUrl} {countForUrl === 1 ? 'snapshot' : 'snapshots'})
           </span>
         </button>
       ) : null}

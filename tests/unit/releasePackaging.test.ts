@@ -40,11 +40,8 @@ describe('Phase H: Release & Beta Packaging Integrity', () => {
 
   it('includes matching Limited Use privacy policy, beta playbook, and wrong-save issue template', () => {
     const privacyMd = fs.readFileSync(path.join(ROOT, 'PRIVACY.md'), 'utf-8');
-    const privacyAstro = fs.readFileSync(path.join(ROOT, 'website/src/pages/privacy.astro'), 'utf-8');
     expect(privacyMd).toContain('Google API Services User Data Policy');
     expect(privacyMd).toContain('Limited Use');
-    expect(privacyAstro).toContain('Google API Services User Data Policy');
-    expect(privacyAstro).toContain('Limited Use');
 
     const playbookPath = path.join(ROOT, 'docs/BETA_PLAYBOOK_PHASE_H.md');
     expect(fs.existsSync(playbookPath)).toBe(true);

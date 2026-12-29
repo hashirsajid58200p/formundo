@@ -34,7 +34,9 @@ import {
   CloseIcon,
   CopyIcon,
   DiscordIcon,
+  FlagIcon,
   GitHubIcon,
+  GlobeIcon,
   HistoryIcon,
   LockIcon,
   RestoreIcon,
@@ -543,7 +545,9 @@ export function PopupApp(): React.ReactElement {
       <header className="popup-header">
         <div className="popup-brand">
           <BrandMark size={22} />
-          <h1>FormUndo</h1>
+          <h1>
+            Form<span className="popup-brand-accent">Undo</span>
+          </h1>
         </div>
         <div className="popup-actions">
           {lockState.mode === 'passphrase' && !lockState.locked ? (
@@ -847,7 +851,7 @@ export function PopupApp(): React.ReactElement {
                   field.payload.label ||
                   field.payload.name ||
                   field.payload.placeholder ||
-                  `${field.kind} #${field.fingerprintMeta.fieldIndex + 1}`;
+                  `${field.kind || 'field'} #${Number.isFinite(field.fingerprintMeta?.fieldIndex) ? field.fingerprintMeta.fieldIndex + 1 : 1}`;
                 const preview = field.payload.value.slice(0, 60);
                 return (
                   <div key={field.fieldKey} className="popup-field-row">
@@ -965,7 +969,7 @@ export function PopupApp(): React.ReactElement {
                           {formatSessionLabel(session.canonicalUrl, session.pageTitle)}
                         </span>
                         <span className="popup-site-meta">
-                          {session.fieldCount} {session.fieldCount === 1 ? 'field' : 'fields'} ·{' '}
+                          {session.fieldCount} {session.fieldCount === 1 ? 'field' : 'fields'},{' '}
                           {formatRelativeTime(session.lastUpdatedAt)}
                         </span>
                       </div>
@@ -991,7 +995,7 @@ export function PopupApp(): React.ReactElement {
                             field.payload.label ||
                             field.payload.name ||
                             field.payload.placeholder ||
-                            `${field.kind} #${field.fingerprintMeta.fieldIndex + 1}`;
+                            `${field.kind || 'field'} #${Number.isFinite(field.fingerprintMeta?.fieldIndex) ? field.fingerprintMeta.fieldIndex + 1 : 1}`;
                           return (
                             <div key={field.fieldKey} className="popup-site-field">
                               <div className="popup-field-copy">
@@ -1032,8 +1036,8 @@ export function PopupApp(): React.ReactElement {
       <div className="popup-footer">
         <span className="popup-footer-meta">
           {stats
-            ? `${stats.totalSnapshots} ${stats.totalSnapshots === 1 ? 'draft' : 'drafts'} · ${formatBytes(stats.estimatedBytes)}`
-            : '0 drafts · 0 B'}
+            ? `${stats.totalSnapshots} ${stats.totalSnapshots === 1 ? 'draft' : 'drafts'} (${formatBytes(stats.estimatedBytes)})`
+            : '0 drafts (0 B)'}
         </span>
         <button type="button" className="popup-link-btn" onClick={openExplorer}>
           All drafts
@@ -1046,21 +1050,41 @@ export function PopupApp(): React.ReactElement {
           target="_blank"
           rel="noopener noreferrer"
           className="tip-banner-link"
-          aria-label="Tip me — Support on Patreon"
+          aria-label="Buy me time — Support me on Patreon"
           data-testid="link-patreon"
         >
           <img
             src="/icons/tip-patreon-banner.png"
-            alt="Tip me — Support on Patreon"
-            width={920}
-            height={200}
+            alt="Buy me time — Support me on Patreon"
+            width={1380}
+            height={300}
             className="tip-banner-img"
           />
         </a>
 
         <div className="follow-row">
-          <span className="follow-label">Follow for more</span>
+          <a
+            href={SUPPORT_LINKS.issues}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="popup-report-link"
+            data-testid="link-report-issue"
+          >
+            <FlagIcon size={12} />
+            <span>Report Issue</span>
+          </a>
           <div className="follow-links">
+            <a
+              href={SUPPORT_LINKS.website}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="social-icon-link social-website"
+              aria-label="Visit FormUndo website"
+              title="formundo.xyz"
+              data-testid="link-website"
+            >
+              <GlobeIcon size={14} />
+            </a>
             <a
               href={SUPPORT_LINKS.x}
               target="_blank"

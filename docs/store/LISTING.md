@@ -8,10 +8,10 @@
 - **Short Summary (132 chars max):**
   `Never retype a form again. Recover lost answers and fill your saved links in one click. Stored in your own space.` *(113 chars)*
 - **Category:** Productivity
-- **Homepage URL:** `https://formundo.app/`
-- **Privacy Policy URL:** `https://formundo.app/privacy`
-- **Support URL:** `https://formundo.app/support`
-- **Permissions Page:** `https://formundo.app/permissions`
+- **Homepage URL:** `https://formundo.xyz/`
+- **Privacy Policy URL:** `https://formundo.xyz/privacy`
+- **Support URL:** `https://formundo.xyz/support`
+- **Permissions Page:** `https://formundo.xyz/permissions`
 
 ---
 
@@ -41,12 +41,12 @@ You spend twenty minutes writing a job application, support ticket, or detailed 
 ## Screenshots Ready for Store Upload (1280×800 @ 2x)
 
 All screenshots are captured from real Chromium builds with worldwide neutral data:
-1. `website/public/images/quiet/03-inline-reload-bar.png` — One-line reload recovery bar beside the first field (`That long answer is still here`).
-2. `website/public/images/quiet/02-focused-field-icon.png` — Focused-field single-field link suggestion icon (quiet UI).
-3. `website/public/images/quiet/04-post-submit-save-sheet.png` — Tick-to-save 12-second post-submit sheet.
-4. `website/public/images/options-drafts.png` — Encrypted Drafts Explorer with word diff & expiry countdown.
-5. `website/public/images/options-mydata.png` — `"What is saved about me"` transparency ledger.
-6. `website/public/images/options-security.png` — Optional Google Drive `drive.appdata` E2EE sync & Passphrase Lock.
+1. `docs/screenshots/popup-overview.png` — Toolbar popup with active protection, saved drafts on page, and quick site controls.
+2. `docs/screenshots/options-drafts.png` — Encrypted Drafts Explorer with version history, expiry countdown, and one-click restore.
+3. `docs/screenshots/options-profile.png` — Fixed 16-field personal profile catalog and one-click autofill links.
+4. `docs/screenshots/options-mydata.png` — `"What is saved about me"` transparency ledger.
+5. `docs/screenshots/options-security.png` — Optional Google Drive `drive.appdata` E2EE sync & Passphrase Lock.
+6. `docs/screenshots/options-settings.png` — Retention timers, site rules, and JSON backup controls.
 
 ---
 

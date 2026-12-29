@@ -182,14 +182,14 @@ button {
 }
 
 .dv-btn-danger {
-  border-color: rgba(220, 38, 38, 0.24);
-  color: var(--dv-danger);
-  background: var(--dv-danger-bg);
+  border-color: #dc2626;
+  color: #ffffff;
+  background: #dc2626;
 }
 
 .dv-btn-danger:hover:not(:disabled) {
-  border-color: rgba(220, 38, 38, 0.42);
-  background: rgba(220, 38, 38, 0.13);
+  border-color: #b91c1c;
+  background: #b91c1c;
 }
 
 .dv-btn-ghost {

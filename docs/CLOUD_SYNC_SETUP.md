@@ -13,7 +13,7 @@ Permissions (`identity` + provider host origins) are declared in `optional_permi
 3. Go to **APIs & Services → OAuth consent screen**:
    - User Type: **External**.
    - Scopes: add **only** `https://www.googleapis.com/auth/drive.appdata` (Sensitive scope — no paid CASA audit required).
-   - Add your live domain (e.g. `formundo.app`) and privacy policy URL (`https://formundo.app/privacy`).
+   - Add your live domain (e.g. `formundo.xyz`) and privacy policy URL (`https://formundo.xyz/privacy`).
 4. Go to **Credentials → Create Credentials → OAuth client ID → Web application**:
    - Add your extension's Authorized redirect URI shown in FormUndo **Security → Personal Cloud Sync → Google Drive** (`https://<extension-id>.chromiumapp.org/oauth2`).
 5. Copy the Client ID into `.env.local` before building for release:
